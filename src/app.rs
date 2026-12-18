@@ -61,6 +61,10 @@ pub enum Msg {
     ConfigText(PathBuf, Result<ConfigText, String>),
     /// The launcher's own update (`self_update.rs`).
     Launcher(self_update::Event),
+    /// The versions of a config (`config_history.rs`).
+    History(PathBuf, Result<Vec<crate::config_history::Loaded>, String>),
+    /// The game started here has quit, its configs copied into the history.
+    GameExited,
 }
 
 /// Something loaded in the background.
@@ -150,6 +154,8 @@ pub struct QzApp {
     pub config_dirty: bool,
     /// The config is being edited; it opens read-only.
     pub config_editing: bool,
+    /// The config's history, shown in place of the editor.
+    pub config_history: Option<crate::config_history::HistoryView>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -329,6 +335,7 @@ impl QzApp {
             config_pending: None,
             config_dirty: false,
             config_editing: false,
+            config_history: None,
             _subscriptions: subscriptions,
         };
 
@@ -427,6 +434,8 @@ impl QzApp {
                     *self.config_names.borrow_mut() = list.iter().map(|c| c.name.clone()).collect();
                     self.configs = list;
                     self.config_startup = startup;
+                    // The scan may have kept new versions.
+                    self.reload_config_history();
                     let keep = self
                         .selected_config
                         .as_ref()
@@ -440,6 +449,14 @@ impl QzApp {
                             self.select_config(first, cx);
                         }
                     }
+                }
+                Msg::History(path, versions) => self.take_config_history(path, versions),
+                Msg::GameExited => {
+                    // The game may have rewritten the config shown.
+                    if !self.config_dirty && !self.config_editing {
+                        self.reload_config(cx);
+                    }
+                    self.scan_files();
                 }
                 Msg::Launcher(event) => {
                     let answered = matches!(&event, self_update::Event::Checked(Ok(_)));
@@ -512,6 +529,14 @@ impl QzApp {
         self.work(move |tx| {
             let _ = tx.send_blocking(Msg::Demos(crate::files::demos(&install.demos_dir())));
             let list = crate::files::configs(&install.base());
+            // A config changed since its newest copy (or new to the
+            // history) gets a version.
+            if let Some(store) = crate::history::Store::of(&install.dir) {
+                store.snapshot_all(
+                    list.iter().map(|c| c.path.as_path()),
+                    crate::history::Source::Outside,
+                );
+            }
             let startup = crate::files::startup_chain(&list, |path| {
                 crate::files::read_config(path, 1024 * 1024)
                     .ok()
@@ -539,8 +564,23 @@ impl QzApp {
             cx.notify();
             return;
         }
-        if let Err(e) = install.launch(self.prefs.renderer, &args, &self.prefs.game_args) {
-            self.notify_error(e);
+        match install.launch(self.prefs.renderer, &args, &self.prefs.game_args) {
+            // The configs copied as they are before the game and again when
+            // it quits, so that what it wrote itself shows in their history.
+            Ok(mut game) => self.work(move |tx| {
+                let store = crate::history::Store::of(&install.dir);
+                let snapshot = |source| {
+                    if let Some(store) = &store {
+                        let list = crate::files::configs(&install.base());
+                        store.snapshot_all(list.iter().map(|c| c.path.as_path()), source);
+                    }
+                };
+                snapshot(crate::history::Source::Outside);
+                let _ = game.wait();
+                snapshot(crate::history::Source::Game);
+                let _ = tx.send_blocking(Msg::GameExited);
+            }),
+            Err(e) => self.notify_error(e),
         }
         cx.notify();
     }

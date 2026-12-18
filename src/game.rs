@@ -104,8 +104,13 @@ impl Install {
     }
 
     /// Starts the game with `args` (after the user's own `extra`), from the
-    /// game's folder.
-    pub fn launch(&self, renderer: Renderer, args: &[String], extra: &str) -> Result<(), String> {
+    /// game's folder; its process, to know when it quits.
+    pub fn launch(
+        &self,
+        renderer: Renderer,
+        args: &[String],
+        extra: &str,
+    ) -> Result<std::process::Child, String> {
         let exe = self.exe(renderer);
         if !exe.is_file() {
             return Err(crate::tr!(
@@ -124,7 +129,7 @@ impl Install {
         command.args(split_args(extra));
         command.args(args);
         log::info!("launch {} {:?}", exe.display(), args);
-        command.spawn().map(|_| ()).map_err(|e| e.to_string())
+        command.spawn().map_err(|e| e.to_string())
     }
 }
 

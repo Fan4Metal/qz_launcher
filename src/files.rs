@@ -362,6 +362,15 @@ pub fn human_size(bytes: u64) -> String {
 
 /// `2026-12-17 23:42` in local time.
 pub fn local_time(time: SystemTime) -> String {
+    local_time_as(time, false)
+}
+
+/// The local time with its seconds.
+pub fn local_time_seconds(time: SystemTime) -> String {
+    local_time_as(time, true)
+}
+
+fn local_time_as(time: SystemTime, seconds: bool) -> String {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     let Ok(since) = time.duration_since(SystemTime::UNIX_EPOCH) else {
@@ -381,10 +390,14 @@ pub fn local_time(time: SystemTime) -> String {
         {
             return String::new();
         }
-        format!(
+        let mut text = format!(
             "{:04}-{:02}-{:02} {:02}:{:02}",
             local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute
-        )
+        );
+        if seconds {
+            text.push_str(&format!(":{:02}", local.wSecond));
+        }
+        text
     }
 }
 

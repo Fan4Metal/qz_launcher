@@ -17,6 +17,8 @@ serde_json = "1"
 # The config editor's completion and help (the types gpui-component's editor takes).
 lsp-types = "0.97"
 anyhow = "1"
+# The configs' history: what changed between two versions.
+similar = "2"
 # Background work to the main thread (async channels).
 smol = "2"
 # The client's archive; deflate only (miniz_oxide, pure Rust).

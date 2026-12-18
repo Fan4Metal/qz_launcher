@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Editor, Input};
 use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::component::{Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -91,11 +91,22 @@ impl QzApp {
         self.config_pending = Some(String::new());
         self.config_dirty = false;
         self.config_editing = false;
+        if self.config_history.is_some() {
+            self.open_config_history(path.clone());
+        }
         self.work(move |tx| {
             let text = files::read_config(&path, EDIT_LIMIT).map_err(|e| e.to_string());
             let _ = tx.send_blocking(Msg::ConfigText(path, text));
         });
         cx.notify();
+    }
+
+    /// Reads the selected config again (changed on disk); its edits are
+    /// dropped, so call it only with none.
+    pub fn reload_config(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.selected_config.take() {
+            self.select_config(path, cx);
+        }
     }
 
     /// Another config chosen in the list: an edited one is asked about first.
@@ -227,12 +238,21 @@ impl QzApp {
             return false;
         };
         let text = self.config_editor.read(cx).value().to_string();
+        // The file as it was (if changed outside since the last scan) and
+        // as saved, into its history.
+        let store = self.history_store();
+        if let Some(store) = &store {
+            store.snapshot_all([path.as_path()], crate::history::Source::Outside);
+        }
         if let Err(e) = files::write_config(path, &text, file) {
             self.notify_error(tr!(
                 format!("The config could not be saved: {e}"),
                 format!("Не удалось сохранить конфиг: {e}")
             ));
             return false;
+        }
+        if let Some(store) = &store {
+            store.snapshot_all([path.as_path()], crate::history::Source::Saved);
         }
         let path = path.clone();
         if files::config_role(&path.file_name().unwrap_or_default().to_string_lossy())
@@ -925,6 +945,8 @@ impl QzApp {
         });
         let dirty = self.config_dirty;
         let editing = self.config_editing && locked.is_none();
+        let history = self.config_history.is_some();
+        let restore = self.render_restore_button(cx);
         let can_edit = matches!(&doc, Some(Ok(_))) && locked.is_none();
         let notepad = entry.path.clone();
         let show = entry.path.clone();
@@ -932,6 +954,7 @@ impl QzApp {
         let exec = entry.stem();
 
         let body: AnyElement = match doc {
+            _ if history => self.render_config_history(palette, cx).into_any_element(),
             None => div().flex_1().into_any_element(),
             Some(Err(e)) => div()
                 .flex_1()
@@ -1033,7 +1056,26 @@ impl QzApp {
                                             crate::win::open_in_notepad(&notepad);
                                         }),
                                 )
+                                .children(restore)
                                 .when(!editing, |d| {
+                                    d.child(
+                                        Button::new("cfg-history")
+                                            .small()
+                                            .icon(IconName::Clock)
+                                            .label(tr!("History", "История"))
+                                            .tooltip(tr!(
+                                                "The versions of this file: what changed, and putting one back",
+                                                "Версии этого файла: что менялось, и возврат прежней"
+                                            ))
+                                            .selected(history)
+                                            .when(history, |b| b.outline())
+                                            .when(!history, |b| b.ghost())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_config_history(cx)
+                                            })),
+                                    )
+                                })
+                                .when(!editing && !history, |d| {
                                     d.child(
                                         Button::new("cfg-edit")
                                             .outline()

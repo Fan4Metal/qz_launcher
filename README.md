@@ -28,7 +28,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
-- **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; copy, start the game with a config (`+exec`). See [Configs](#configs).
+- **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
 - **Settings** (`Ctrl+,`): the interface language, the font size (13–18, 15 by default; the whole window scales with it), the theme, the game's folder and an extra command line for the game.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
@@ -81,6 +81,8 @@ The **Configs** page lists the `.cfg` files of `baseqz`: `autoexec.cfg`, which t
 
 **Save** writes the file with the line breaks and the byte order mark it had and ends editing (`Ctrl+S` saves and goes on), **Cancel** drops the changes; switching to another config or closing the window with unsaved changes asks first. **Play with it** saves the changes and starts the game with `+exec`. A file that is not UTF-8 (an old code page) or is larger than 1 MB is shown but not written, and opens in Notepad for editing.
 
+**History** shows the versions of the config, newest first: the launcher keeps a copy of a config whenever it changes, that is when it is saved here, when a refresh of the list finds it changed by another program, before the game starts and after it quits (what the game wrote itself, such as `qzconfig.cfg`), and when a version is restored. Each version shows its time, what made it and the lines it added and removed; on the right are the changes in the chosen version, or the changes since it to the file now. **Restore this version** writes it into the file, and the file as it was stays in the history, so a restore can be undone too. The copies are kept in the `history` folder beside the settings, at most 100 for each config; a change made while the launcher is closed becomes one version at its next start.
+
 The help comes from the game's source code, the same text its console shows (in English); `tools/cvars.py` rebuilds `assets/cvars.txt` from it.
 
 ## Keyboard shortcuts
@@ -98,7 +100,7 @@ The help comes from the game's source code, the same text its console shows (in 
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|
