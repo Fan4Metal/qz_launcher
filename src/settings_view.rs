@@ -1,22 +1,25 @@
-//! The Settings dialog: the interface (language, font size, theme) and the
-//! game (its folder and an extra command line), each change applied and
-//! saved at once.
+//! The Settings dialog: the interface (language, font size, theme), the
+//! game (its folder and an extra command line) and the launcher's updates,
+//! each change applied and saved at once.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::Disableable;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
+use crate::self_update::{self, Status};
 use crate::theme::{self, Palette, ThemePref, sc};
 
 pub struct SettingsView {
     app: WeakEntity<QzApp>,
     args: Entity<InputState>,
-    _subscription: Subscription,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl SettingsView {
@@ -38,10 +41,14 @@ impl SettingsView {
                 weak.update(cx, |app, _| app.set_game_args(value)).ok();
             }
         });
+        // Redrawn as the app changes (an update check answering).
+        let observe = app
+            .upgrade()
+            .map(|app| cx.observe(&app, |_, _, cx| cx.notify()));
         Self {
             app,
             args,
-            _subscription: subscription,
+            _subscriptions: std::iter::once(subscription).chain(observe).collect(),
         }
     }
 }
@@ -144,6 +151,10 @@ impl Render for SettingsView {
         let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
         let folder = state.install.as_ref().map(|i| i.dir.display().to_string());
         let font = theme::font_size();
+        let check_updates = state.prefs.check_updates;
+        let status = state.launcher.status.clone();
+        let can_install = state.launcher.can_install();
+        let downloading = state.launcher.progress();
 
         let languages = segmented(
             &palette,
@@ -249,6 +260,124 @@ impl Render for SettingsView {
                 )
         };
 
+        let status_text = match &status {
+            Status::Unknown => None,
+            Status::Checking => Some((tr!("Checking…", "Проверяем…").to_owned(), palette.ink3)),
+            Status::UpToDate => Some((
+                tr!("This is the latest version", "Это последняя версия").to_owned(),
+                palette.good,
+            )),
+            Status::Newer(release) => Some((
+                tr!(
+                    format!(
+                        "Version {} is available",
+                        self_update::version_of(&release.tag)
+                    ),
+                    format!("Доступна версия {}", self_update::version_of(&release.tag))
+                ),
+                palette.accent,
+            )),
+            Status::Failed(e) => Some((
+                tr!(
+                    format!("The check failed: {e}"),
+                    format!("Проверка не удалась: {e}")
+                ),
+                palette.ink3,
+            )),
+        };
+        let updates_control = {
+            let app = self.app.clone();
+            let check = self.app.clone();
+            let install = self.app.clone();
+            let release_page = match &status {
+                Status::Newer(release) => Some(self_update::release_url(&release.tag)),
+                _ => None,
+            };
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    Switch::new("check-updates")
+                        .checked(check_updates)
+                        .label(tr!(
+                            "Check at start, once a day",
+                            "Проверять при запуске, раз в сутки"
+                        ))
+                        .on_click(move |on, _, cx| {
+                            app.update(cx, |app, cx| app.set_check_updates(*on, cx))
+                                .ok();
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("check-now")
+                                .small()
+                                .outline()
+                                .icon(IconName::RefreshCw)
+                                .label(tr!("Check now", "Проверить сейчас"))
+                                .loading(status == Status::Checking)
+                                .on_click(move |_, _, cx| {
+                                    check
+                                        .update(cx, |app, cx| {
+                                            app.check_launcher_update();
+                                            cx.notify();
+                                        })
+                                        .ok();
+                                }),
+                        )
+                        .when(can_install, |d| {
+                            d.child(
+                                Button::new("install-launcher")
+                                    .small()
+                                    .primary()
+                                    .icon(IconName::ArrowDownToLine)
+                                    .label(match downloading {
+                                        Some(p) => tr!(
+                                            format!("Downloading… {}%", (p * 100.0) as u32),
+                                            format!("Загрузка… {}%", (p * 100.0) as u32)
+                                        ),
+                                        None => tr!("Install", "Установить").to_owned(),
+                                    })
+                                    .disabled(downloading.is_some())
+                                    .on_click(move |_, _, cx| {
+                                        install
+                                            .update(cx, |app, cx| {
+                                                app.download_launcher_update();
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                    }),
+                            )
+                        })
+                        .when_some(release_page, |d, url| {
+                            d.child(
+                                Button::new("release-page")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::ExternalLink)
+                                    .label(tr!("Release page", "Страница выпуска"))
+                                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                            )
+                        }),
+                )
+                .children(
+                    status_text.map(|(text, color)| div().text_xs().text_color(color).child(text)),
+                )
+        };
+        let updates_note = if self_update::installed_copy() {
+            tr!(
+                "Installed from GitHub with its installer; the launcher restarts",
+                "Ставится с GitHub его установщиком; лаунчер перезапустится"
+            )
+        } else {
+            tr!(
+                "This copy is not installed, so it only shows the release page",
+                "Эта копия не установлена, поэтому только показывает страницу выпуска"
+            )
+        };
+
         v_flex()
             .gap_0()
             .child(heading(&palette, tr!("Interface", "Интерфейс")))
@@ -283,6 +412,14 @@ impl Render for SettingsView {
                     .to_owned(),
                 ),
                 Input::new(&self.args).small(),
+            ))
+            .child(div().h_3())
+            .child(heading(&palette, tr!("Updates", "Обновления")))
+            .child(row(
+                &palette,
+                "QZ Launcher",
+                Some(updates_note.to_owned()),
+                updates_control,
             ))
     }
 }

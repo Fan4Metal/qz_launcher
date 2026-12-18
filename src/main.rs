@@ -20,6 +20,7 @@ mod game;
 mod geo;
 mod icon;
 mod releases;
+mod self_update;
 mod servers;
 mod servers_page;
 mod settings;
@@ -144,6 +145,22 @@ fn main() {
         Some("--version") => {
             win::attach_parent_console();
             let _ = writeln!(std::io::stdout(), "{APP_NAME} {VERSION}");
+            return;
+        }
+        // The installer's task "check for updates" (tools/setup.iss).
+        Some("--updates") => {
+            let on = match args.get(1).map(String::as_str) {
+                Some("on") => true,
+                Some("off") => false,
+                _ => {
+                    win::attach_parent_console();
+                    let _ = writeln!(std::io::stderr(), "usage: qz_launcher --updates on|off");
+                    std::process::exit(2);
+                }
+            };
+            let mut prefs = settings::Prefs::load();
+            prefs.check_updates = on;
+            prefs.save();
             return;
         }
         _ => {}

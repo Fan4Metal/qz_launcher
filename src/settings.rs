@@ -133,6 +133,11 @@ pub struct Prefs {
     /// The countries of the server filter, by ISO code; empty shows all.
     pub countries: Vec<String>,
     pub window: Option<Placement>,
+    /// Check for a newer launcher at start, once a day (`self_update.rs`);
+    /// off until the installer's task or Settings turn it on.
+    pub check_updates: bool,
+    /// Unix seconds of the last check that got an answer.
+    pub last_update_check: u64,
 }
 
 impl Default for Prefs {
@@ -158,6 +163,8 @@ impl Default for Prefs {
             modes: Vec::new(),
             countries: Vec::new(),
             window: None,
+            check_updates: false,
+            last_update_check: 0,
         }
     }
 }

@@ -29,6 +29,7 @@ use crate::files::{ConfigText, Entry};
 use crate::game::{self, Install};
 use crate::i18n::{Lang, LangChoice};
 use crate::releases::{self, Release};
+use crate::self_update;
 use crate::servers::{Filter, Mode, Server, SortKey};
 use crate::settings::{Page, Placement, Prefs, Renderer};
 use crate::settings_view::SettingsView;
@@ -56,6 +57,8 @@ pub enum Msg {
     /// The configs, and those autoexec.cfg runs (see `files::startup_chain`).
     Configs(Vec<Entry>, HashMap<String, String>),
     ConfigText(PathBuf, Result<ConfigText, String>),
+    /// The launcher's own update (`self_update.rs`).
+    Launcher(self_update::Event),
 }
 
 /// Something loaded in the background.
@@ -122,6 +125,8 @@ pub struct QzApp {
     pub notes: HashMap<(String, Lang), Result<String, String>>,
     pub notes_loading: HashSet<(String, Lang)>,
     pub update: Option<UpdateTask>,
+    /// The launcher's own update.
+    pub launcher: self_update::Updates,
 
     // Demos and configs.
     pub demos: Vec<Entry>,
@@ -305,6 +310,7 @@ impl QzApp {
             notes: HashMap::new(),
             notes_loading: HashSet::new(),
             update: None,
+            launcher: self_update::Updates::new(),
             demos: Vec::new(),
             demo_search,
             demo_scroll: UniformListScrollHandle::new(),
@@ -330,6 +336,11 @@ impl QzApp {
         }
         app.refresh_servers(cx);
         app.refresh_releases(cx);
+        if app.prefs.check_updates
+            && self_update::due(self_update::now(), app.prefs.last_update_check)
+        {
+            app.check_launcher_update();
+        }
         app
     }
 
@@ -408,6 +419,14 @@ impl QzApp {
                         if let Some(first) = first {
                             self.select_config(first, cx);
                         }
+                    }
+                }
+                Msg::Launcher(event) => {
+                    let answered = matches!(&event, self_update::Event::Checked(Ok(_)));
+                    self.launcher.take(event);
+                    if answered {
+                        self.prefs.last_update_check = self_update::now();
+                        self.prefs.save();
                     }
                 }
                 Msg::ConfigText(path, text) => {
@@ -627,6 +646,159 @@ impl QzApp {
         cx.notify();
     }
 
+    // The launcher's own update.
+
+    /// Asks GitHub for the launcher's latest release.
+    pub fn check_launcher_update(&mut self) {
+        let tx = self.tx.clone();
+        self.launcher.check(move |event| {
+            let _ = tx.send_blocking(Msg::Launcher(event));
+        });
+    }
+
+    /// Downloads the newer launcher's installer; once it is checked, the
+    /// window closes for it (`render`).
+    pub fn download_launcher_update(&mut self) {
+        let tx = self.tx.clone();
+        self.launcher.download(move |event| {
+            let _ = tx.send_blocking(Msg::Launcher(event));
+        });
+    }
+
+    pub fn set_check_updates(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.check_updates = on;
+        self.prefs.save();
+        if on && self.launcher.status == self_update::Status::Unknown {
+            self.check_launcher_update();
+        }
+        cx.notify();
+    }
+
+    /// Starts the downloaded installer and closes the window, the settings
+    /// saved; an edited config is asked about first, and cancelling that
+    /// keeps the installer for "Install now".
+    fn install_launcher_update(
+        &mut self,
+        file: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prefs.window = Some(placement(window));
+        self.prefs.save();
+        let quit =
+            move |window: &mut Window, cx: &mut App| match self_update::launch_installer(&file) {
+                Ok(()) => window.remove_window(),
+                Err(e) => {
+                    log::error!("{e}");
+                    window.push_notification(
+                        Notification::error(tr!(
+                            format!("The update could not be started: {e}"),
+                            format!("Не удалось запустить обновление: {e}")
+                        )),
+                        cx,
+                    );
+                }
+            };
+        if self.config_dirty {
+            let weak = cx.entity().downgrade();
+            QzApp::ask_save_config(weak, self.config_name(), window, cx, quit);
+        } else {
+            quit(window, cx);
+        }
+    }
+
+    /// The title bar's button of a newer launcher, with its menu.
+    fn render_launcher_button(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let version = self.launcher.newer()?.to_owned();
+        let progress = self.launcher.progress();
+        let label = match progress {
+            Some(p) => format!("{version} · {}%", (p * 100.0) as u32),
+            None => version.clone(),
+        };
+        let can_install = self.launcher.can_install();
+        let ready = self.launcher.ready().is_some();
+        let error = self.launcher.download_error().map(str::to_owned);
+        let url = self.launcher.release_url();
+        let tip = match &error {
+            Some(e) => tr!(
+                format!("The download failed: {e}"),
+                format!("Загрузка не удалась: {e}")
+            ),
+            None => tr!(
+                format!("QZ Launcher {version} is available"),
+                format!("Доступна версия QZ Launcher {version}")
+            ),
+        };
+        let weak = cx.entity().downgrade();
+        let button = Button::new("launcher-update")
+            .ghost()
+            .small()
+            .icon(IconName::ArrowDownToLine)
+            .label(label)
+            .text_color(if error.is_some() {
+                palette.warn
+            } else {
+                palette.accent
+            })
+            .tooltip(tip)
+            .dropdown_menu(move |menu, _, _| {
+                let mut menu = menu;
+                if can_install {
+                    let w = weak.clone();
+                    menu = if progress.is_some() {
+                        menu.item(
+                            PopupMenuItem::new(tr!("Cancel the download", "Отменить загрузку"))
+                                .on_click(move |_, _, cx| {
+                                    w.update(cx, |app, cx| {
+                                        app.launcher.cancel_download();
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }),
+                        )
+                    } else {
+                        let text = if ready {
+                            tr!("Install now", "Установить сейчас").to_owned()
+                        } else if error.is_some() {
+                            tr!("Try the download again", "Повторить загрузку").to_owned()
+                        } else {
+                            tr!(
+                                format!("Install {version}"),
+                                format!("Установить {version}")
+                            )
+                        };
+                        menu.item(PopupMenuItem::new(text).on_click(move |_, _, cx| {
+                            w.update(cx, |app, cx| {
+                                app.download_launcher_update();
+                                cx.notify();
+                            })
+                            .ok();
+                        }))
+                    };
+                } else if !self_update::installed_copy() {
+                    menu = menu.item(PopupMenuItem::label(tr!(
+                        "This copy is not installed: download the new one by hand",
+                        "Эта копия не установлена: новую скачайте вручную"
+                    )));
+                }
+                if let Some(url) = url.clone() {
+                    menu = menu.item(
+                        PopupMenuItem::new(tr!(
+                            "Open the release page",
+                            "Открыть страницу выпуска"
+                        ))
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                    );
+                }
+                menu
+            });
+        Some(button.into_any_element())
+    }
+
     fn update_title(&mut self, window: &mut Window) {
         let title = crate::APP_NAME.to_owned();
         if title != self.title {
@@ -651,6 +823,7 @@ impl QzApp {
             ThemePref::Light => (IconName::Sun, tr!("Theme: light", "Тема: светлая")),
             ThemePref::Dark => (IconName::Moon, tr!("Theme: dark", "Тема: тёмная")),
         };
+        let launcher = self.render_launcher_button(palette, cx);
         TitleBar::new().child(
             h_flex()
                 .w_full()
@@ -675,6 +848,7 @@ impl QzApp {
                     h_flex()
                         .occlude()
                         .gap_1()
+                        .children(launcher)
                         .child(
                             Button::new("theme")
                                 .ghost()
@@ -1022,6 +1196,15 @@ impl Render for QzApp {
         self.update_title(window);
         if std::mem::take(&mut self.focus_first) {
             window.focus(&self.focus, cx);
+        }
+        // A downloaded launcher update closes the window, but not under a
+        // game update, which would be cut off.
+        if self.update.is_none()
+            && let Some(file) = self.launcher.take_install_request()
+        {
+            cx.defer_in(window, move |this, window, cx| {
+                this.install_launcher_update(file, window, cx)
+            });
         }
         let font_family = cx.theme().font_family.clone();
 

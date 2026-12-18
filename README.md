@@ -31,10 +31,13 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
 - **Settings** (`Ctrl+,`): the interface language, the font size (13–18, 15 by default; the whole window scales with it), the theme, the game's folder and an extra command line for the game.
+- **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
 
 ## Installation
 
 The installer `QZ_Launcher_<version>_Setup.exe` needs no administrator rights and installs into `%LOCALAPPDATA%\Programs\QZ Launcher`. The portable archive `QZ_Launcher_<version>_portable.zip` holds the program and an empty `qz_launcher.json`: with that file next to the exe, the settings are kept in it instead of the user profile.
+
+The installer offers the task "Check for launcher updates at start (once a day)"; it is checked at the first installation, and later installations take its state from the launcher's settings.
 
 The program is not signed, so SmartScreen may warn about it at the first start ("More info" → "Run anyway").
 
@@ -95,17 +98,20 @@ The help comes from the game's source code, the same text its console shows (in 
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the font size, the theme, the game's folder and an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|
 | `qz_launcher --servers` | Print Steam's server list (Steam must be running) |
 | `qz_launcher --servers favorites` | Print Steam's own favourites list |
 | `qz_launcher --version` | Print the version |
+| `qz_launcher --updates on\|off` | Turn the launcher's update check on or off (the installer's task uses it) |
 
 ## Network and privacy
 
 The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players. The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
+
+The launcher's own update is checked only when enabled (the installer's task, or **Settings** → **Updates**): at most once a day, at start, with one request for the latest release of `Fan4Metal/qz_launcher` to `api.github.com`; **Check now** asks at any time. A newer version shows as a button with its number in the title bar. Its menu installs it: the installer `QZ_Launcher_<version>_Setup.exe` is downloaded from the release into the temporary folder, its size and SHA-256 are checked against the release, the window closes (an edited config is asked about first) and the installer runs silently, keeping the previous folder and tasks, and starts the launcher again. A game update in progress is finished first. A portable copy, or one run from the build folder, only opens the release page: its installer would update the installed copy instead.
 
 ## Building
 
