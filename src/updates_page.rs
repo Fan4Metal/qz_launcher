@@ -109,7 +109,7 @@ impl QzApp {
         cx.notify();
     }
 
-    fn set_experimental(&mut self, on: bool, cx: &mut Context<Self>) {
+    pub fn set_experimental(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.experimental = on;
         self.prefs.save();
         cx.notify();

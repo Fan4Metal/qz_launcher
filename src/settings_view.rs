@@ -1,24 +1,74 @@
-//! The Settings dialog: the interface (language, font size, theme), the
-//! game (its folder and an extra command line) and the launcher's updates,
-//! each change applied and saved at once.
+//! The Settings window, laid out as MetalMPV's: one surface without inner
+//! frames, the categories in a darker column on the left with Reset and
+//! Close under them, the page of the chosen category on the right, its
+//! title and a line on what it holds over cards of rows (the name and a
+//! hint on the left, the control on the right). Each change is applied and
+//! saved at once; the category chosen is kept (`Prefs::settings_page`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
 use crate::self_update::{self, Status};
+use crate::settings::{Renderer, SettingsPage};
 use crate::theme::{self, Palette, ThemePref, sc};
+
+/// The window's size at the font size of 14 (`sc`).
+pub const WIDTH: f32 = 860.;
+const HEIGHT: f32 = 560.;
+/// The width of the category column.
+const SIDEBAR_WIDTH: f32 = 200.;
+
+impl SettingsPage {
+    fn title(self) -> &'static str {
+        match self {
+            SettingsPage::Interface => tr!("Interface", "Интерфейс"),
+            SettingsPage::Game => tr!("Game", "Игра"),
+            SettingsPage::Updates => tr!("Updates", "Обновления"),
+        }
+    }
+
+    /// The line under the page's title.
+    fn summary(self) -> &'static str {
+        match self {
+            SettingsPage::Interface => tr!(
+                "The language of the launcher, the size of its text and its colours.",
+                "Язык лаунчера, размер текста и цвета."
+            ),
+            SettingsPage::Game => tr!(
+                "Where Quake Zero is and how the launcher starts it.",
+                "Где находится Quake Zero и как лаунчер её запускает."
+            ),
+            SettingsPage::Updates => tr!(
+                "New versions of the launcher, from GitHub, and which versions of the game are offered.",
+                "Новые версии лаунчера с GitHub и какие версии игры предлагаются."
+            ),
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            SettingsPage::Interface => IconName::Palette,
+            SettingsPage::Game => IconName::Gamepad2,
+            SettingsPage::Updates => IconName::RefreshCw,
+        }
+    }
+}
 
 pub struct SettingsView {
     app: WeakEntity<QzApp>,
     args: Entity<InputState>,
+    /// The category list's focus: the dialog gives the focus to its first
+    /// stop, which would otherwise be Reset, pressed by a stray Enter.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -48,8 +98,19 @@ impl SettingsView {
         Self {
             app,
             args,
+            focus: cx.focus_handle().tab_stop(true),
             _subscriptions: std::iter::once(subscription).chain(observe).collect(),
         }
+    }
+
+    /// Reset: the defaults back, the command line's field emptied too.
+    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.app
+            .update(cx, |app, cx| app.reset_settings(window, cx))
+            .ok();
+        self.args
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
     }
 }
 
@@ -103,81 +164,225 @@ fn segmented(
         }))
 }
 
-/// A group's heading, in small capitals as the card's "PLAYERS".
-fn heading(palette: &Palette, text: &str) -> impl IntoElement {
+/// A hint under a row's name.
+fn hint(palette: &Palette, text: impl Into<SharedString>) -> AnyElement {
     div()
-        .pt_2()
-        .pb_1()
         .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette.ink3)
-        .child(text.to_uppercase())
+        .child(text.into())
+        .into_any_element()
 }
 
-/// A setting: its name and a note on the left, the control on the right.
-fn row(palette: &Palette, caption: &str, note: Option<String>, control: impl IntoElement) -> Div {
+/// A row of a card: the name with an optional hint under it on the left,
+/// the control on the right, centred vertically.
+fn row(palette: &Palette, title: &str, hint: Option<AnyElement>, control: impl IntoElement) -> Div {
     h_flex()
         .w_full()
-        .py_3()
+        .py(sc(10.))
         .gap_4()
-        .items_start()
-        .border_t_1()
-        .border_color(palette.stroke)
         .child(
             v_flex()
-                .w(sc(150.))
-                .flex_none()
+                .flex_1()
+                .min_w_0()
                 .gap_0p5()
-                .pt(px(4.))
                 .child(
                     div()
                         .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.ink)
-                        .child(caption.to_owned()),
+                        .child(title.to_owned()),
                 )
-                .children(note.map(|n| div().text_xs().text_color(palette.ink3).child(n))),
+                .children(hint),
         )
-        .child(div().flex_1().min_w_0().flex().child(control))
+        .child(div().flex_none().child(control))
 }
 
-impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Palette::get(cx);
-        let Some(app) = self.app.upgrade() else {
-            return div();
-        };
-        let state = app.read(cx);
-        let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
-        let folder = state.install.as_ref().map(|i| i.dir.display().to_string());
-        let font = theme::font_size();
-        let check_updates = state.prefs.check_updates;
-        let status = state.launcher.status.clone();
-        let can_install = state.launcher.can_install();
-        let downloading = state.launcher.progress();
+/// A titled group of settings: the title over a card of rows, a line
+/// between the rows.
+fn section(palette: &Palette, title: &str, rows: Vec<Div>) -> Div {
+    v_flex()
+        .pt(sc(16.))
+        .gap(sc(6.))
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(palette.ink)
+                .child(title.to_owned()),
+        )
+        .child(
+            v_flex()
+                .px(sc(16.))
+                .py(sc(2.))
+                .rounded(px(8.))
+                .bg(palette.layer)
+                .border_1()
+                .border_color(palette.stroke)
+                .children(
+                    rows.into_iter().enumerate().map(|(i, r)| {
+                        r.when(i > 0, |r| r.border_t_1().border_color(palette.stroke))
+                    }),
+                ),
+        )
+}
 
-        let languages = segmented(
-            &palette,
-            LangChoice::ALL
-                .iter()
-                .map(|&choice| Segment {
-                    id: SharedString::from(format!("lang-{}", choice.name())),
-                    label: choice.label(),
-                    icon: None,
-                    on: choice == lang,
+/// A remark under a card.
+fn note(palette: &Palette, text: &str) -> Div {
+    div()
+        .pt(sc(6.))
+        .text_xs()
+        .text_color(palette.ink3)
+        .child(text.to_owned())
+}
+
+impl SettingsView {
+    /// The category column: the window's title, the categories, Reset and
+    /// Close at the bottom.
+    fn sidebar(&self, palette: &Palette, page: SettingsPage, cx: &mut Context<Self>) -> Div {
+        // Rounded as the dialog's corners, inside its border.
+        let radius = (cx.theme().radius_lg - px(1.)).max(px(0.));
+        let categories = SettingsPage::ALL.iter().map(|&p| {
+            let selected = p == page;
+            let app = self.app.clone();
+            h_flex()
+                .id(SharedString::from(format!("settings-page-{}", p.title())))
+                .relative()
+                .h(sc(34.))
+                .px(sc(14.))
+                .gap(sc(10.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_sm()
+                .text_color(if selected { palette.ink } else { palette.ink2 })
+                .when(selected, |d| {
+                    d.bg(palette.layer_strong)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(
+                            // A short accent bar at the left edge marks the page.
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(sc(9.))
+                                .w(px(3.))
+                                .h(sc(16.))
+                                .rounded_full()
+                                .bg(palette.accent),
+                        )
                 })
-                .collect(),
-            {
-                let app = self.app.clone();
-                move |i, _, cx| {
-                    app.update(cx, |app, cx| app.set_language(LangChoice::ALL[i], cx))
-                        .ok();
-                }
-            },
-        );
+                .when(!selected, |d| {
+                    d.hover(|d| d.bg(palette.hover).text_color(palette.ink))
+                })
+                .child(Icon::new(p.icon()).size(sc(15.)).text_color(if selected {
+                    palette.accent
+                } else {
+                    palette.ink3
+                }))
+                .child(p.title())
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| app.set_settings_page(p, cx)).ok();
+                })
+        });
+        v_flex()
+            .w(sc(SIDEBAR_WIDTH))
+            .flex_none()
+            .h_full()
+            .rounded_l(radius)
+            .bg(palette.mono_bg)
+            .border_r_1()
+            .border_color(palette.stroke)
+            .child(
+                div()
+                    .px(sc(20.))
+                    .pt(sc(20.))
+                    .pb(sc(16.))
+                    .text_size(sc(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.ink)
+                    .child(tr!("Settings", "Настройки")),
+            )
+            .child(
+                v_flex()
+                    .id("settings-categories")
+                    .track_focus(&self.focus)
+                    // The arrow keys go through the categories.
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                        let i = SettingsPage::ALL.iter().position(|&p| p == page).unwrap_or(0);
+                        let next = match event.keystroke.key.as_str() {
+                            "up" => i.checked_sub(1),
+                            "down" => Some(i + 1).filter(|&n| n < SettingsPage::ALL.len()),
+                            _ => return,
+                        };
+                        if let Some(n) = next {
+                            this.app
+                                .update(cx, |app, cx| {
+                                    app.set_settings_page(SettingsPage::ALL[n], cx)
+                                })
+                                .ok();
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .flex_1()
+                    .min_h_0()
+                    .px(sc(10.))
+                    .gap(px(2.))
+                    .overflow_y_scroll()
+                    .children(categories),
+            )
+            .child(
+                v_flex()
+                    .p(sc(12.))
+                    .pb(sc(14.))
+                    .gap_2()
+                    .child(
+                        Button::new("settings-reset")
+                            .outline()
+                            .w_full()
+                            .icon(IconName::RotateCcw)
+                            .label(tr!("Reset", "Сбросить"))
+                            .tooltip(tr!(
+                                "Puts the settings of this window back to their defaults; the game's folder stays",
+                                "Возвращает настройкам этого окна значения по умолчанию; папка игры остаётся"
+                            ))
+                            .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))),
+                    )
+                    .child(
+                        Button::new("settings-close")
+                            .outline()
+                            .w_full()
+                            .label(tr!("Close", "Закрыть"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
+    }
+
+    fn interface_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+        let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
+        let font = theme::font_size();
+
+        // A list, as more languages are to come.
+        let languages = {
+            let app = self.app.clone();
+            Button::new("settings-language")
+                .outline()
+                .small()
+                .min_w(sc(200.))
+                .label(lang.label())
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    LangChoice::ALL.iter().fold(menu, |menu, &choice| {
+                        let app = app.clone();
+                        menu.item(
+                            PopupMenuItem::new(choice.label())
+                                .checked(choice == lang)
+                                .on_click(move |_, _, cx| {
+                                    app.update(cx, |app, cx| app.set_language(choice, cx)).ok();
+                                }),
+                        )
+                    })
+                })
+        };
 
         let sizes = segmented(
-            &palette,
+            palette,
             theme::FONT_SIZES
                 .iter()
                 .map(|&size| Segment {
@@ -200,7 +405,7 @@ impl Render for SettingsView {
 
         const THEMES: [ThemePref; 3] = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
         let themes = segmented(
-            &palette,
+            palette,
             THEMES
                 .iter()
                 .map(|&pref| {
@@ -226,33 +431,94 @@ impl Render for SettingsView {
             },
         );
 
-        let folder_control = {
+        vec![
+            section(
+                palette,
+                tr!("Language and text", "Язык и текст"),
+                vec![
+                    row(
+                        palette,
+                        tr!("Language", "Язык"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "“As in Windows” follows the system's language",
+                                "«Как в Windows» — по языку системы"
+                            ),
+                        )),
+                        languages,
+                    ),
+                    row(
+                        palette,
+                        tr!("Font size", "Размер шрифта"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                format!(
+                                    "{} by default; the whole window scales",
+                                    theme::DEFAULT_FONT
+                                ),
+                                format!(
+                                    "По умолчанию {}; масштабируется всё окно",
+                                    theme::DEFAULT_FONT
+                                )
+                            ),
+                        )),
+                        sizes,
+                    ),
+                ],
+            ),
+            section(
+                palette,
+                tr!("Look", "Оформление"),
+                vec![row(
+                    palette,
+                    tr!("Theme", "Тема"),
+                    Some(hint(
+                        palette,
+                        tr!(
+                            "“Windows” follows its light or dark mode",
+                            "«Как в Windows» — по режиму системы"
+                        ),
+                    )),
+                    themes,
+                )],
+            ),
+        ]
+    }
+
+    fn game_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+        let folder = state.install.as_ref().map(|i| i.dir.clone());
+        let renderer = state.prefs.renderer;
+
+        let folder_hint = match &folder {
+            Some(dir) => div()
+                .text_xs()
+                .text_color(palette.ink2)
+                .child(dir.display().to_string())
+                .into_any_element(),
+            None => hint(palette, tr!("Not found", "Не найдена")),
+        };
+        let folder_buttons = {
             let app = self.app.clone();
             h_flex()
-                .w_full()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .text_color(if folder.is_some() {
-                            palette.ink2
-                        } else {
-                            palette.ink3
-                        })
-                        .child(
-                            folder
-                                .clone()
-                                .unwrap_or_else(|| tr!("Not found", "Не найдена").to_owned()),
-                        ),
-                )
+                .when_some(folder, |d, dir| {
+                    d.child(
+                        Button::new("settings-open-folder")
+                            .small()
+                            .ghost()
+                            .icon(IconName::FolderOpen)
+                            .label(tr!("Open", "Открыть"))
+                            .on_click(move |_, _, _| {
+                                crate::win::shell_open(&dir);
+                            }),
+                    )
+                })
                 .child(
                     Button::new("settings-folder")
                         .small()
                         .outline()
-                        .icon(IconName::FolderOpen)
                         .label(tr!("Change…", "Изменить…"))
                         .on_click(move |_, _, cx| {
                             app.update(cx, |app, cx| app.choose_game_dir(cx)).ok();
@@ -260,166 +526,303 @@ impl Render for SettingsView {
                 )
         };
 
-        let status_text = match &status {
-            Status::Unknown => None,
-            Status::Checking => Some((tr!("Checking…", "Проверяем…").to_owned(), palette.ink3)),
-            Status::UpToDate => Some((
-                tr!("This is the latest version", "Это последняя версия").to_owned(),
-                palette.good,
-            )),
-            Status::Newer(release) => Some((
-                tr!(
+        const RENDERERS: [Renderer; 2] = [Renderer::Vulkan, Renderer::OpenGl];
+        let renderers = segmented(
+            palette,
+            RENDERERS
+                .iter()
+                .map(|&r| Segment {
+                    id: SharedString::from(format!("renderer-{r:?}")),
+                    label: match r {
+                        Renderer::Vulkan => "Vulkan",
+                        Renderer::OpenGl => "OpenGL",
+                    }
+                    .to_owned(),
+                    icon: None,
+                    on: r == renderer,
+                })
+                .collect(),
+            {
+                let app = self.app.clone();
+                move |i, _, cx| {
+                    app.update(cx, |app, cx| app.set_renderer(RENDERERS[i], cx))
+                        .ok();
+                }
+            },
+        );
+
+        vec![
+            section(
+                palette,
+                tr!("Installation", "Установка"),
+                vec![row(
+                    palette,
+                    tr!("Game folder", "Папка игры"),
+                    Some(folder_hint),
+                    folder_buttons,
+                )],
+            ),
+            section(
+                palette,
+                tr!("Start", "Запуск"),
+                vec![
+                    row(
+                        palette,
+                        tr!("Renderer", "Рендерер"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "The same game drawn through another graphics API; also on the game's card",
+                                "Та же игра через другой графический API; также на карточке игры"
+                            ),
+                        )),
+                        renderers,
+                    ),
+                    row(
+                        palette,
+                        tr!("Command line", "Командная строка"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Added to every start, before the launcher's own commands",
+                                "Добавляется к каждому запуску перед командами лаунчера"
+                            ),
+                        )),
+                        div().w(sc(280.)).child(Input::new(&self.args).small()),
+                    ),
+                ],
+            ),
+        ]
+    }
+
+    fn updates_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+        let check_updates = state.prefs.check_updates;
+        let experimental = state.prefs.experimental;
+        let status = state.launcher.status.clone();
+        let can_install = state.launcher.can_install();
+        let downloading = state.launcher.progress();
+
+        let status_hint = match &status {
+            Status::Unknown => hint(
+                palette,
+                tr!("Not checked since the start", "С запуска не проверялось"),
+            ),
+            Status::Checking => hint(palette, tr!("Checking…", "Проверяем…")),
+            Status::UpToDate => div()
+                .text_xs()
+                .text_color(palette.good)
+                .child(tr!("This is the latest version", "Это последняя версия"))
+                .into_any_element(),
+            Status::Newer(release) => div()
+                .text_xs()
+                .text_color(palette.accent)
+                .child(tr!(
                     format!(
                         "Version {} is available",
                         self_update::version_of(&release.tag)
                     ),
                     format!("Доступна версия {}", self_update::version_of(&release.tag))
-                ),
-                palette.accent,
-            )),
-            Status::Failed(e) => Some((
+                ))
+                .into_any_element(),
+            Status::Failed(e) => hint(
+                palette,
                 tr!(
                     format!("The check failed: {e}"),
                     format!("Проверка не удалась: {e}")
                 ),
-                palette.ink3,
-            )),
+            ),
         };
-        let updates_control = {
-            let app = self.app.clone();
+        let release_page = match &status {
+            Status::Newer(release) => Some(self_update::release_url(&release.tag)),
+            _ => None,
+        };
+        let version_buttons = {
             let check = self.app.clone();
             let install = self.app.clone();
-            let release_page = match &status {
-                Status::Newer(release) => Some(self_update::release_url(&release.tag)),
-                _ => None,
-            };
-            v_flex()
-                .w_full()
+            h_flex()
                 .gap_2()
+                .when_some(release_page, |d, url| {
+                    d.child(
+                        Button::new("release-page")
+                            .small()
+                            .ghost()
+                            .icon(IconName::ExternalLink)
+                            .label(tr!("Release page", "Страница выпуска"))
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
+                })
+                .when(can_install, |d| {
+                    d.child(
+                        Button::new("install-launcher")
+                            .small()
+                            .primary()
+                            .icon(IconName::ArrowDownToLine)
+                            .label(match downloading {
+                                Some(p) => tr!(
+                                    format!("Downloading… {}%", (p * 100.0) as u32),
+                                    format!("Загрузка… {}%", (p * 100.0) as u32)
+                                ),
+                                None => tr!("Install", "Установить").to_owned(),
+                            })
+                            .disabled(downloading.is_some())
+                            .on_click(move |_, _, cx| {
+                                install
+                                    .update(cx, |app, cx| {
+                                        app.download_launcher_update();
+                                        cx.notify();
+                                    })
+                                    .ok();
+                            }),
+                    )
+                })
                 .child(
-                    Switch::new("check-updates")
-                        .checked(check_updates)
-                        .label(tr!(
-                            "Check at start, once a day",
-                            "Проверять при запуске, раз в сутки"
-                        ))
-                        .on_click(move |on, _, cx| {
-                            app.update(cx, |app, cx| app.set_check_updates(*on, cx))
+                    Button::new("check-now")
+                        .small()
+                        .outline()
+                        .icon(IconName::RefreshCw)
+                        .label(tr!("Check now", "Проверить сейчас"))
+                        .loading(status == Status::Checking)
+                        .on_click(move |_, _, cx| {
+                            check
+                                .update(cx, |app, cx| {
+                                    app.check_launcher_update();
+                                    cx.notify();
+                                })
                                 .ok();
                         }),
                 )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("check-now")
-                                .small()
-                                .outline()
-                                .icon(IconName::RefreshCw)
-                                .label(tr!("Check now", "Проверить сейчас"))
-                                .loading(status == Status::Checking)
-                                .on_click(move |_, _, cx| {
-                                    check
-                                        .update(cx, |app, cx| {
-                                            app.check_launcher_update();
-                                            cx.notify();
-                                        })
-                                        .ok();
-                                }),
-                        )
-                        .when(can_install, |d| {
-                            d.child(
-                                Button::new("install-launcher")
-                                    .small()
-                                    .primary()
-                                    .icon(IconName::ArrowDownToLine)
-                                    .label(match downloading {
-                                        Some(p) => tr!(
-                                            format!("Downloading… {}%", (p * 100.0) as u32),
-                                            format!("Загрузка… {}%", (p * 100.0) as u32)
-                                        ),
-                                        None => tr!("Install", "Установить").to_owned(),
-                                    })
-                                    .disabled(downloading.is_some())
-                                    .on_click(move |_, _, cx| {
-                                        install
-                                            .update(cx, |app, cx| {
-                                                app.download_launcher_update();
-                                                cx.notify();
-                                            })
-                                            .ok();
-                                    }),
-                            )
-                        })
-                        .when_some(release_page, |d, url| {
-                            d.child(
-                                Button::new("release-page")
-                                    .small()
-                                    .ghost()
-                                    .icon(IconName::ExternalLink)
-                                    .label(tr!("Release page", "Страница выпуска"))
-                                    .on_click(move |_, _, cx| cx.open_url(&url)),
-                            )
-                        }),
-                )
-                .children(
-                    status_text.map(|(text, color)| div().text_xs().text_color(color).child(text)),
-                )
         };
-        let updates_note = if self_update::installed_copy() {
+        let installed_note = if self_update::installed_copy() {
             tr!(
-                "Installed from GitHub with its installer; the launcher restarts",
-                "Ставится с GitHub его установщиком; лаунчер перезапустится"
+                "A new version is installed with its installer from GitHub, and the launcher starts again.",
+                "Новая версия ставится её установщиком с GitHub, и лаунчер запускается снова."
             )
         } else {
             tr!(
-                "This copy is not installed, so it only shows the release page",
-                "Эта копия не установлена, поэтому только показывает страницу выпуска"
+                "This copy is not installed (portable or a build), so it only offers the release page.",
+                "Эта копия не установлена (переносная или сборка), поэтому предлагает только страницу выпуска."
             )
         };
+        let app = self.app.clone();
+        let check_switch = Switch::new("check-updates")
+            .checked(check_updates)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_check_updates(*on, cx))
+                    .ok();
+            });
+        let app = self.app.clone();
+        let experimental_switch =
+            Switch::new("experimental")
+                .checked(experimental)
+                .on_click(move |on, _, cx| {
+                    app.update(cx, |app, cx| app.set_experimental(*on, cx)).ok();
+                });
 
-        v_flex()
-            .gap_0()
-            .child(heading(&palette, tr!("Interface", "Интерфейс")))
-            .child(row(&palette, tr!("Language", "Язык"), None, languages))
-            .child(row(
-                &palette,
-                tr!("Font size", "Размер шрифта"),
-                Some(tr!(
-                    format!(
-                        "{} by default; the whole window scales",
-                        theme::DEFAULT_FONT
+        vec![
+            section(
+                palette,
+                crate::APP_NAME,
+                vec![
+                    row(
+                        palette,
+                        tr!("Check at start", "Проверять при запуске"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Once a day; nothing is downloaded until you install it",
+                                "Раз в сутки; ничего не скачивается, пока вы не установите"
+                            ),
+                        )),
+                        check_switch,
                     ),
-                    format!(
-                        "По умолчанию {}; масштабируется всё окно",
-                        theme::DEFAULT_FONT
-                    )
-                )),
-                sizes,
-            ))
-            .child(row(&palette, tr!("Theme", "Тема"), None, themes))
-            .child(div().h_3())
-            .child(heading(&palette, tr!("Game", "Игра")))
-            .child(row(&palette, tr!("Folder", "Папка"), None, folder_control))
-            .child(row(
-                &palette,
-                tr!("Command line", "Командная строка"),
-                Some(
-                    tr!(
-                        "Added to every start, before the launcher's own commands",
-                        "Добавляется к каждому запуску перед командами лаунчера"
-                    )
-                    .to_owned(),
+                    row(
+                        palette,
+                        &tr!(
+                            format!("Version {}", crate::VERSION),
+                            format!("Версия {}", crate::VERSION)
+                        ),
+                        Some(status_hint),
+                        version_buttons,
+                    ),
+                ],
+            ),
+            note(palette, installed_note),
+            section(
+                palette,
+                "Quake Zero",
+                vec![row(
+                    palette,
+                    tr!("Experimental versions", "Экспериментальные версии"),
+                    Some(hint(
+                        palette,
+                        tr!(
+                            "Offer previews as updates too; the Updates page lists every version",
+                            "Предлагать и предварительные версии; на странице «Обновления» видны все"
+                        ),
+                    )),
+                    experimental_switch,
+                )],
+            ),
+        ]
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = Palette::get(cx);
+        let Some(app) = self.app.upgrade() else {
+            return div();
+        };
+        let state = app.read(cx);
+        let page = state.prefs.settings_page;
+        let sections = match page {
+            SettingsPage::Interface => self.interface_page(&palette, state),
+            SettingsPage::Game => self.game_page(&palette, state),
+            SettingsPage::Updates => self.updates_page(&palette, state),
+        };
+        let sidebar = self.sidebar(&palette, page, cx);
+
+        div().child(
+            h_flex()
+                .w_full()
+                .h(sc(HEIGHT))
+                .items_start()
+                .child(sidebar)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .pl(sc(28.))
+                        .pt(sc(18.))
+                        .child(
+                            // Clear of the dialog's cross in the corner.
+                            div()
+                                .pr(sc(48.))
+                                .text_size(sc(20.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(palette.ink)
+                                .child(page.title()),
+                        )
+                        .child(
+                            div()
+                                .pt(px(2.))
+                                .pr(sc(28.))
+                                .text_sm()
+                                .text_color(palette.ink3)
+                                .child(page.summary()),
+                        )
+                        .child(
+                            v_flex()
+                                .id("settings-page")
+                                .flex_1()
+                                .min_h_0()
+                                .pr(sc(28.))
+                                .pb(sc(18.))
+                                .overflow_y_scrollbar()
+                                .children(sections),
+                        ),
                 ),
-                Input::new(&self.args).small(),
-            ))
-            .child(div().h_3())
-            .child(heading(&palette, tr!("Updates", "Обновления")))
-            .child(row(
-                &palette,
-                "QZ Launcher",
-                Some(updates_note.to_owned()),
-                updates_control,
-            ))
+        )
     }
 }

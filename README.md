@@ -30,7 +30,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
-- **Settings** (`Ctrl+,`): the interface language, the font size (13–18, 15 by default; the whole window scales with it), the theme, the game's folder and an extra command line for the game.
+- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme), **Game** (its folder, the renderer, an extra command line) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
 
 ## Installation

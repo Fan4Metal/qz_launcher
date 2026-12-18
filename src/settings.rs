@@ -81,6 +81,24 @@ impl Page {
     pub const ALL: [Page; 4] = [Page::Servers, Page::Updates, Page::Demos, Page::Configs];
 }
 
+/// The categories of the Settings window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingsPage {
+    #[default]
+    Interface,
+    Game,
+    Updates,
+}
+
+impl SettingsPage {
+    pub const ALL: [SettingsPage; 3] = [
+        SettingsPage::Interface,
+        SettingsPage::Game,
+        SettingsPage::Updates,
+    ];
+}
+
 /// Which renderer the game starts with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -118,6 +136,8 @@ pub struct Prefs {
     /// Extra command line for the game.
     pub game_args: String,
     pub page: Page,
+    /// The category the Settings window shows.
+    pub settings_page: SettingsPage,
     /// All servers or the favourites only.
     pub server_tab: ServerTab,
     /// The server list's sort column, and whether it is reversed.
@@ -153,6 +173,7 @@ impl Default for Prefs {
             favorites_imported: false,
             game_args: String::new(),
             page: Page::Servers,
+            settings_page: SettingsPage::Interface,
             server_tab: ServerTab::All,
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,

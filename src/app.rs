@@ -727,12 +727,39 @@ impl QzApp {
         let weak = cx.entity().downgrade();
         let args = self.prefs.game_args.clone();
         let view = cx.new(|cx| SettingsView::new(weak, args, window, cx));
+        // One surface without the dialog's title and margins: the view draws
+        // its category column flush with the edges, the cross stays.
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title(tr!("Settings", "Настройки"))
-                .width(theme::sc(620.))
+                .width(theme::sc(crate::settings_view::WIDTH))
+                .p_0()
                 .child(view.clone())
         });
+    }
+
+    pub fn set_settings_page(
+        &mut self,
+        page: crate::settings::SettingsPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.prefs.settings_page = page;
+        self.prefs.save();
+        cx.notify();
+    }
+
+    /// Puts the Settings window's choices back to their defaults; the game's
+    /// folder stays, as it is where the game is rather than a preference.
+    pub fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let defaults = Prefs::default();
+        self.set_language(LangChoice::from_name(&defaults.language), cx);
+        self.set_font_size(defaults.font_size, window, cx);
+        self.set_theme(ThemePref::from_name(&defaults.theme), window, cx);
+        self.prefs.renderer = defaults.renderer;
+        self.prefs.game_args = defaults.game_args;
+        self.prefs.experimental = defaults.experimental;
+        self.prefs.check_updates = defaults.check_updates;
+        self.prefs.save();
+        cx.notify();
     }
 
     pub fn set_font_size(&mut self, size: u32, window: &mut Window, cx: &mut Context<Self>) {
