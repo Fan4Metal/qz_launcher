@@ -691,16 +691,24 @@ impl QzApp {
         let is_selected = self.selected_config.as_ref() == Some(&entry.path);
         let path = entry.path.clone();
         let role = files::config_role(&entry.name);
+        let run_by = self.config_startup.get(&entry.name.to_ascii_lowercase());
         let (icon, colour) = match role {
             ConfigRole::Autoexec => (IconName::Pin, palette.good),
+            _ if run_by.is_some() => (IconName::FileCode, palette.good),
             ConfigRole::Written => (IconName::FileCode, palette.ink3),
             ConfigRole::Mode | ConfigRole::Own => (IconName::FileCode, palette.accent),
         };
-        let details = format!(
+        let mut details = format!(
             "{} · {}",
             files::human_size(entry.size),
             files::local_time(entry.modified)
         );
+        if let Some(parent) = run_by {
+            details = tr!(
+                format!("At start, from {parent} · {details}"),
+                format!("При запуске, из {parent} · {details}")
+            );
+        }
         h_flex()
             .id(("config", id))
             .relative()
@@ -855,29 +863,45 @@ impl QzApp {
             ));
         };
         let role = files::config_role(&entry.name);
-        let role_text: Option<(&str, Hsla)> = match role {
-            ConfigRole::Written => Some((
+        let run_by = self
+            .config_startup
+            .get(&entry.name.to_ascii_lowercase())
+            .cloned();
+        let role_text: Option<(String, Hsla)> = match (role, run_by) {
+            (ConfigRole::Written, _) => Some((
                 tr!(
                     "The game writes this file on exit: edits made while it runs are lost",
                     "Игра перезаписывает этот файл при выходе: правки во время игры пропадут"
-                ),
+                )
+                .into(),
                 palette.warn,
             )),
-            ConfigRole::Autoexec => Some((
+            (ConfigRole::Autoexec, _) => Some((
                 tr!(
                     "The game runs this file at start",
                     "Игра выполняет этот файл при запуске"
+                )
+                .into(),
+                palette.good,
+            )),
+            (_, Some(parent)) => Some((
+                tr!(
+                    format!("The game runs this file at start: {parent} runs it with exec"),
+                    format!(
+                        "Игра выполняет этот файл при запуске: его вызывает {parent} через exec"
+                    )
                 ),
                 palette.good,
             )),
-            ConfigRole::Mode => Some((
+            (ConfigRole::Mode, None) => Some((
                 tr!(
                     "Run when a server starts its game mode",
                     "Выполняется, когда сервер запускает свой режим"
-                ),
+                )
+                .into(),
                 palette.ink3,
             )),
-            ConfigRole::Own => None,
+            (ConfigRole::Own, None) => None,
         };
         let doc = self
             .config_doc

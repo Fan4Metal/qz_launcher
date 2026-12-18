@@ -53,7 +53,8 @@ pub enum Msg {
     Notes(String, Lang, Result<String, String>),
     Update(Progress),
     Demos(Vec<Entry>),
-    Configs(Vec<Entry>),
+    /// The configs, and those autoexec.cfg runs (see `files::startup_chain`).
+    Configs(Vec<Entry>, HashMap<String, String>),
     ConfigText(PathBuf, Result<ConfigText, String>),
 }
 
@@ -128,6 +129,8 @@ pub struct QzApp {
     pub demo_scroll: UniformListScrollHandle,
     pub selected_demo: Option<PathBuf>,
     pub configs: Vec<Entry>,
+    /// The configs autoexec.cfg runs, by lower-case name, with the one that runs each.
+    pub config_startup: HashMap<String, String>,
     pub selected_config: Option<PathBuf>,
     pub config_editor: Entity<EditorState>,
     /// The selected config as read, once it is.
@@ -307,6 +310,7 @@ impl QzApp {
             demo_scroll: UniformListScrollHandle::new(),
             selected_demo: None,
             configs: Vec::new(),
+            config_startup: HashMap::new(),
             selected_config: None,
             config_editor,
             config_doc: None,
@@ -389,8 +393,9 @@ impl QzApp {
                         self.selected_demo = None;
                     }
                 }
-                Msg::Configs(list) => {
+                Msg::Configs(list, startup) => {
                     self.configs = list;
+                    self.config_startup = startup;
                     let keep = self
                         .selected_config
                         .as_ref()
@@ -467,7 +472,13 @@ impl QzApp {
         };
         self.work(move |tx| {
             let _ = tx.send_blocking(Msg::Demos(crate::files::demos(&install.demos_dir())));
-            let _ = tx.send_blocking(Msg::Configs(crate::files::configs(&install.base())));
+            let list = crate::files::configs(&install.base());
+            let startup = crate::files::startup_chain(&list, |path| {
+                crate::files::read_config(path, 1024 * 1024)
+                    .ok()
+                    .map(|c| c.text)
+            });
+            let _ = tx.send_blocking(Msg::Configs(list, startup));
         });
     }
 

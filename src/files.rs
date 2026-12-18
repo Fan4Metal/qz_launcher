@@ -127,6 +127,90 @@ impl ConfigGroups {
     }
 }
 
+/// The configs a config runs with `exec`, as written (`metal`, `metal.cfg`):
+/// commands split at `;` and line breaks, comments left out. Only those run
+/// when the file is, so an `exec` inside the quotes of a `bind` or an
+/// `alias` does not count; `exec "name"` does.
+pub fn execs(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut words: Vec<String> = Vec::new();
+        let mut word = String::new();
+        let mut quoted = false;
+        let mut had_quote = false;
+        let mut chars = line.chars().peekable();
+        let flush = |words: &mut Vec<String>, word: &mut String, had_quote: &mut bool| {
+            if !word.is_empty() || *had_quote {
+                words.push(std::mem::take(word));
+            }
+            *had_quote = false;
+        };
+        let end_command = |words: &mut Vec<String>, found: &mut Vec<String>| {
+            if words.len() >= 2 && words[0].eq_ignore_ascii_case("exec") && !words[1].is_empty() {
+                found.push(words[1].clone());
+            }
+            words.clear();
+        };
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => {
+                    quoted = !quoted;
+                    had_quote = true;
+                }
+                '/' if !quoted && chars.peek() == Some(&'/') => break,
+                ';' if !quoted => {
+                    flush(&mut words, &mut word, &mut had_quote);
+                    end_command(&mut words, &mut found);
+                }
+                c if c.is_whitespace() && !quoted => flush(&mut words, &mut word, &mut had_quote),
+                c => word.push(c),
+            }
+        }
+        flush(&mut words, &mut word, &mut had_quote);
+        end_command(&mut words, &mut found);
+    }
+    found
+}
+
+/// The configs the game runs at start through `autoexec.cfg`: for each, by
+/// its lower-case file name, the config whose `exec` runs it, followed from
+/// autoexec down through the configs it runs. `read` gives a config's text
+/// by its file name.
+pub fn startup_chain(
+    list: &[Entry],
+    read: impl Fn(&Path) -> Option<String>,
+) -> std::collections::HashMap<String, String> {
+    let mut chain = std::collections::HashMap::new();
+    let find = |name: &str| list.iter().find(|e| e.name.eq_ignore_ascii_case(name));
+    let Some(autoexec) = find("autoexec.cfg") else {
+        return chain;
+    };
+    let mut queue = vec![autoexec.clone()];
+    while let Some(parent) = queue.pop() {
+        let Some(text) = read(&parent.path) else {
+            continue;
+        };
+        for name in execs(&text) {
+            let name = name.replace('\\', "/");
+            let name = if Path::new(&name).extension().is_some() {
+                name
+            } else {
+                format!("{name}.cfg")
+            };
+            let Some(child) = find(&name) else {
+                continue;
+            };
+            let key = child.name.to_ascii_lowercase();
+            if key == "autoexec.cfg" || chain.contains_key(&key) {
+                continue;
+            }
+            chain.insert(key, parent.name.clone());
+            queue.push(child.clone());
+        }
+    }
+    chain
+}
+
 /// Makes an `autoexec.cfg` in `base` (the game runs it at start), unless
 /// there is one.
 pub fn create_autoexec(base: &Path) -> std::io::Result<PathBuf> {
@@ -358,6 +442,50 @@ mod tests {
             .unwrap();
         assert_eq!(copy_name(&entry).file_name().unwrap(), "e (2).cfg");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_the_configs_a_config_runs() {
+        let text = "exec metal.cfg\nexec metal_gfx // video\n// exec old\n\
+                    seta a 1; exec \"spaced\"\nbind f \"exec bound\"\nalias x \"exec aliased\"\nEXEC Upper";
+        assert_eq!(execs(text), ["metal.cfg", "metal_gfx", "spaced", "Upper"]);
+    }
+
+    #[test]
+    fn follows_the_startup_chain() {
+        let entry = |name: &str| Entry {
+            path: PathBuf::from(name),
+            name: name.to_owned(),
+            size: 1,
+            modified: SystemTime::UNIX_EPOCH,
+        };
+        let list: Vec<Entry> = [
+            "autoexec.cfg",
+            "metal.cfg",
+            "gfx.cfg",
+            "hud.cfg",
+            "spare.cfg",
+        ]
+        .into_iter()
+        .map(entry)
+        .collect();
+        let read = |path: &Path| {
+            Some(
+                match path.to_str().unwrap() {
+                    "autoexec.cfg" => "exec metal\nexec missing",
+                    "metal.cfg" => "exec GFX.cfg; exec hud\nexec autoexec",
+                    "hud.cfg" => "exec metal",
+                    _ => "",
+                }
+                .to_owned(),
+            )
+        };
+        let chain = startup_chain(&list, read);
+        assert_eq!(chain.len(), 3);
+        assert_eq!(chain["metal.cfg"], "autoexec.cfg");
+        assert_eq!(chain["gfx.cfg"], "metal.cfg");
+        assert_eq!(chain["hud.cfg"], "metal.cfg");
+        assert!(startup_chain(&list[1..], |_| None).is_empty());
     }
 
     #[test]
