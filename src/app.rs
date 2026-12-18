@@ -138,6 +138,8 @@ pub struct QzApp {
     pub config_startup: HashMap<String, String>,
     pub selected_config: Option<PathBuf>,
     pub config_editor: Entity<EditorState>,
+    /// The configs' names for the editor's `exec` completion.
+    config_names: crate::config_editor::ConfigNames,
     /// The selected config as read, once it is.
     pub config_doc: Option<(PathBuf, Result<ConfigText, String>)>,
     /// Text read but not yet put into the editor (that needs the window).
@@ -199,7 +201,8 @@ impl QzApp {
             }
         }));
 
-        let config_editor = crate::config_editor::new(window, cx);
+        let config_names = crate::config_editor::ConfigNames::default();
+        let config_editor = crate::config_editor::new(window, cx, config_names.clone());
         subscriptions.push(cx.subscribe_in(
             &config_editor,
             window,
@@ -319,6 +322,7 @@ impl QzApp {
             config_startup: HashMap::new(),
             selected_config: None,
             config_editor,
+            config_names,
             config_doc: None,
             config_pending: None,
             config_dirty: false,
@@ -405,6 +409,7 @@ impl QzApp {
                     }
                 }
                 Msg::Configs(list, startup) => {
+                    *self.config_names.borrow_mut() = list.iter().map(|c| c.name.clone()).collect();
                     self.configs = list;
                     self.config_startup = startup;
                     let keep = self

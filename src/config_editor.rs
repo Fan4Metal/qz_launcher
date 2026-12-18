@@ -4,6 +4,7 @@
 //! commands, variables, key names and listed values, and the help of the name
 //! under the pointer, all from [`crate::cvars`].
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -399,10 +400,16 @@ impl HoverProvider for CfgHover {
     }
 }
 
-struct CfgCompletion;
+/// The configs of the game's folder by file name, for `exec`: the app
+/// fills it whenever it reads the folder.
+pub type ConfigNames = Rc<RefCell<Vec<String>>>;
+
+struct CfgCompletion {
+    configs: ConfigNames,
+}
 
 impl CfgCompletion {
-    fn items(text: &Rope, offset: usize) -> Vec<CompletionItem> {
+    fn items(text: &Rope, offset: usize, configs: &[String]) -> Vec<CompletionItem> {
         let source = text.to_string();
         let (word, prefix, index, command) = match word_at(&source, offset) {
             Some(w) => (
@@ -454,6 +461,28 @@ impl CfgCompletion {
         match index {
             0 => names(&[Kind::Cmd, Kind::Var]),
             1 if cvars::TAKES_VARIABLE.contains(&command.as_str()) => names(&[Kind::Var]),
+            1 if command.eq_ignore_ascii_case("exec") => {
+                // The configs there are, without `.cfg` as the game adds it;
+                // with it once the typed text has a dot.
+                let needle = prefix.to_ascii_lowercase();
+                configs
+                    .iter()
+                    .filter_map(|name| {
+                        let lower = name.to_ascii_lowercase();
+                        let short = lower.ends_with(".cfg") && !needle.contains('.');
+                        let label = if short {
+                            &name[..name.len() - 4]
+                        } else {
+                            name.as_str()
+                        };
+                        label.to_ascii_lowercase().starts_with(&needle).then(|| {
+                            let detail = short.then(|| name.clone());
+                            item(label.to_owned(), CompletionItemKind::FILE, detail, None)
+                        })
+                    })
+                    .take(MAX_ITEMS)
+                    .collect()
+            }
             1 if matches!(command.as_str(), "bind" | "unbind") => {
                 let needle = prefix.to_ascii_uppercase();
                 cvars::KEYS
@@ -500,7 +529,11 @@ impl CompletionProvider for CfgCompletion {
         _: &mut Window,
         _: &mut App,
     ) -> Task<Result<CompletionResponse>> {
-        Task::ready(Ok(CompletionResponse::Array(Self::items(text, offset))))
+        Task::ready(Ok(CompletionResponse::Array(Self::items(
+            text,
+            offset,
+            &self.configs.borrow(),
+        ))))
     }
 
     fn is_completion_trigger(&self, _: usize, new_text: &str, _: &mut App) -> bool {
@@ -559,8 +592,9 @@ pub fn toggle_comment(text: &str, range: Range<usize>) -> (Range<usize>, String)
     (start..end, new.join("\n"))
 }
 
-/// The editor's state, with the config language, completion and help.
-pub fn new(window: &mut Window, cx: &mut App) -> Entity<EditorState> {
+/// The editor's state, with the config language, completion and help;
+/// `configs` are offered after `exec`.
+pub fn new(window: &mut Window, cx: &mut App, configs: ConfigNames) -> Entity<EditorState> {
     let state = cx.new(|cx| {
         EditorState::new(window, cx)
             .language(LANGUAGE)
@@ -575,7 +609,7 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<EditorState> {
             }),
             cx,
         );
-        state.lsp_mut().completion_provider = Some(Rc::new(CfgCompletion));
+        state.lsp_mut().completion_provider = Some(Rc::new(CfgCompletion { configs }));
         state.lsp_mut().hover_provider = Some(Rc::new(CfgHover));
     });
     state
@@ -664,7 +698,7 @@ mod tests {
     #[test]
     fn completes_names_keys_and_values() {
         let labels = |text: &str| -> Vec<String> {
-            CfgCompletion::items(&Rope::from(text), text.len())
+            CfgCompletion::items(&Rope::from(text), text.len(), &[])
                 .into_iter()
                 .map(|i| i.label)
                 .collect()
@@ -678,7 +712,7 @@ mod tests {
         );
         assert_eq!(labels("cg_drawGun "), ["0", "1", "2", "3"]);
         assert!(labels("cg_fov ").contains(&"100".to_owned()));
-        let edit = CfgCompletion::items(&Rope::from("x; cg_fo"), 8)
+        let edit = CfgCompletion::items(&Rope::from("x; cg_fo"), 8, &[])
             .remove(0)
             .text_edit;
         let Some(CompletionTextEdit::Edit(edit)) = edit else {
@@ -688,5 +722,23 @@ mod tests {
             (edit.range.start.character, edit.range.end.character),
             (3, 8)
         );
+    }
+
+    #[test]
+    fn completes_the_configs_after_exec() {
+        let configs = ["autoexec.cfg", "metal.cfg", "metal_gfx.cfg", "Old.CFG"].map(String::from);
+        let labels = |text: &str| -> Vec<String> {
+            CfgCompletion::items(&Rope::from(text), text.len(), &configs)
+                .into_iter()
+                .map(|i| i.label)
+                .collect()
+        };
+        assert_eq!(labels("exec me"), ["metal", "metal_gfx"]);
+        assert_eq!(labels("exec "), ["autoexec", "metal", "metal_gfx", "Old"]);
+        assert_eq!(labels("EXEC o"), ["Old"]);
+        assert_eq!(labels("exec metal."), ["metal.cfg"]);
+        assert_eq!(labels("bind x \"exec metal_"), ["metal_gfx"]);
+        // Other commands do not get them.
+        assert!(labels("echo me").is_empty());
     }
 }
