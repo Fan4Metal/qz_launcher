@@ -1,5 +1,5 @@
-//! Procedurally drawn application icon: a dark rounded plate with a glowing
-//! ember ring and a play triangle. Dependency-free so that `build.rs` can
+//! Procedurally drawn application icon: a dark rounded plate with a Q of
+//! fire, a glowing ring and a bright tail. Dependency-free so that `build.rs` can
 //! include this file (`#[path = "src/icon.rs"]`) to produce the `.ico`
 //! embedded in the executable and the PNG the app shows (title bar, About),
 //! so that nothing is rasterised at start-up.
@@ -64,24 +64,27 @@ fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
+/// Signed distance to the bar from `a` to `b` with flat ends cut square to
+/// it and `half` of its width on each side (negative inside).
+fn bar(x: f32, y: f32, a: (f32, f32), b: (f32, f32), half: f32) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    let (ux, uy) = (dx / len, dy / len);
+    let (px, py) = (x - (a.0 + b.0) / 2.0, y - (a.1 + b.1) / 2.0);
+    let along = (px * ux + py * uy).abs() - len / 2.0;
+    let across = (px * uy - py * ux).abs() - half;
+    let outside = (along.max(0.0).powi(2) + across.max(0.0).powi(2)).sqrt();
+    outside + along.max(across).min(0.0)
+}
+
 /// The colour of the icon at `(x, y)`, both in 0..1 of the icon's side;
 /// `px` is the size of a pixel of the layer drawn, in the same units.
 ///
-/// Signed distance to the triangle `a`, `b`, `c` (negative inside).
-fn triangle(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    let edge = segment(x, y, a, b)
-        .min(segment(x, y, b, c))
-        .min(segment(x, y, c, a));
-    let side = |p: (f32, f32), q: (f32, f32)| (q.0 - p.0) * (y - p.1) - (q.1 - p.1) * (x - p.0);
-    let (s1, s2, s3) = (side(a, b), side(b, c), side(c, a));
-    let inside = (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0);
-    if inside { -edge } else { edge }
-}
-
-/// A dark plate lit from above, on it a ring of fire (the zero of Quake
-/// Zero) and a light play triangle in it: the launch. A soft shadow under
-/// the plate. Layers of 24 px and less draw the ring thicker and the
-/// triangle larger, so they still read at 16.
+/// A dark plate lit from above, on it a Q of fire: a ring (the zero of
+/// Quake Zero) and a bright bar through its lower right, parted from the
+/// ring by a gap of the plate's colour. A soft shadow under the plate.
+/// Layers of 24 px and less draw the strokes thicker, so they still read
+/// at 16.
 fn sample(x: f32, y: f32, px: f32) -> Rgba {
     // A pixel-wide edge: crisp in every layer.
     let cover = |d: f32| (0.5 - d / px).clamp(0.0, 1.0);
@@ -102,32 +105,42 @@ fn sample(x: f32, y: f32, px: f32) -> Rgba {
     c = over(c, with_alpha(hex(0x5a524b), cover(plate)));
     let inner = rounded_box(x, y, (lo + px, lo + px), (hi - px, hi - px), radius - px);
     let t = (y - lo) / (hi - lo);
-    c = over(
-        c,
-        with_alpha(mix(hex(0x3b3530), hex(0x16120f), t), cover(inner)),
-    );
-    // A glow of the ring on the plate.
-    let d = ((x - 0.5).powi(2) + (y - 0.5).powi(2)).sqrt();
+    let plate_colour = mix(hex(0x3b3530), hex(0x16120f), t);
+    c = over(c, with_alpha(plate_colour, cover(inner)));
+
+    // The ring, a little up and left to leave room for the tail.
+    let (cx, cy) = (0.465, 0.455);
+    let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
     if !small {
-        let glow = 0.22 * smoothstep(0.42, 0.24, d);
+        let glow = 0.14 * smoothstep(0.40, 0.2, d);
         c = over(c, with_alpha(hex(0xff6a1a), glow * cover(inner).min(1.0)));
     }
-
-    // The ring, amber at the top left to red at the bottom right.
-    let (ring_r, ring_half) = if small { (0.285, 0.075) } else { (0.28, 0.058) };
+    let (ring_r, ring_half) = if small { (0.255, 0.085) } else { (0.245, 0.06) };
     let ring = (d - ring_r).abs() - ring_half;
-    let along = ((x - 0.22) + (y - 0.22)) / 1.12;
-    let fire = mix(hex(0xffb347), hex(0xe8402a), along);
-    c = over(c, with_alpha(fire, cover(ring)));
+    // Amber at the top left to red at the bottom right.
+    let along = ((x - 0.2) + (y - 0.2)) / 1.1;
+    c = over(
+        c,
+        with_alpha(mix(hex(0xffb347), hex(0xe8402a), along), cover(ring)),
+    );
 
-    // The play triangle, its centre of mass at the ring's centre.
-    let s = if small { 1.18 } else { 1.0 };
-    let p = |dx: f32, dy: f32| (0.5 + dx * s, 0.5 + dy * s);
-    let tri = triangle(x, y, p(-0.085, -0.13), p(-0.085, 0.13), p(0.145, 0.0)) - 0.012;
-    c = over(c, with_alpha(hex(0xf6f1ea), cover(tri)));
+    // The tail: from inside the ring out across its lower right, cut free
+    // of the ring by a gap, brighter than the ring.
+    let (a, b) = ((0.56, 0.585), (0.815, 0.835));
+    let half = if small { 0.08 } else { 0.058 };
+    let tail = bar(x, y, a, b, half);
+    let gap = if small { px } else { 0.03 };
+    c = over(
+        c,
+        with_alpha(plate_colour, cover(tail - gap).min(cover(inner))),
+    );
+    let k = ((x - a.0) + (y - a.1)) / ((b.0 - a.0) + (b.1 - a.1));
+    c = over(
+        c,
+        with_alpha(mix(hex(0xffc15a), hex(0xff4a22), k), cover(tail)),
+    );
     c
 }
-
 /// Straight (non-premultiplied) RGBA pixels, `size * size * 4` bytes, row
 /// major from the top. 4x4 supersampling gives smooth edges.
 pub fn rgba(size: u32) -> Vec<u8> {
