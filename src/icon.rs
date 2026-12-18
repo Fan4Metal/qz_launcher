@@ -91,8 +91,8 @@ fn badge_colour(y: f32) -> Rgba {
 /// A round red badge in the manner of Quake Live's: lit from above, with a
 /// light rim and a gloss over its upper half. On it a white Qz: a ring
 /// heavier at the bottom (the Q, and the zero of Quake Zero) and for its
-/// tail a bolt of lightning drawn as a z, parted from the ring by a gap of
-/// the badge's red. A soft shadow under the badge and under the Q. Layers of 24 px and
+/// tail a z whose foot bends down like a Q's tail, parted from the ring by
+/// a gap of the badge's red. A soft shadow under the badge and under the Q. Layers of 24 px and
 /// less draw the strokes thicker and leave out the gloss, so they still
 /// read at 16.
 fn sample(x: f32, y: f32, px: f32) -> Rgba {
@@ -147,26 +147,31 @@ fn sample(x: f32, y: f32, px: f32) -> Rgba {
         };
         outer.max(-hole)
     };
-    // The tail is a bolt of lightning drawn as a z, so that the mark reads
-    // "Qz": the z's top stroke inside the ring, its diagonal across the
-    // ring's bottom to a jag, and from the jag a spike to a point below.
+    // The tail is a z, so that the mark reads "Qz": its top stroke inside
+    // the ring, the diagonal across the ring's bottom, and the foot below
+    // the ring bent down at its end to a point, like the tail of a Q.
     let tail_shape = |x: f32, y: f32| {
-        let bolt = polygon(
+        let z = polygon(
             x,
             y,
             &[
-                (0.38, 0.495),
-                (0.635, 0.495),
-                (0.485, 0.675),
-                (0.61, 0.66),
-                (0.35, 0.905),
-                (0.475, 0.705),
-                (0.365, 0.72),
-                (0.505, 0.555),
-                (0.38, 0.555),
+                (0.395, 0.495),
+                (0.605, 0.495),
+                (0.605, 0.55),
+                (0.47, 0.755),
+                (0.57, 0.757),
+                (0.63, 0.772),
+                (0.675, 0.805),
+                (0.70, 0.87),
+                (0.635, 0.83),
+                (0.57, 0.815),
+                (0.395, 0.815),
+                (0.395, 0.755),
+                (0.53, 0.55),
+                (0.395, 0.55),
             ],
         );
-        if small { bolt - 0.014 } else { bolt }
+        if small { z - 0.014 } else { z }
     };
 
     // Their shadow, a little down: depth on the red.

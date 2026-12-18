@@ -289,20 +289,20 @@ pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
 }
 
 /// The favourite mark: the Qz of the app's icon (a ring heavier at the bottom
-/// and a lightning z for its tail, cut free of it), bold for a favourite and thin for the others.
+/// and a z for its tail, cut free of it), bold for a favourite and thin for the others.
 pub fn q_mark(bold: bool) -> gpui_kit::component::Icon {
     // The icon's Q scaled into 24 px: a ring between two ovals, the hole set
-    // higher, and for its tail a bolt of lightning drawn as a z: "Qz". The mask cuts the gap: the tail's
+    // higher, and for its tail a z whose foot bends down like a Q's tail. The mask cuts the gap: the tail's
     // outline, stroked wider.
     const BOLD: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></mask></defs>
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.8 11 L15.2 11 L15.2 12.7 L11.1 19 L14.2 19.1 L16 19.5 L17.4 20.6 L18.2 22.6 L16.2 21.3 L14.2 20.9 L8.8 20.9 L8.8 19 L12.9 12.7 L8.8 12.7 Z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></mask></defs>
 <path fill-rule="evenodd" mask="url(#m)" d="M4.3 9.3 a7.7 8.3 0 1 0 15.4 0 a7.7 8.3 0 1 0 -15.4 0 Z M6.9 8.4 a5.1 5.7 0 1 0 10.2 0 a5.1 5.7 0 1 0 -10.2 0 Z"/>
-<path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000"/>
+<path d="M8.8 11 L15.2 11 L15.2 12.7 L11.1 19 L14.2 19.1 L16 19.5 L17.4 20.6 L18.2 22.6 L16.2 21.3 L14.2 20.9 L8.8 20.9 L8.8 19 L12.9 12.7 L8.8 12.7 Z" fill="#000"/>
 </svg>"##;
     const THIN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></mask></defs>
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.8 11 L15.2 11 L15.2 12.7 L11.1 19 L14.2 19.1 L16 19.5 L17.4 20.6 L18.2 22.6 L16.2 21.3 L14.2 20.9 L8.8 20.9 L8.8 19 L12.9 12.7 L8.8 12.7 Z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></mask></defs>
 <path fill-rule="evenodd" mask="url(#m)" d="M4.6 9.3 a7.4 8 0 1 0 14.8 0 a7.4 8 0 1 0 -14.8 0 Z M6.2 8.7 a5.8 6.5 0 1 0 11.6 0 a5.8 6.5 0 1 0 -11.6 0 Z"/>
-<path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000"/>
+<path d="M8.8 11 L15.2 11 L15.2 12.7 L11.1 19 L14.2 19.1 L16 19.5 L17.4 20.6 L18.2 22.6 L16.2 21.3 L14.2 20.9 L8.8 20.9 L8.8 19 L12.9 12.7 L8.8 12.7 Z" fill="#000"/>
 </svg>"##;
     gpui_kit::component::Icon::default().data(if bold { BOLD } else { THIN })
 }
