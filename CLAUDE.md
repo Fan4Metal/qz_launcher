@@ -52,6 +52,7 @@ In the Bash tool `cargo` may not be on PATH: `export PATH="$HOME/.cargo/bin:$PAT
 - Controls in the `TitleBar` must `.occlude()` (it is a drag area).
 - Rust 2024: render helpers taking `&mut self` return `impl IntoElement + use<>`.
 - Code that runs inside an entity's own update (a `cx.listener` of its view, its `update` closure) must not `read` or `update` that entity again, also not through a `WeakEntity`: GPUI panics "cannot read … while it is already being updated". Pass the values in (`ask_save_config` takes the file name).
+- No Shell call on the main thread (`ShellExecuteW`, `SHOpenFolderAndSelectItems`, `SHFileOperationW`, a modal dialog, a message box): they dispatch the thread's messages while they wait, GPUI's tasks among them, and a task that ran inside a click (the blinking of the caret in a focused input) found the app borrowed: `RefCell already borrowed`, which ends the program (0.1.0 to 0.1.2). `win::shell_open` and `show_in_folder` use a thread of their own, `files::recycle` goes through `work`.
 - The favourite mark is `theme::q_mark`: the icon's Qz as inline SVG (`Icon::default().data`), coloured by the parent's text colour; the gap between ring and z is a mask of the z's outline stroked wider. An earlier plain ring with a 45° tail read as a magnifier.
 - Icons are Lucide names in CamelCase (`gpui_kit::assets::IconName`, the whole catalog via `AllAssets`); `trash-2` and `history` do not exist.
 

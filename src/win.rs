@@ -47,8 +47,34 @@ pub fn attach_parent_console() {
     }
 }
 
-/// Open `target` (a file, a folder or a URI) as Explorer would.
-pub fn shell_open(target: impl AsRef<OsStr>) -> bool {
+/// Runs `call` on a thread of its own with COM started, as the Shell wants
+/// it. The Shell's calls take messages off the calling thread's queue while
+/// they wait; on the main thread, inside a click, that ran GPUI's own tasks
+/// (the caret's blinking) with the app already borrowed, and it panicked.
+fn on_shell_thread(call: impl FnOnce() + Send + 'static) {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    std::thread::spawn(move || unsafe {
+        let started = CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        ) >= 0;
+        call();
+        if started {
+            CoUninitialize();
+        }
+    });
+}
+
+/// Open `target` (a file, a folder or a URI) as Explorer would, without
+/// waiting for it.
+pub fn shell_open(target: impl AsRef<OsStr>) {
+    let target = target.as_ref().to_os_string();
+    on_shell_thread(move || shell_execute(&target));
+}
+
+fn shell_execute(target: &OsStr) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let verb = wide("open");
@@ -64,7 +90,13 @@ pub fn shell_open(target: impl AsRef<OsStr>) -> bool {
         )
     };
     // Values above 32 mean success.
-    result as isize > 32
+    if result as isize <= 32 {
+        log::error!(
+            "cannot open {}: error {}",
+            target.display(),
+            result as isize
+        );
+    }
 }
 
 /// Open `file` in Notepad (a config has no program of its own: `.cfg` is
@@ -76,23 +108,23 @@ pub fn open_in_notepad(file: &Path) -> bool {
         .is_ok()
 }
 
-/// An Explorer window on the folder of `path` with `path` selected.
-/// `explorer /select` would leave the window behind the app's.
+/// An Explorer window on the folder of `path` with `path` selected, without
+/// waiting for it. `explorer /select` would leave the window behind the app's.
 pub fn show_in_folder(path: &Path) {
-    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
-    let wpath = wide(path);
-    unsafe {
-        // The shell needs COM on the calling thread; a second call is harmless.
-        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
-        let item = ILCreateFromPathW(wpath.as_ptr());
-        if item.is_null() {
-            shell_open(path.parent().unwrap_or(path));
-            return;
+    let path = path.to_path_buf();
+    on_shell_thread(move || {
+        let wpath = wide(&path);
+        unsafe {
+            let item = ILCreateFromPathW(wpath.as_ptr());
+            if item.is_null() {
+                shell_execute(path.parent().unwrap_or(&path).as_os_str());
+                return;
+            }
+            SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+            ILFree(item);
         }
-        SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
-        ILFree(item);
-    }
+    });
 }
 
 /// HTTPS GET of `url` (see [`https_stream`]), the body kept in memory and

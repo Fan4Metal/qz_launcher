@@ -374,7 +374,8 @@ pub fn copy_name(entry: &Entry) -> PathBuf {
         .unwrap()
 }
 
-/// Moves `path` to the Recycle Bin.
+/// Moves `path` to the Recycle Bin. Not for the main thread: the Shell may
+/// run the thread's messages meanwhile (see `win::shell_open`).
 pub fn recycle(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
         FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,

@@ -66,15 +66,10 @@ impl QzApp {
                 .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
                     let path = entry.path.clone();
-                    weak.update(cx, |app, cx| {
-                        if let Err(e) = files::recycle(&path) {
-                            app.notify_error(tr!(
-                                format!("The file could not be deleted: {e}"),
-                                format!("Не удалось удалить файл: {e}")
-                            ));
-                        }
-                        app.scan_files();
-                        cx.notify();
+                    weak.update(cx, |app, _| {
+                        app.work(move |tx| {
+                            let _ = tx.send_blocking(Msg::Recycled(files::recycle(&path)));
+                        });
                     })
                     .ok();
                     true

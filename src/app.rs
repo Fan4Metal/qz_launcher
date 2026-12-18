@@ -66,6 +66,8 @@ pub enum Msg {
     History(PathBuf, Result<Vec<crate::config_history::Loaded>, String>),
     /// The game started here has quit, its configs copied into the history.
     GameExited,
+    /// A demo or a config went to the Recycle Bin, or could not.
+    Recycled(Result<(), String>),
 }
 
 /// Something loaded in the background.
@@ -504,6 +506,15 @@ impl QzApp {
                     // The game may have rewritten the config shown.
                     if !self.config_dirty && !self.config_editing {
                         self.reload_config(cx);
+                    }
+                    self.scan_files();
+                }
+                Msg::Recycled(result) => {
+                    if let Err(e) = result {
+                        self.notify_error(tr!(
+                            format!("The file could not be deleted: {e}"),
+                            format!("Не удалось удалить файл: {e}")
+                        ));
                     }
                     self.scan_files();
                 }
