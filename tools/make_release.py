@@ -29,11 +29,23 @@ EXE_STEM = "qz_launcher"
 # The installer's AppId (setup.iss): a new GUID for every app, never reused.
 APP_ID = "{181F850D-E9D8-474D-AF87-0E7A28CC2065}"
 # Files the installer takes from the repository (see [Files] in setup.iss).
-BUNDLED_FILES = ["LICENSE", "README.md", "README.ru.md"]
+BUNDLED_FILES = [
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
+    "licenses/GPL-2.0.txt",
+    "licenses/THIRD_PARTY_NOTICES.txt",
+    "README.md",
+    "README.ru.md",
+]
 # Licences shipped with the portable archive (the documentation is on GitHub).
-PORTABLE_FILES = ["LICENSE"]
+PORTABLE_FILES = [
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
+    "licenses/GPL-2.0.txt",
+    "licenses/THIRD_PARTY_NOTICES.txt",
+]
 # Must match the settings file the program looks for next to its exe
-# (settings::location: app.ron, as the egui version's).
+# (settings::location).
 PORTABLE_SETTINGS = "qz_launcher.json"
 # -----------------------------------------------------------------------------
 

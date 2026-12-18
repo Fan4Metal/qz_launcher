@@ -1,0 +1,13 @@
+﻿QZ Launcher is a launcher for the game Quake Zero: its server list, updates, demos and configs.
+
+What is installed comes under these licences:
+
+- QZ Launcher's own code: the MIT License (the file LICENSE).
+
+- The help of the game's commands and variables, taken from Quake Zero's source code and compiled into qz_launcher.exe: the GNU General Public License, version 2 or later (licenses\GPL-2.0.txt). Because of it, QZ Launcher as installed here is distributed under the terms of the GNU GPL v2 or later. Its complete source code is at https://github.com/Fan4Metal/qz_launcher; THIRD_PARTY_LICENSES.md says more.
+
+- The country table (DB-IP, CC BY 4.0) and the flags (public domain): THIRD_PARTY_LICENSES.md.
+
+- The Rust libraries and the icons compiled into qz_launcher.exe: permissive licences (MIT, Apache 2.0, BSD, ISC, Zlib and others) and one MPL 2.0 library, whose texts and copyright notices are in licenses\THIRD_PARTY_NOTICES.txt.
+
+The program is provided without any warranty. Nothing has to be accepted to install or use it; the same texts are in the program's folder and in its About window (Third-party licenses).

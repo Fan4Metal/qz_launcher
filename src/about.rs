@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Sizable, h_flex, v_flex};
+use gpui_kit::component::{Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::theme::Palette;
+use crate::licenses::{LicensesView, Part};
+use crate::theme::{Palette, sc};
 
 pub struct AboutView {
     icon: Arc<Image>,
@@ -87,14 +88,34 @@ impl Render for AboutView {
                             )
                             .child(div().text_color(palette.ink3).child("·"))
                             .child(
-                                Button::new("quakezero")
+                                Button::new("license")
                                     .link()
                                     .small()
-                                    .label("Quake Zero")
-                                    .on_click(|_, _, cx| {
-                                        cx.open_url("https://github.com/foressssst/quakezero")
+                                    .label(tr!("MIT License", "Лицензия MIT"))
+                                    .on_click(|_, window, cx| open_licenses(Part::Program, window, cx)),
+                            )
+                            .child(div().text_color(palette.ink3).child("·"))
+                            .child(
+                                Button::new("third-party")
+                                    .link()
+                                    .small()
+                                    .label(tr!("Third-party licenses…", "Сторонние лицензии…"))
+                                    .on_click(|_, window, cx| {
+                                        open_licenses(Part::Overview, window, cx)
                                     }),
                             ),
+                    )
+                    // The GPL's terms, which the program as distributed is
+                    // under for these texts.
+                    .child(
+                        Button::new("quakezero")
+                            .link()
+                            .xsmall()
+                            .label(tr!(
+                                "Help of the game's commands: Quake Zero (GNU GPL v2 or later)",
+                                "Справка команд игры: Quake Zero (GNU GPL v2 или новее)"
+                            ))
+                            .on_click(|_, window, cx| open_licenses(Part::Gpl, window, cx)),
                     )
                     // DB-IP's licence (CC BY 4.0) asks for this credit.
                     .child(
@@ -129,9 +150,20 @@ impl Render for AboutView {
                     .text_color(palette.ink3)
                     .text_center()
                     .child(tr!(
-                        "Not affiliated with id Software or Bethesda",
-                        "Не связан с id Software и Bethesda"
+                        "Provided without any warranty. Not affiliated with id Software or Bethesda",
+                        "Предоставляется без каких-либо гарантий. Не связан с id Software и Bethesda"
                     )),
             )
     }
+}
+
+/// The licences over About, at `part`; closing them comes back to About.
+fn open_licenses(part: Part, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| LicensesView::new(part, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .width(sc(crate::licenses::WIDTH))
+            .p_0()
+            .child(view.clone())
+    });
 }

@@ -33,7 +33,6 @@ OutputDir=..\dist
 OutputBaseFilename={#MyAppFileStem}_{#MyAppVersion}_Setup
 SetupIconFile={#AppIcon}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-LicenseFile=..\LICENSE
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -42,8 +41,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+; No licence to accept (the GPL asks for none): a page before the
+; installation says which licences apply (UTF-8 with a BOM, or Inno reads
+; them as ANSI).
+Name: "english"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "installer_notice.en.txt"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "installer_notice.ru.txt"
 
 [CustomMessages]
 english.UpdatesGroup=Updates:
@@ -59,6 +61,9 @@ Name: "checkupdates"; Description: "{cm:UpdatesTask}"; GroupDescription: "{cm:Up
 [Files]
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\licenses\GPL-2.0.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\licenses\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.ru.md"; DestDir: "{app}"; Flags: ignoreversion
 

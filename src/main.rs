@@ -21,6 +21,7 @@ mod game;
 mod geo;
 mod history;
 mod icon;
+mod licenses;
 mod releases;
 mod self_update;
 mod servers;

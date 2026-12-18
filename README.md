@@ -9,7 +9,7 @@
 <a href="https://github.com/Fan4Metal/qz_launcher/releases"><img src="https://img.shields.io/github/v/release/Fan4Metal/qz_launcher?label=release" alt="Release"></a>
 <img src="https://img.shields.io/badge/Windows-10%2B-0078D6" alt="Windows 10+">
 <img src="https://img.shields.io/badge/Rust-GPUI-orange" alt="Rust, GPUI">
-<img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT">
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2B%20GPL--2.0-blue" alt="MIT license, GPL-2.0 with the help texts of Quake Zero"></a>
 
 <b>English</b> | <a href="README.ru.md">Русский</a>
 
@@ -144,10 +144,10 @@ python tools/make_release.py --install  # the same, then installs the build over
 - [windows-sys](https://crates.io/crates/windows-sys) — WinHTTP, the Recycle Bin, Explorer and other Windows calls.
 - [DB-IP](https://db-ip.com) — IP Geolocation by DB-IP: the countries of the servers (IP to Country Lite, CC BY 4.0).
 - [flagcdn](https://flagcdn.com) — the country flags.
-- [Quake Zero](https://github.com/foressssst/quakezero) — the help of the game's commands and variables, from its source code (GPL-2.0).
+- [Quake Zero](https://github.com/foressssst/quakezero) — the help of the game's commands and variables, from its source code (GPL-2.0 or later; see [License](#license)).
 
 QZ Launcher is not affiliated with the Quake Zero project, id Software or Bethesda.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The program includes the help texts of Quake Zero's commands and variables, taken from its source code, which is licensed under the GNU GPL version 2 or later, so the program as distributed is subject to the terms of that license; the sources and details are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), with DB-IP's data (CC BY 4.0) and the flags. The licences and copyright notices of the Rust libraries and icons compiled into the program are in [licenses/THIRD_PARTY_NOTICES.txt](licenses/THIRD_PARTY_NOTICES.txt) (`python tools/notices.py` writes it again after the dependencies change). The program shows all of these texts in its About window (**MIT License** and **Third-party licenses…**), with a search over them, and the installer and the portable archive include them as files.

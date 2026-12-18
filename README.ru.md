@@ -9,7 +9,7 @@
 <a href="https://github.com/Fan4Metal/qz_launcher/releases"><img src="https://img.shields.io/github/v/release/Fan4Metal/qz_launcher?label=версия" alt="Версия"></a>
 <img src="https://img.shields.io/badge/Windows-10%2B-0078D6" alt="Windows 10+">
 <img src="https://img.shields.io/badge/Rust-GPUI-orange" alt="Rust, GPUI">
-<img src="https://img.shields.io/badge/license-MIT-blue" alt="Лицензия: MIT">
+<a href="#лицензия"><img src="https://img.shields.io/badge/лицензия-MIT%20%2B%20GPL--2.0-blue" alt="Лицензия MIT, GPL-2.0 для текстов справки Quake Zero"></a>
 
 <a href="README.md">English</a> | <b>Русский</b>
 
@@ -144,10 +144,10 @@ python tools/make_release.py --install  # то же, затем установк
 - [windows-sys](https://crates.io/crates/windows-sys) — WinHTTP, корзина, Проводник и другие вызовы Windows.
 - [DB-IP](https://db-ip.com) — IP Geolocation by DB-IP: страны серверов (IP to Country Lite, CC BY 4.0).
 - [flagcdn](https://flagcdn.com) — флаги стран.
-- [Quake Zero](https://github.com/foressssst/quakezero) — описания команд и переменных игры из её исходного кода (GPL-2.0).
+- [Quake Zero](https://github.com/foressssst/quakezero) — описания команд и переменных игры из её исходного кода (GPL-2.0 или новее; см. [Лицензия](#лицензия)).
 
 QZ Launcher не связан с проектом Quake Zero, id Software и Bethesda.
 
 ## Лицензия
 
-MIT, см. [LICENSE](LICENSE).
+MIT, см. [LICENSE](LICENSE). Программа содержит тексты справки команд и переменных Quake Zero, взятые из её исходного кода, который распространяется по лицензии GNU GPL версии 2 или более поздней, поэтому программа в распространяемом виде подчиняется условиям этой лицензии; источники и подробности перечислены в [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) вместе с данными DB-IP (CC BY 4.0) и флагами. Лицензии и уведомления об авторских правах библиотек Rust и иконок, встроенных в программу, находятся в [licenses/THIRD_PARTY_NOTICES.txt](licenses/THIRD_PARTY_NOTICES.txt) (после смены зависимостей его заново пишет `python tools/notices.py`). Все эти тексты программа показывает в окне «О программе» (**«Лицензия MIT»** и **«Сторонние лицензии…»**) с поиском по ним, а установщик и переносной архив содержат их в виде файлов.
