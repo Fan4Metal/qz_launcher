@@ -108,6 +108,8 @@ pub struct QzApp {
     pub selected_server: Option<SocketAddrV4>,
     /// The server list is too narrow for every column (set while drawing).
     pub servers_compact: bool,
+    /// The server list's width, from the last frame (set while drawing).
+    pub servers_width: Pixels,
     pub players: HashMap<SocketAddrV4, Result<Vec<a2s::Player>, String>>,
     pub players_loading: HashSet<SocketAddrV4>,
     pub server_search: Entity<InputState>,
@@ -253,6 +255,7 @@ impl QzApp {
             steam_at: None,
             selected_server: None,
             servers_compact: false,
+            servers_width: px(900.),
             players: HashMap::new(),
             players_loading: HashSet::new(),
             server_search,
@@ -541,7 +544,7 @@ impl QzApp {
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(tr!("Settings", "Настройки"))
-                .width(px(520.))
+                .width(theme::sc(620.))
                 .child(view.clone())
         });
     }

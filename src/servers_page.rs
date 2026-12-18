@@ -295,6 +295,7 @@ impl QzApp {
             list -= sc(CARD_WIDTH) + px(12.);
         }
         self.servers_compact = list < sc(720.);
+        self.servers_width = list;
         h_flex()
             .size_full()
             .gap_3()
@@ -561,7 +562,15 @@ impl QzApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        const CHIPS: usize = 10;
+        // As many chips as fit in one line beside the globe, the menu and
+        // the clear button (about 74 px a chip at 14 px), 3 to 10.
+        let clear = if self.filter.countries.is_empty() {
+            px(0.)
+        } else {
+            sc(36.)
+        };
+        let room = self.servers_width - sc(140.) - clear;
+        let chips_max = ((room / sc(74.)).floor() as usize).clamp(3, 10);
         // (servers with players, all servers) of each country.
         let mut counts: std::collections::HashMap<Country, (u32, u32)> = Default::default();
         for s in &self.servers {
@@ -576,13 +585,21 @@ impl QzApp {
         let mut ranked: Vec<(Country, (u32, u32))> = counts.iter().map(|(c, n)| (*c, *n)).collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let chosen = self.filter.countries.clone();
-        let mut shown: Vec<Country> = ranked.iter().take(CHIPS).map(|(c, _)| *c).collect();
+        let mut shown: Vec<Country> = ranked.iter().take(chips_max).map(|(c, _)| *c).collect();
         for c in &chosen {
             if !shown.contains(c) {
+                // A chosen country always has its chip, in place of the
+                // last one not chosen.
+                if shown.len() >= chips_max
+                    && let Some(i) = shown.iter().rposition(|s| !chosen.contains(s))
+                {
+                    shown.remove(i);
+                }
                 shown.push(*c);
             }
         }
 
+        let shown_count = shown.len();
         let chips: Vec<AnyElement> = shown
             .into_iter()
             .map(|country| {
@@ -628,7 +645,7 @@ impl QzApp {
         let mut all: Vec<(Country, String, (u32, u32))> =
             ranked.iter().map(|(c, n)| (*c, c.name(), *n)).collect();
         all.sort_by(|a, b| a.1.cmp(&b.1));
-        let more = all.len().saturating_sub(CHIPS);
+        let more = all.len().saturating_sub(shown_count);
         let weak = cx.entity().downgrade();
         let menu_chosen = chosen.clone();
         let muted = palette.ink3;
@@ -673,11 +690,11 @@ impl QzApp {
             .flex_wrap()
             .child(
                 div()
-                    .h(px(26.))
+                    .h(sc(26.))
                     .flex()
                     .items_center()
                     .text_color(palette.ink3)
-                    .child(Icon::new(IconName::Globe).size(px(14.))),
+                    .child(Icon::new(IconName::Globe).size(sc(14.))),
             )
             .children(chips)
             .when(!counts.is_empty(), |d| d.child(menu))
@@ -1251,7 +1268,7 @@ impl QzApp {
                                     .child(
                                         server
                                             .ping
-                                            .map(|p| format!("{p} ms"))
+                                            .map(|p| tr!(format!("{p} ms"), format!("{p} мс")))
                                             .unwrap_or("—".into()),
                                     )
                                     .into_any_element(),
