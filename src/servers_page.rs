@@ -1007,6 +1007,14 @@ impl QzApp {
                 )
                 .into(),
             ),
+            (Load::Idle, _) => (
+                tr!("The servers were not asked", "Серверы не опрошены"),
+                tr!(
+                    "A test run does not ask them by itself: press F5",
+                    "Тестовый запуск сам их не опрашивает: нажмите F5"
+                )
+                .into(),
+            ),
             (Load::Loading, _) => (
                 tr!("Loading servers…", "Загрузка серверов…"),
                 tr!("Steam is pinging them", "Steam опрашивает их").into(),

@@ -70,6 +70,14 @@ pub enum Msg {
     Recycled(Result<(), String>),
 }
 
+/// Whether the servers are asked at start. A test run leaves them alone (a
+/// debug build, or `QZ_LAUNCHER_NO_SCAN` in the environment for a release
+/// one): each start would send queries to hundreds of them for nothing. F5
+/// and the Refresh buttons ask as ever.
+fn scans_servers_by_itself() -> bool {
+    !cfg!(debug_assertions) && std::env::var_os("QZ_LAUNCHER_NO_SCAN").is_none()
+}
+
 /// Something loaded in the background.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Load {
@@ -391,7 +399,9 @@ impl QzApp {
         } else {
             app.game_found(cx);
         }
-        app.refresh_servers(cx);
+        if scans_servers_by_itself() {
+            app.refresh_servers(cx);
+        }
         app.refresh_releases(cx);
         if app.prefs.check_updates
             && self_update::due(self_update::now(), app.prefs.last_update_check)
@@ -574,7 +584,9 @@ impl QzApp {
             }
             if added {
                 self.save_favorites();
-                self.query_favorites();
+                if scans_servers_by_itself() {
+                    self.query_favorites();
+                }
             }
             self.prefs.save();
         }

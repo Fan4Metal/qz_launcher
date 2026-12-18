@@ -63,4 +63,5 @@ In the Bash tool `cargo` may not be on PATH: `export PATH="$HOME/.cargo/bin:$PAT
 - Version from `Cargo.toml`; a `-dev` version gets `git describe` appended by `build.rs`.
 - Commits end with a `Co-Authored-By:` trailer naming the Claude model doing the work.
 - The game is at `E:\Games\quakezero` on the user's machine, with hand-patched files (a Cyrillic font: `*.cyrfont`, `*.orig` beside `pak01.pk3`, `qzbin.pk3` and the renderer DLLs). Never run an update against it without the user's go-ahead: it overwrites those files.
+- A test run does not ask the servers by itself: a debug build never does at start, a release build does not with `QZ_LAUNCHER_NO_SCAN=1` in its environment; set it for every test copy, and press F5 only where the check is about the servers.
 - GUI checks: a launched window takes the focus; warn the user first, and close test windows with `taskkill /PID` without `/F` (WM_CLOSE saves the settings). Screenshots: `CopyFromScreen` of `DWMWA_EXTENDED_FRAME_BOUNDS` from a DPI-aware process. The README screenshot comes from a portable copy in a separate folder with `"language": "en", "theme": "light"`.
