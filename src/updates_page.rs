@@ -26,7 +26,14 @@ impl QzApp {
             return;
         }
         self.releases_state = Load::Loading;
-        self.work(|tx| {
+        // The installed version read again first: the game may have been
+        // updated since by its own launcher.
+        let install = self.install.clone();
+        self.work(move |tx| {
+            if let Some(install) = install {
+                let version = install.version();
+                let _ = tx.send_blocking(Msg::InstalledVersion(install.dir, version));
+            }
             let _ = tx.send_blocking(Msg::Releases(releases::fetch_list()));
         });
         if let Some(tag) = self.selected_release.clone() {

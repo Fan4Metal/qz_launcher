@@ -63,7 +63,7 @@ The country row shows the countries with the most servers that have players, as 
 
 ## Updates
 
-The **Updates** page lists the releases of [foressssst/quakezero](https://github.com/foressssst/quakezero/releases) with their notes; the notes are shown in the interface language when the release has them. **Experimental versions** adds the previews to the updates offered. A newer version is marked on the game's card and on the page; any 4.x release can also be installed from its notes, also an older one.
+The **Updates** page lists the releases of [foressssst/quakezero](https://github.com/foressssst/quakezero/releases) with their notes; the notes are shown in the interface language when the release has them. **Experimental versions** adds the previews to the updates offered. A newer version is marked on the game's card and on the page; any 4.x release can also be installed from its notes, also an older one. The installed version is read from the game's `launcher.toml` again at each refresh of the page (`F5`), so an update made meanwhile by the official launcher shows.
 
 Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
 

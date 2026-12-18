@@ -51,6 +51,8 @@ pub enum Msg {
     Direct(SocketAddrV4, Result<(a2s::Info, u32), String>),
     Players(SocketAddrV4, Result<Vec<a2s::Player>, String>),
     Releases(Result<Vec<Release>, String>),
+    /// The version `launcher.toml` of the game in that folder records now.
+    InstalledVersion(PathBuf, Option<String>),
     Notes(String, Lang, Result<String, String>),
     Update(Progress),
     Demos(Vec<Entry>),
@@ -386,6 +388,19 @@ impl QzApp {
                     self.players.insert(addr, result);
                 }
                 Msg::Releases(result) => self.take_releases(result, cx),
+                Msg::InstalledVersion(dir, version) => {
+                    // Not under an update of ours, which sets it when done.
+                    if self.update.is_none()
+                        && self.install.as_ref().is_some_and(|i| i.dir == dir)
+                        && version != self.installed_version
+                    {
+                        log::info!(
+                            "installed version changed: {:?} -> {version:?}",
+                            self.installed_version
+                        );
+                        self.installed_version = version;
+                    }
+                }
                 Msg::Notes(tag, lang, result) => {
                     self.notes_loading.remove(&(tag.clone(), lang));
                     if let Ok(text) = &result {
