@@ -510,6 +510,55 @@ impl CompletionProvider for CfgCompletion {
     }
 }
 
+/// Comments out the lines `range` touches in `text`, or uncomments them
+/// when each of them (blank ones aside) is a comment, as `Ctrl+/` does in
+/// code editors: `// ` goes in at the least indentation of the lines and
+/// comes out with the space after it. Returns the byte range of those lines
+/// and their new text.
+pub fn toggle_comment(text: &str, range: Range<usize>) -> (Range<usize>, String) {
+    let start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    // A selection that ends at the start of a line leaves that line out.
+    let mut last = range.end.max(range.start);
+    if range.end > range.start && text[..range.end].ends_with('\n') {
+        last -= 1;
+    }
+    let end = text[last..].find('\n').map_or(text.len(), |i| last + i);
+    let lines: Vec<&str> = text[start..end].split('\n').collect();
+    let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+    let blank = |l: &str| l.trim().is_empty();
+    let all_blank = lines.iter().all(|l| blank(l));
+    let commented = !all_blank
+        && lines
+            .iter()
+            .filter(|l| !blank(l))
+            .all(|l| l.trim_start().starts_with("//"));
+    let column = lines
+        .iter()
+        .filter(|l| all_blank || !blank(l))
+        .map(|l| indent(l))
+        .min()
+        .unwrap_or(0);
+    let new: Vec<String> = lines
+        .iter()
+        .map(|&l| {
+            if commented {
+                if blank(l) {
+                    return l.to_owned();
+                }
+                let at = indent(l);
+                let rest = &l[at + 2..];
+                format!("{}{}", &l[..at], rest.strip_prefix(' ').unwrap_or(rest))
+            } else if blank(l) && !all_blank {
+                l.to_owned()
+            } else {
+                let at = column.min(l.len());
+                format!("{}// {}", &l[..at], &l[at..])
+            }
+        })
+        .collect();
+    (start..end, new.join("\n"))
+}
+
 /// The editor's state, with the config language, completion and help.
 pub fn new(window: &mut Window, cx: &mut App) -> Entity<EditorState> {
     let state = cx.new(|cx| {
@@ -535,6 +584,30 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<EditorState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggles_comments_on_lines() {
+        let toggle = |text: &str, range: Range<usize>| {
+            let (lines, new) = toggle_comment(text, range);
+            format!("{}{}{}", &text[..lines.start], new, &text[lines.end..])
+        };
+        // The caret's line only.
+        assert_eq!(
+            toggle("seta a 1\nseta b 2\n", 2..2),
+            "// seta a 1\nseta b 2\n"
+        );
+        assert_eq!(toggle("// seta a 1\nseta b 2", 3..3), "seta a 1\nseta b 2");
+        assert_eq!(toggle("//seta a 1", 0..0), "seta a 1");
+        // A selection over two lines, ending at the start of the third.
+        let text = "  a\n\n    b\nc\n";
+        let lines = text.find('c').unwrap();
+        assert_eq!(toggle(text, 1..lines), "  // a\n\n  //   b\nc\n");
+        assert_eq!(toggle("  // a\n\n  //   b\nc\n", 0..10), text);
+        // One commented line among plain ones comments them all.
+        assert_eq!(toggle("// a\nb", 0..6), "// // a\n// b");
+        // An empty line gets a comment to write in.
+        assert_eq!(toggle("a\n\nb", 2..2), "a\n// \nb");
+    }
 
     fn runs(text: &str) -> Vec<(&str, Tok)> {
         highlights(text)

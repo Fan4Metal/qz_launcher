@@ -113,6 +113,24 @@ impl QzApp {
         }
     }
 
+    /// Comments out the lines of the selection in the editor, or back.
+    pub fn toggle_config_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.config_editor.update(cx, |editor, cx| {
+            let text = editor.value().to_string();
+            let selection = editor.selected_range();
+            let (lines, new) = crate::config_editor::toggle_comment(&text, selection.clone());
+            let grown = new.len() as isize - lines.len() as isize;
+            editor.set_selected_range(lines.clone(), cx);
+            editor.replace(new.clone(), window, cx);
+            if selection.is_empty() {
+                let caret = (selection.start as isize + grown).max(lines.start as isize) as usize;
+                editor.set_selected_range(caret..caret, cx);
+            } else {
+                editor.set_selected_range(lines.start..lines.start + new.len(), cx);
+            }
+        });
+    }
+
     /// Leaves editing, the text back as the file has it.
     fn stop_editing_config(&mut self, cx: &mut Context<Self>) {
         if self.config_dirty

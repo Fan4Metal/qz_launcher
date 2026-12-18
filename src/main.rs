@@ -48,7 +48,8 @@ actions!(
         GoUpdates,
         GoDemos,
         GoConfigs,
-        SaveConfig
+        SaveConfig,
+        ToggleComment
     ]
 );
 
@@ -61,6 +62,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-,", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("f5", Refresh, Some(CONTEXT)),
         KeyBinding::new("ctrl-s", SaveConfig, Some(CONTEXT)),
+        KeyBinding::new("ctrl-/", ToggleComment, Some(CONTEXT)),
         // The editor has no key of its own for its completion menu.
         KeyBinding::new(
             "ctrl-space",

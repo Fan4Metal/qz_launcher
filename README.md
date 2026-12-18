@@ -88,6 +88,7 @@ The help comes from the game's source code, the same text its console shows (in 
 | `F5` | Refresh the page |
 | `Ctrl+S` | Save the config |
 | `Ctrl+Space` | Suggestions in the config editor |
+| `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |
 | `F1` | About |
 | Double-click a server | Connect |

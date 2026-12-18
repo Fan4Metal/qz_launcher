@@ -35,7 +35,10 @@ use crate::settings_view::SettingsView;
 use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::Progress;
-use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh, SaveConfig};
+use crate::{
+    About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh, SaveConfig,
+    ToggleComment,
+};
 
 /// A result of background work.
 pub enum Msg {
@@ -1031,6 +1034,11 @@ impl Render for QzApp {
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
+            .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
+                if this.prefs.page == Page::Configs && this.config_editing {
+                    this.toggle_config_comment(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SaveConfig, _, cx| {
                 if this.prefs.page == Page::Configs {
                     this.save_config(cx);
