@@ -6,7 +6,7 @@ Guidance for Claude Code in this repository.
 
 QZ Launcher: a Windows launcher for [Quake Zero](https://github.com/foressssst/quakezero) (a Quake Live client) on GPUI through `gpui-kit`, in the manner of `../ql_console_gpui` (drawn title bar, cards on a layered background). Four pages: the server list, client updates with release notes, demos, configs. Priorities: an instant window (nothing slow before the first frame; all network and disk scans on threads), a clean look, no third-party services: there is no Quake Club integration and none is to be added.
 
-Two names: "QZ Launcher" (window, About, installer, `%APPDATA%\QZ Launcher`, release files `QZ_Launcher_<ver>_…`) and `qz_launcher` (package, exe, repository `Fan4Metal/qz_launcher`, portable file `qz_launcher.json`). README.md and README.ru.md are mirrors and change together, with the code they describe.
+Names: "Quake Zero Launcher" in full where there is room (`FULL_NAME`: the window's title bar and title, About), "QZ Launcher" otherwise (`APP_NAME`: installer, `%APPDATA%\QZ Launcher`, release files `QZ_Launcher_<ver>_…`, messages) and `qz_launcher` (package, exe, repository `Fan4Metal/qz_launcher`, portable file `qz_launcher.json`). README.md and README.ru.md are mirrors and change together, with the code they describe.
 
 ## Commands
 

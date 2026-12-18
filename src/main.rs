@@ -38,7 +38,11 @@ use std::io::Write as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
+/// The short name: settings folder, installer, release files, messages.
 pub const APP_NAME: &str = "QZ Launcher";
+/// The name in full, where there is room for it: the window's title and
+/// About.
+pub const FULL_NAME: &str = "Quake Zero Launcher";
 pub const VERSION: &str = env!("APP_VERSION");
 
 actions!(

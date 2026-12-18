@@ -53,7 +53,7 @@ impl Render for AboutView {
                             .text_xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(palette.ink)
-                            .child(crate::APP_NAME),
+                            .child(crate::FULL_NAME),
                     )
                     .child(div().text_sm().text_color(palette.ink3).child(tr!(
                         format!("Version {}", crate::VERSION),

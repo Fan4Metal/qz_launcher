@@ -938,7 +938,7 @@ impl QzApp {
     }
 
     fn update_title(&mut self, window: &mut Window) {
-        let title = crate::APP_NAME.to_owned();
+        let title = crate::FULL_NAME.to_owned();
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
@@ -977,7 +977,7 @@ impl QzApp {
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(palette.ink)
-                                .child(crate::APP_NAME),
+                                .child(crate::FULL_NAME),
                         ),
                 )
                 .child(
