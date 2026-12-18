@@ -693,7 +693,8 @@ impl QzApp {
         let role = files::config_role(&entry.name);
         let run_by = self.config_startup.get(&entry.name.to_ascii_lowercase());
         let (icon, colour) = match role {
-            ConfigRole::Autoexec => (IconName::Pin, palette.good),
+            // Green as the files it runs; a pin read as a button to unpin it.
+            ConfigRole::Autoexec => (IconName::FileCode, palette.good),
             _ if run_by.is_some() => (IconName::FileCode, palette.good),
             ConfigRole::Written => (IconName::FileCode, palette.ink3),
             ConfigRole::Mode | ConfigRole::Own => (IconName::FileCode, palette.accent),
