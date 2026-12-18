@@ -303,6 +303,19 @@ fn word_at(text: &str, offset: usize) -> Option<Word> {
         .find(|w| w.range.start <= offset && offset <= w.range.end)
 }
 
+/// Whether the caret at `offset` is inside a comment: typing there is
+/// prose, nothing is completed. A `//` comment runs to the end of its line,
+/// the caret there included; a `/* */` one ends before its `*/` is passed.
+fn in_comment(text: &str, offset: usize) -> bool {
+    let (_, marks) = scan(text);
+    marks.iter().any(|(m, t)| {
+        let closed = m.end - m.start >= 4
+            && text[m.start..].starts_with("/*")
+            && text[..m.end].ends_with("*/");
+        *t == Tok::Comment && m.start < offset && (offset < m.end || offset == m.end && !closed)
+    })
+}
+
 /// The Markdown of a name: its help, then its default, range and flags.
 fn describe(entry: &cvars::Entry) -> String {
     let mut text = String::new();
@@ -411,6 +424,9 @@ struct CfgCompletion {
 impl CfgCompletion {
     fn items(text: &Rope, offset: usize, configs: &[String]) -> Vec<CompletionItem> {
         let source = text.to_string();
+        if in_comment(&source, offset) {
+            return Vec::new();
+        }
         let (word, prefix, index, command) = match word_at(&source, offset) {
             Some(w) => (
                 w.range.start..offset,
@@ -564,7 +580,7 @@ pub fn toggle_comment(text: &str, range: Range<usize>) -> (Range<usize>, String)
         && lines
             .iter()
             .filter(|l| !blank(l))
-            .all(|l| l.trim_start().starts_with("//"));
+            .all(|l| l.trim_start_matches([' ', '\t']).starts_with("//"));
     let column = lines
         .iter()
         .filter(|l| all_blank || !blank(l))
@@ -641,6 +657,20 @@ mod tests {
         assert_eq!(toggle("// a\nb", 0..6), "// // a\n// b");
         // An empty line gets a comment to write in.
         assert_eq!(toggle("a\n\nb", 2..2), "a\n// \nb");
+        // Other white space before `//` is text: no cut inside a letter.
+        assert_eq!(toggle("\u{3000}// a", 0..0), "// \u{3000}// a");
+        assert_eq!(toggle("\r// a", 0..0), "// \r// a");
+    }
+
+    #[test]
+    fn completes_nothing_in_comments() {
+        let count = |text: &str| CfgCompletion::items(&Rope::from(text), text.len(), &[]).len();
+        assert_eq!(count("// se"), 0);
+        assert_eq!(count("seta cg_fov 90 // wi"), 0);
+        assert_eq!(count("/* se"), 0);
+        assert!(count("/* a */ cg_fo") > 0);
+        assert!(count("/* a */ ") > 0);
+        assert!(count("// a\ncg_fo") > 0);
     }
 
     fn runs(text: &str) -> Vec<(&str, Tok)> {
