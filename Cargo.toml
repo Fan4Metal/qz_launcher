@@ -1,6 +1,6 @@
 [package]
 name = "qz_launcher"
-version = "0.1.2-dev"
+version = "0.1.2"
 authors = ["Fan4_Metal"]
 edition = "2024"
 description = "A fast launcher for Quake Zero: servers, client updates, demos and configs"
