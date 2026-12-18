@@ -118,3 +118,45 @@ function Relaunch: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
 end;
+
+// Whether the installed exe can be replaced: Windows refuses to open a
+// running program's file for writing.
+function ExeIsFree: Boolean;
+var
+  Exe: String;
+  Stream: TFileStream;
+begin
+  Exe := ExpandConstant('{app}\{#MyAppExeName}');
+  Result := not FileExists(Exe);
+  if Result then
+    Exit;
+  try
+    Stream := TFileStream.Create(Exe, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+// The launcher starts its update as it closes, and its process outlives its
+// window by a second or two. The Restart Manager cannot close a program
+// without a window, so the exe would still be in use and the silent
+// installation would roll back: wait for the process to end first. It is
+// done here and not in the launcher so that the versions already released
+// update too.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Waited: Integer;
+begin
+  Result := '';
+  if not Relaunch then
+    Exit;
+  Waited := 0;
+  while (Waited < 30000) and not ExeIsFree do
+  begin
+    Sleep(100);
+    Waited := Waited + 100;
+  end;
+  Log(Format('Waited %d ms for the launcher to end', [Waited]));
+end;

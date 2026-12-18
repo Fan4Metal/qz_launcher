@@ -283,8 +283,9 @@ impl Updates {
     }
 }
 
-/// Starts the downloaded installer, which waits for this process to end;
-/// called as the window closes, the settings saved.
+/// Starts the downloaded installer, which waits for this process to end
+/// (`PrepareToInstall` in tools/setup.iss: it lives a second or two longer
+/// than its window); called as the window closes, the settings saved.
 pub fn launch_installer(file: &Path) -> Result<(), String> {
     std::process::Command::new(file)
         .args(INSTALLER_ARGS)
