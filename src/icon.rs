@@ -1,10 +1,8 @@
-//! Procedurally drawn application icon. Dependency-free so that `build.rs`
-//! can include this file (`#[path = "src/icon.rs"]`) to produce the `.ico`
-//! embedded in the executable and the raw RGBA the app shows (window icon,
-//! start page, About), so that nothing is rasterised at start-up.
-//!
-//! Replace `sample` with the app's own drawing; keep `rgba`, `ico` and
-//! `ICO_SIZES`, which build.rs, `--export-icon` and `ui::app_icon` rely on.
+//! Procedurally drawn application icon: a dark rounded plate with a glowing
+//! ember ring and a play triangle. Dependency-free so that `build.rs` can
+//! include this file (`#[path = "src/icon.rs"]`) to produce the `.ico`
+//! embedded in the executable and the PNG the app shows (title bar, About),
+//! so that nothing is rasterised at start-up.
 
 // build.rs and the app use different parts.
 #![allow(dead_code)]

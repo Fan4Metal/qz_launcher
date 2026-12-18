@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository.
+
+## Project
+
+QZ Launcher: a Windows launcher for [Quake Zero](https://github.com/foressssst/quakezero) (a Quake Live client) on GPUI through `gpui-kit`, in the manner of `../ql_console_gpui` (drawn title bar, cards on a layered background). Four pages: the server list, client updates with release notes, demos, configs. Priorities: an instant window (nothing slow before the first frame; all network and disk scans on threads), a clean look, no third-party services: there is no Quake Club integration and none is to be added.
+
+Two names: "QZ Launcher" (window, About, installer, `%APPDATA%\QZ Launcher`, release files `QZ_Launcher_<ver>_…`) and `qz_launcher` (package, exe, repository `Fan4Metal/qz_launcher`, portable file `qz_launcher.json`). README.md and README.ru.md are mirrors and change together, with the code they describe.
+
+## Commands
+
+```
+cargo build                    # debug, with a console; RUST_LOG=qz_launcher=debug for the log
+cargo test                     # unit tests
+cargo test fetches_the_list -- --ignored   # asks GitHub for the releases (network)
+cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG sheet
+cargo clippy --all-targets     # must stay warning-free
+cargo fmt
+target\debug\qz_launcher.exe --servers [favorites]   # Steam's list on the console (Steam running)
+python tools/make_release.py --no-tests --install     # installer + portable zip into dist\, installs over the installed copy
+```
+
+In the Bash tool `cargo` may not be on PATH: `export PATH="$HOME/.cargo/bin:$PATH"`. A running exe locks the link: close it first (`make_release.py` closes the one it builds over). Kaspersky sometimes deletes a freshly built build script ("could not execute process … build_script_build (never executed)"): the `target` folder is in its exclusions on the user's machine; do not retry in a loop.
+
+## Architecture
+
+- **`main.rs`**: actions and keys (`F1` About, `F5` refresh, `Ctrl+1..4` pages, in the `QzLauncher` context; the root view takes the focus in its first frame), the window from the saved placement, the panic hook (`win::error_box`), CLI modes `--servers`, `--version`.
+- **`app.rs`**: `QzApp`, all state. Background work runs on threads (`work`) and sends `Msg` over a `smol` channel; one task takes them in batches on the main thread (`take`). Notifications are queued and pushed during render. Navigation and the game's card (version, update pill, folder menu, Vulkan/OpenGL, Play) live here; the pages are `impl QzApp` blocks in `servers_page.rs`, `updates_page.rs`, `files_pages.rs`.
+- **`steam.rs`**: the server list. Valve's UDP master (`hl2master.steampowered.com`) no longer resolves, so the list comes from the running Steam client: `steamclient64.dll` from `HKCU\Software\Valve\Steam\SteamPath`, loaded with `LOAD_WITH_ALTERED_SEARCH_PATH`; `CreateInterface("SteamClient017")` → `CreateSteamPipe` → `ConnectToGlobalUser` → `GetISteamMatchmakingServers("SteamMatchMakingServers002")` → `RequestInternetServerList(282440)` with our own response object (a C++ vtable of three callbacks). The loop must call `ISteamClient::RunFrame` (vtable 19), or no callback ever comes. `GameServerItem` is `repr(C)`, 376 bytes (a test checks it). Steam prints "Don't know our AppID" lines and, at exit of the CLI mode, "Illegal termination of worker thread": harmless.
+- **`a2s.rs`**: `A2S_INFO` and `A2S_PLAYER` with the challenge, for favourites (Steam may not list them) and the chosen server's players.
+- **`servers.rs`**: `Server` (Steam counts bots among `players`; `humans()` subtracts them), `Mode` from the game description and tags, `Filter`, `SortKey`, `strip_colors`, `parse_addr` (port 27960 by default).
+- **`releases.rs`**: releases from the GitHub API (`foressssst/quakezero`), falling back to the R2 mirror `pub-ad23407a3c15497799842a38688c8ab4.r2.dev/launcher/release-{beta,latest}.json` (newest only). Notes: the `notas-en.md`/`notas-ru.md` assets, else the body's `### English` part (the body is Spanish first). List and notes cached under `cache/`. Versions compare with a preview before its release; only 4.x is installable (3.x ships another archive layout).
+- **`update.rs`**: `{R2}/v{ver}/files.txt` (`name size sha256`) → `quakezero-windows-x64.zip` streamed into `<game>\qz_launcher-download.part` with size and SHA-256 checked → refused while the game runs → unpacked with `enclosed_name`, each file written as `.qznew` then renamed (a locked target is renamed to `.old` first) → `launcher.toml` `version` set. The Ed25519 signature `files.txt.sig` is not checked: the key could not be found in the official launcher; documented in README.
+- **`game.rs`**: the installation (`bin\quakezero[-vulkan].x86_64.exe`, the same binary, the name picks the renderer; `baseqz\`), `launcher.toml` of the official launcher (version, favourites), finding the folder, starting with `+connect`, `+demo`, `+exec` and `game_args`.
+- **`files.rs`**: demos (`baseqz\demos\*.dm_<n>`), configs (`baseqz\*.cfg`, roles: `qzconfig.cfg` is rewritten by the game), Recycle Bin, sizes and local times.
+- **`win.rs`**: WinHTTP (`https_get`, `https_stream`: system certificates and proxy; the user's TLS is intercepted by an antivirus, so rustls-based clients fail), CNG SHA-256, Shell calls. **`settings.rs`**: `Prefs` (`#[serde(default)]`, written via `.tmp` + rename), portable `qz_launcher.json`. **`theme.rs`**: `assets/theme.json` (ember orange on warm greys) and `Palette`, Quake colour codes. **`icon.rs`**: the drawn icon, rendered by `build.rs`.
+
+## GPUI notes
+
+- Rows of a `uniform_list` need `.w_full()`, and fixed-width cells `.flex_none()`, or the columns drift from the header.
+- Controls in the `TitleBar` must `.occlude()` (it is a drag area).
+- Rust 2024: render helpers taking `&mut self` return `impl IntoElement + use<>`.
+- Icons are Lucide names in CamelCase (`gpui_kit::assets::IconName`, the whole catalog via `AllAssets`); `trash-2` and `history` do not exist.
+
+## Conventions
+
+- Every user-visible string goes through `tr!("English", "Русский")`; logs and technical errors stay English.
+- Version from `Cargo.toml`; a `-dev` version gets `git describe` appended by `build.rs`.
+- Commits end with a `Co-Authored-By:` trailer naming the Claude model doing the work.
+- The game is at `E:\Games\quakezero` on the user's machine, with hand-patched files (a Cyrillic font: `*.cyrfont`, `*.orig` beside `pak01.pk3`, `qzbin.pk3` and the renderer DLLs). Never run an update against it without the user's go-ahead: it overwrites those files.
+- GUI checks: a launched window takes the focus; warn the user first, and close test windows with `taskkill /PID` without `/F` (WM_CLOSE saves the settings). Screenshots: `CopyFromScreen` of `DWMWA_EXTENDED_FRAME_BOUNDS` from a DPI-aware process. The README screenshot comes from a portable copy in a separate folder with `"language": "en", "theme": "light"`.

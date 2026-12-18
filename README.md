@@ -1,0 +1,125 @@
+<div align="center">
+
+<img src="images/icon.png" width="128" height="128" alt="QZ Launcher icon">
+
+<h1>QZ Launcher</h1>
+
+<p>A fast launcher for Quake Zero: servers, client updates, demos and configs</p>
+
+<a href="https://github.com/Fan4Metal/qz_launcher/releases"><img src="https://img.shields.io/github/v/release/Fan4Metal/qz_launcher?label=release" alt="Release"></a>
+<img src="https://img.shields.io/badge/Windows-10%2B-0078D6" alt="Windows 10+">
+<img src="https://img.shields.io/badge/Rust-GPUI-orange" alt="Rust, GPUI">
+<img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT">
+
+<b>English</b> | <a href="README.ru.md">Русский</a>
+
+</div>
+
+QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and keeps it up to date. The window opens at once and shows the Quake Live server list with the players of each server, the game's releases with their notes, the recorded demos and the configs of `baseqz`. The interface is built with [GPUI](https://www.gpui.rs/) and is available in English and Russian, in a light and a dark theme.
+
+![QZ Launcher: the server list with a server's card and its players](images/screenshot.png)
+
+*Screenshot of version 0.1.0.*
+
+## Features
+
+- **Server list** from the Steam client: name with Quake colours, mode, map, players with bots apart, ping. Search, mode filters, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
+- **Favourites**, asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
+- **Server card** with the players' names, scores and time on the server, the tags, the address to copy, and **Connect** (double-click a row does the same).
+- **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
+- **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
+- **Configs**: preview with syntax colours, copy, edit in Notepad, start the game with a config (`+exec`).
+- **Play** with Vulkan or OpenGL.
+
+## Installation
+
+The installer `QZ_Launcher_<version>_Setup.exe` needs no administrator rights and installs into `%LOCALAPPDATA%\Programs\QZ Launcher`. The portable archive `QZ_Launcher_<version>_portable.zip` holds the program and an empty `qz_launcher.json`: with that file next to the exe, the settings are kept in it instead of the user profile.
+
+The program is not signed, so SmartScreen may warn about it at the first start ("More info" → "Run anyway").
+
+At the first start the launcher looks for the game where it is usually installed (`%LOCALAPPDATA%\Programs\quakezero`, `<drive>:\Games\quakezero` and similar). Another folder is chosen from the **…** menu of the game's card.
+
+## Servers
+
+The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come.
+
+Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode filters count the servers with real players.
+
+<details><summary>Where the data comes from</summary>
+
+- The list: `ISteamMatchmakingServers::RequestInternetServerList` of `steamclient64.dll` from the Steam folder, for Quake Live's app id 282440.
+- Favourites, and the players of the chosen server: the A2S queries (`A2S_INFO`, `A2S_PLAYER`) sent to the server itself over UDP.
+- A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the star of a row.
+
+</details>
+
+## Updates
+
+The **Updates** page lists the releases of [foressssst/quakezero](https://github.com/foressssst/quakezero/releases) with their notes; the notes are shown in the interface language when the release has them. **Experimental versions** adds the previews to the updates offered. A newer version is marked on the game's card and on the page; any 4.x release can also be installed from its notes, also an older one.
+
+Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
+
+<details><summary>Limits</summary>
+
+- The releases before 4.0 have no build of this layout and are not installable from the launcher.
+- The signature of `files.txt` (Ed25519) is not checked: the checks are HTTPS and the SHA-256 of the file listed there.
+- When GitHub does not answer, the newest release is taken from the project's mirror; the older ones are then not listed.
+
+</details>
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Ctrl+1` … `Ctrl+4` | Servers, Updates, Demos, Configs |
+| `F5` | Refresh the page |
+| `F1` | About |
+| Double-click a server | Connect |
+
+## Settings and command line
+
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the theme, the renderer, the favourites and the filters are changed in the window. Extra command line for the game is the `game_args` key of the settings file (for example `"+set r_mode -1"`).
+
+| Command | Action |
+|---|---|
+| `qz_launcher --servers` | Print Steam's server list (Steam must be running) |
+| `qz_launcher --servers favorites` | Print Steam's own favourites list |
+| `qz_launcher --version` | Print the version |
+
+## Network and privacy
+
+The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
+
+## Building
+
+Requirements: Windows 10 or newer, Rust (stable, MSVC), Visual Studio Build Tools with the C++ workload; Python 3 and Inno Setup 6 for the installer.
+
+```
+cargo build --release
+python tools/make_release.py            # tests, build, installer and portable zip into dist\
+python tools/make_release.py --install  # the same, then installs the build over the installed copy
+```
+
+<details><summary>Source layout</summary>
+
+- `main.rs` — start, key bindings, the command line modes.
+- `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About.
+- `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting.
+- `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs.
+- `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
+
+</details>
+
+## Built with
+
+- [GPUI](https://www.gpui.rs/) and [gpui-component](https://github.com/longbridge/gpui-component) — the interface.
+- [zip](https://crates.io/crates/zip) — unpacking the game's build.
+- [serde](https://serde.rs/) — settings and the GitHub answers.
+- [smol](https://crates.io/crates/smol) — the channel from the background threads.
+- [windows-sys](https://crates.io/crates/windows-sys) — WinHTTP, the Recycle Bin, Explorer and other Windows calls.
+
+QZ Launcher is not affiliated with the Quake Zero project, Quake Club, id Software or Bethesda.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
