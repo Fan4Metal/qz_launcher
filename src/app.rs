@@ -1,0 +1,948 @@
+//! The window: a drawn title bar, the navigation on the left with the game's
+//! card and the Play button under it, and the page chosen (servers,
+//! updates, demos, configs) on the right.
+//!
+//! Work that blocks (Steam, the network, the disk) runs on threads of its
+//! own; their results come back through one channel as `Msg` and are taken
+//! on the main thread in batches. Nothing blocks the first frame: the
+//! release list and the notes are read from the cache, the rest arrives.
+
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddrV4;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::a2s;
+use crate::about::AboutView;
+use crate::files::Entry;
+use crate::game::{self, Install};
+use crate::i18n::{Lang, LangChoice};
+use crate::releases::{self, Release};
+use crate::servers::{Filter, Mode, Server, SortKey};
+use crate::settings::{Page, Placement, Prefs, Renderer};
+use crate::steam;
+use crate::theme::{self, Palette, ThemePref};
+use crate::update::Progress;
+use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, Refresh};
+
+/// A result of background work.
+pub enum Msg {
+    /// The game's folder, looked for at start.
+    Found(Option<Install>),
+    /// A server of Steam's list (of the refresh `generation`), or its end.
+    Steam(u64, steam::Event),
+    /// A favourite queried directly.
+    Direct(SocketAddrV4, Result<(a2s::Info, u32), String>),
+    Players(SocketAddrV4, Result<Vec<a2s::Player>, String>),
+    Releases(Result<Vec<Release>, String>),
+    Notes(String, Lang, Result<String, String>),
+    Update(Progress),
+    Demos(Vec<Entry>),
+    Configs(Vec<Entry>),
+    ConfigText(PathBuf, String),
+}
+
+/// Something loaded in the background.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Load {
+    #[default]
+    Idle,
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// Which servers the list shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerTab {
+    All,
+    Favorites,
+}
+
+/// An installation under way.
+pub struct UpdateTask {
+    pub version: String,
+    pub progress: Progress,
+    pub cancel: Arc<AtomicBool>,
+}
+
+pub struct QzApp {
+    pub prefs: Prefs,
+    pub install: Option<Install>,
+    pub installed_version: Option<String>,
+    /// The game's folder is being looked for (the first start).
+    pub finding: bool,
+    pub tx: smol::channel::Sender<Msg>,
+    pub icon: Arc<Image>,
+    notices: Vec<Notification>,
+    title: String,
+
+    // Servers.
+    pub servers: Vec<Server>,
+    /// Indices into `servers` of the rows shown, in their order.
+    pub shown: Vec<usize>,
+    pub sort: (SortKey, bool),
+    pub filter: Filter,
+    pub server_tab: ServerTab,
+    pub steam: Load,
+    pub steam_generation: u64,
+    /// The refresh's first answer clears the previous list's Steam servers.
+    pub steam_fresh: bool,
+    pub steam_at: Option<Instant>,
+    pub selected_server: Option<SocketAddrV4>,
+    pub players: HashMap<SocketAddrV4, Result<Vec<a2s::Player>, String>>,
+    pub players_loading: HashSet<SocketAddrV4>,
+    pub server_search: Entity<InputState>,
+    pub server_scroll: UniformListScrollHandle,
+    pub favorites: HashSet<SocketAddrV4>,
+
+    // Updates.
+    pub releases: Vec<Release>,
+    pub releases_state: Load,
+    pub selected_release: Option<String>,
+    pub notes: HashMap<(String, Lang), Result<String, String>>,
+    pub notes_loading: HashSet<(String, Lang)>,
+    pub update: Option<UpdateTask>,
+
+    // Demos and configs.
+    pub demos: Vec<Entry>,
+    pub demo_search: Entity<InputState>,
+    pub demo_scroll: UniformListScrollHandle,
+    pub selected_demo: Option<PathBuf>,
+    pub configs: Vec<Entry>,
+    pub selected_config: Option<PathBuf>,
+    pub config_text: Option<(PathBuf, Arc<Vec<String>>)>,
+    pub config_scroll: UniformListScrollHandle,
+
+    _subscriptions: Vec<Subscription>,
+}
+
+impl QzApp {
+    pub fn new(prefs: Prefs, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        theme::apply(prefs.theme(), window, cx);
+
+        // Background results, taken on the main thread in batches.
+        let (tx, rx) = smol::channel::unbounded::<Msg>();
+        cx.spawn(async move |this, cx| {
+            while let Ok(first) = rx.recv().await {
+                let mut batch = vec![first];
+                while let Ok(more) = rx.try_recv() {
+                    batch.push(more);
+                }
+                if this.update(cx, |app, cx| app.take(batch, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let server_search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("Name, map or address", "Название, карта или адрес"))
+        });
+        let demo_search = cx
+            .new(|cx| InputState::new(window, cx).placeholder(tr!("Search demos", "Поиск демок")));
+        let mut subscriptions = vec![
+            cx.subscribe_in(
+                &server_search,
+                window,
+                |this, input, event: &InputEvent, _, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.filter.search = input.read(cx).value().to_string();
+                        this.rebuild_servers();
+                        cx.notify();
+                    }
+                },
+            ),
+            cx.subscribe_in(&demo_search, window, |_, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        subscriptions.push(cx.observe_window_appearance(window, |this, window, cx| {
+            if this.prefs.theme() == ThemePref::System {
+                theme::apply(ThemePref::System, window, cx);
+            }
+        }));
+
+        // The settings are saved as the window closes, its place with them.
+        let weak = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let placement = placement(window);
+            weak.update(cx, |app, _| {
+                app.prefs.window = Some(placement);
+                app.prefs.save();
+            })
+            .ok();
+            true
+        });
+
+        // The saved folder is checked at once; looking for one on every drive
+        // is left to a thread.
+        let install = (!prefs.game_dir.is_empty())
+            .then(|| Install::at(&prefs.game_dir))
+            .flatten();
+        let finding = install.is_none();
+        let installed_version = install.as_ref().and_then(Install::version);
+
+        let filter = Filter {
+            search: String::new(),
+            modes: prefs
+                .modes
+                .iter()
+                .filter_map(|m| Mode::FILTER.iter().copied().find(|f| f.short() == m))
+                .collect(),
+            hide_empty: prefs.hide_empty,
+            hide_full: prefs.hide_full,
+            hide_password: prefs.hide_password,
+        };
+        let favorites = prefs
+            .favorites
+            .iter()
+            .filter_map(|f| crate::servers::parse_addr(f))
+            .collect();
+        let releases = releases::load_cached_list();
+        let selected_release = releases.first().map(|r| r.tag.clone());
+
+        let mut app = Self {
+            prefs,
+            install,
+            installed_version,
+            finding,
+            tx,
+            icon: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!(concat!(env!("OUT_DIR"), "/app_icon_128.png")).to_vec(),
+            )),
+            notices: Vec::new(),
+            title: String::new(),
+            servers: Vec::new(),
+            shown: Vec::new(),
+            sort: (SortKey::Players, false),
+            filter,
+            server_tab: ServerTab::All,
+            steam: Load::Idle,
+            steam_generation: 0,
+            steam_fresh: false,
+            steam_at: None,
+            selected_server: None,
+            players: HashMap::new(),
+            players_loading: HashSet::new(),
+            server_search,
+            server_scroll: UniformListScrollHandle::new(),
+            favorites,
+            releases,
+            releases_state: Load::Idle,
+            selected_release,
+            notes: HashMap::new(),
+            notes_loading: HashSet::new(),
+            update: None,
+            demos: Vec::new(),
+            demo_search,
+            demo_scroll: UniformListScrollHandle::new(),
+            selected_demo: None,
+            configs: Vec::new(),
+            selected_config: None,
+            config_text: None,
+            config_scroll: UniformListScrollHandle::new(),
+            _subscriptions: subscriptions,
+        };
+
+        if app.finding {
+            let saved = app.prefs.game_dir.clone();
+            app.work(move |tx| {
+                let _ = tx.send_blocking(Msg::Found(game::find(&saved)));
+            });
+        } else {
+            app.game_found(cx);
+        }
+        app.refresh_servers(cx);
+        app.refresh_releases(cx);
+        app
+    }
+
+    /// Runs `job` on a thread of its own with the channel back.
+    pub fn work(&self, job: impl FnOnce(&smol::channel::Sender<Msg>) + Send + 'static) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || job(&tx));
+    }
+
+    /// A message for the corner of the window (shown at the next frame).
+    pub fn notify_error(&mut self, text: impl Into<SharedString>) {
+        self.notices.push(Notification::error(text.into()));
+    }
+
+    pub fn notify_info(&mut self, text: impl Into<SharedString>) {
+        self.notices.push(Notification::success(text.into()));
+    }
+
+    fn take(&mut self, batch: Vec<Msg>, cx: &mut Context<Self>) {
+        let mut servers_changed = false;
+        for msg in batch {
+            match msg {
+                Msg::Found(install) => {
+                    self.finding = false;
+                    if let Some(install) = install {
+                        self.set_install(install, cx);
+                    }
+                }
+                Msg::Steam(generation, event) => {
+                    if generation == self.steam_generation {
+                        servers_changed |= self.take_steam(event);
+                    }
+                }
+                Msg::Direct(addr, result) => {
+                    servers_changed |= self.take_direct(addr, result);
+                }
+                Msg::Players(addr, result) => {
+                    self.players_loading.remove(&addr);
+                    self.players.insert(addr, result);
+                }
+                Msg::Releases(result) => self.take_releases(result, cx),
+                Msg::Notes(tag, lang, result) => {
+                    self.notes_loading.remove(&(tag.clone(), lang));
+                    if let Ok(text) = &result {
+                        releases::save_cached_notes(&tag, lang, text);
+                    }
+                    // A failure keeps notes read from the cache.
+                    let key = (tag, lang);
+                    if result.is_ok() || !self.notes.contains_key(&key) {
+                        self.notes.insert(key, result);
+                    }
+                }
+                Msg::Update(progress) => self.take_progress(progress, cx),
+                Msg::Demos(list) => {
+                    self.demos = list;
+                    if self
+                        .selected_demo
+                        .as_ref()
+                        .is_some_and(|p| !self.demos.iter().any(|d| &d.path == p))
+                    {
+                        self.selected_demo = None;
+                    }
+                }
+                Msg::Configs(list) => {
+                    self.configs = list;
+                    let keep = self
+                        .selected_config
+                        .as_ref()
+                        .is_some_and(|p| self.configs.iter().any(|c| &c.path == p));
+                    if !keep {
+                        let first = self.configs.first().map(|c| c.path.clone());
+                        self.selected_config = None;
+                        if let Some(first) = first {
+                            self.select_config(first, cx);
+                        }
+                    }
+                }
+                Msg::ConfigText(path, text) => {
+                    if self.selected_config.as_ref() == Some(&path) {
+                        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+                        self.config_text = Some((path, Arc::new(lines)));
+                    }
+                }
+            }
+        }
+        if servers_changed {
+            self.rebuild_servers();
+        }
+        cx.notify();
+    }
+
+    // The game.
+
+    pub fn set_install(&mut self, install: Install, cx: &mut Context<Self>) {
+        self.prefs.game_dir = install.dir.display().to_string();
+        self.prefs.save();
+        self.install = Some(install);
+        self.game_found(cx);
+    }
+
+    /// Reads what the game's folder holds: version, demos, configs, and the
+    /// official launcher's favourites once.
+    fn game_found(&mut self, cx: &mut Context<Self>) {
+        let Some(install) = self.install.clone() else {
+            return;
+        };
+        self.installed_version = install.version();
+        if !self.prefs.favorites_imported {
+            self.prefs.favorites_imported = true;
+            let theirs = install.official_favorites();
+            let mut added = false;
+            for f in theirs {
+                if let Some(addr) = crate::servers::parse_addr(&f)
+                    && self.favorites.insert(addr)
+                {
+                    added = true;
+                }
+            }
+            if added {
+                self.save_favorites();
+                self.query_favorites();
+            }
+            self.prefs.save();
+        }
+        self.scan_files();
+        cx.notify();
+    }
+
+    pub fn scan_files(&self) {
+        let Some(install) = self.install.clone() else {
+            return;
+        };
+        self.work(move |tx| {
+            let _ = tx.send_blocking(Msg::Demos(crate::files::demos(&install.demos_dir())));
+            let _ = tx.send_blocking(Msg::Configs(crate::files::configs(&install.base())));
+        });
+    }
+
+    /// Starts the game with `args`.
+    pub fn play(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
+        let Some(install) = self.install.clone() else {
+            self.notify_error(tr!(
+                "Choose the game's folder first",
+                "Сначала выберите папку игры"
+            ));
+            cx.notify();
+            return;
+        };
+        if self.update.is_some() {
+            self.notify_error(tr!(
+                "Wait for the update to finish",
+                "Дождитесь окончания обновления"
+            ));
+            cx.notify();
+            return;
+        }
+        if let Err(e) = install.launch(self.prefs.renderer, &args, &self.prefs.game_args) {
+            self.notify_error(e);
+        }
+        cx.notify();
+    }
+
+    pub fn choose_game_dir(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(tr!("Choose", "Выбрать").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let Some(dir) = paths.pop() else { return };
+            this.update(cx, |app, cx| {
+                if let Some(install) = Install::at(&dir) {
+                    app.set_install(install, cx);
+                } else if game::acceptable_dir(&dir) {
+                    // An empty folder: the game is installed there from Updates.
+                    app.prefs.game_dir = dir.display().to_string();
+                    app.prefs.save();
+                    app.install = Some(Install { dir });
+                    app.installed_version = None;
+                    app.prefs.page = Page::Updates;
+                    app.notify_info(tr!(
+                        "Install the game into this folder on the Updates page",
+                        "Установите игру в эту папку на странице «Обновления»"
+                    ));
+                } else {
+                    app.notify_error(tr!(
+                        "This folder holds neither Quake Zero nor nothing: choose the game's folder or an empty one",
+                        "В этой папке нет Quake Zero, и она не пуста: выберите папку игры или пустую"
+                    ));
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn set_renderer(&mut self, renderer: Renderer, cx: &mut Context<Self>) {
+        self.prefs.renderer = renderer;
+        self.prefs.save();
+        cx.notify();
+    }
+
+    // The window.
+
+    pub fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.prefs.page = page;
+        if page == Page::Demos || page == Page::Configs {
+            self.scan_files();
+        }
+        cx.notify();
+    }
+
+    fn refresh_page(&mut self, cx: &mut Context<Self>) {
+        match self.prefs.page {
+            Page::Servers => self.refresh_servers(cx),
+            Page::Updates => self.refresh_releases(cx),
+            Page::Demos | Page::Configs => self.scan_files(),
+        }
+        cx.notify();
+    }
+
+    fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let icon = self.icon.clone();
+        let view = cx.new(|_| AboutView::new(weak, icon));
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title(tr!("About", "О программе"))
+                .width(px(420.))
+                .child(view.clone())
+        });
+    }
+
+    pub fn set_language(&mut self, choice: LangChoice, cx: &mut Context<Self>) {
+        self.prefs.language = choice.name().into();
+        crate::i18n::set_lang(choice.resolve());
+        self.prefs.save();
+        // The notes in the new language.
+        if let Some(tag) = self.selected_release.clone() {
+            self.load_notes(&tag);
+        }
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+        self.prefs.theme = pref.name().into();
+        self.prefs.save();
+        theme::apply(pref, window, cx);
+        cx.notify();
+    }
+
+    fn update_title(&mut self, window: &mut Window) {
+        let title = crate::APP_NAME.to_owned();
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
+    }
+
+    // Rendering.
+
+    fn render_title_bar(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let pref = self.prefs.theme();
+        let (theme_icon, theme_tip) = match pref {
+            ThemePref::System => (
+                IconName::SunMoon,
+                tr!("Theme: as in Windows", "Тема: как в Windows"),
+            ),
+            ThemePref::Light => (IconName::Sun, tr!("Theme: light", "Тема: светлая")),
+            ThemePref::Dark => (IconName::Moon, tr!("Theme: dark", "Тема: тёмная")),
+        };
+        TitleBar::new().child(
+            h_flex()
+                .w_full()
+                .h_full()
+                .justify_between()
+                .pr_1()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(img(self.icon.clone()).size(px(18.)))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.ink)
+                                .child(crate::APP_NAME),
+                        ),
+                )
+                .child(
+                    // Over the bar's drag area: without it Windows takes a press
+                    // on a button for the caption's and the click is lost.
+                    h_flex()
+                        .occlude()
+                        .gap_1()
+                        .child(
+                            Button::new("theme")
+                                .ghost()
+                                .small()
+                                .icon(theme_icon)
+                                .tooltip(theme_tip)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.set_theme(pref.next(), window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("about")
+                                .ghost()
+                                .small()
+                                .icon(IconName::Info)
+                                .tooltip(tr!("About (F1)", "О программе (F1)"))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.open_about(window, cx)),
+                                ),
+                        ),
+                ),
+        )
+    }
+
+    fn render_nav(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let page = self.prefs.page;
+        let update_ready = self.available_update().is_some();
+        let items: Vec<AnyElement> = Page::ALL
+            .iter()
+            .map(|&p| {
+                let (icon, label, key) = match p {
+                    Page::Servers => (IconName::Server, tr!("Servers", "Серверы"), "Ctrl+1"),
+                    Page::Updates => (IconName::Download, tr!("Updates", "Обновления"), "Ctrl+2"),
+                    Page::Demos => (IconName::Clapperboard, tr!("Demos", "Демки"), "Ctrl+3"),
+                    Page::Configs => (IconName::FileCog, tr!("Configs", "Конфиги"), "Ctrl+4"),
+                };
+                let badge: Option<String> = match p {
+                    Page::Servers => {
+                        (!self.servers.is_empty()).then(|| self.servers.len().to_string())
+                    }
+                    Page::Updates => update_ready.then(|| tr!("new", "новое").to_owned()),
+                    Page::Demos => (!self.demos.is_empty()).then(|| self.demos.len().to_string()),
+                    Page::Configs => {
+                        (!self.configs.is_empty()).then(|| self.configs.len().to_string())
+                    }
+                };
+                let selected = p == page;
+                let accent_badge = p == Page::Updates && update_ready;
+                h_flex()
+                    .id(SharedString::from(format!("nav-{label}")))
+                    .relative()
+                    .h(px(40.))
+                    .px_3()
+                    .gap_3()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_color(if selected { palette.ink } else { palette.ink2 })
+                    .when(selected, |d| d.bg(palette.layer_strong))
+                    .hover(|d| d.bg(palette.hover).text_color(palette.ink))
+                    .when(selected, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(11.))
+                                .w(px(3.))
+                                .h(px(18.))
+                                .rounded_full()
+                                .bg(palette.accent),
+                        )
+                    })
+                    .child(
+                        gpui_kit::component::Icon::new(icon)
+                            .size(px(17.))
+                            .text_color(if selected {
+                                palette.accent
+                            } else {
+                                palette.ink3
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .font_weight(if selected {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .child(label),
+                    )
+                    .children(badge.map(|b| {
+                        div()
+                            .px_1p5()
+                            .rounded_full()
+                            .text_xs()
+                            .when(accent_badge, |d| {
+                                d.bg(palette.accent).text_color(gpui_kit::white())
+                            })
+                            .when(!accent_badge, |d| {
+                                d.bg(palette.hover).text_color(palette.ink3)
+                            })
+                            .child(b)
+                    }))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(key).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_page(p, cx)))
+                    .into_any_element()
+            })
+            .collect();
+
+        v_flex()
+            .w(px(232.))
+            .flex_none()
+            .h_full()
+            .gap_3()
+            .child(
+                v_flex()
+                    .p_1p5()
+                    .gap_0p5()
+                    .rounded(px(10.))
+                    .bg(palette.layer)
+                    .border_1()
+                    .border_color(palette.stroke)
+                    .children(items),
+            )
+            .child(div().flex_1())
+            .child(self.render_game_card(palette, cx))
+    }
+
+    /// The game's card: version, renderer, folder, and the Play button.
+    fn render_game_card(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let renderer = self.prefs.renderer;
+        let has_game = self.install.as_ref().is_some_and(Install::has_game);
+        let version = self.installed_version.clone();
+        let update = self.available_update().map(|r| r.version().to_owned());
+        let dir = self.install.as_ref().map(|i| i.dir.clone());
+        let weak = cx.entity().downgrade();
+        let missing_data = self
+            .install
+            .as_ref()
+            .is_some_and(|i| i.has_game() && !i.has_data());
+
+        let renderer_button =
+            |id: &'static str, label: &'static str, r: Renderer, cx: &mut Context<Self>| {
+                let selected = renderer == r;
+                let b = Button::new(id).small().label(label).flex_1();
+                let b = if selected { b.primary() } else { b.ghost() };
+                b.on_click(cx.listener(move |this, _, _, cx| this.set_renderer(r, cx)))
+            };
+
+        let status: AnyElement = if self.finding {
+            div()
+                .text_xs()
+                .text_color(palette.ink3)
+                .child(tr!("Looking for the game…", "Ищем игру…"))
+                .into_any_element()
+        } else if dir.is_none() {
+            v_flex()
+                .gap_2()
+                .child(div().text_xs().text_color(palette.ink2).child(tr!(
+                    "The game's folder was not found",
+                    "Папка игры не найдена"
+                )))
+                .child(
+                    Button::new("choose-dir")
+                        .small()
+                        .outline()
+                        .icon(IconName::FolderOpen)
+                        .label(tr!("Choose a folder…", "Выбрать папку…"))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
+                )
+                .into_any_element()
+        } else {
+            let text = match &version {
+                Some(v) => v.clone(),
+                None if has_game => tr!("version unknown", "версия неизвестна").into(),
+                None => tr!("not installed", "не установлена").into(),
+            };
+            h_flex()
+                .gap_1p5()
+                .text_xs()
+                .text_color(palette.ink2)
+                .child(text)
+                .children(update.map(|v| {
+                    div()
+                        .id("update-pill")
+                        .px_1p5()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .bg(palette.tint(palette.accent))
+                        .text_color(palette.accent)
+                        .child(tr!(format!("↑ {v}"), format!("↑ {v}")))
+                        .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Updates, cx)))
+                }))
+                .into_any_element()
+        };
+
+        let play_enabled = has_game && self.update.is_none();
+        let play = h_flex()
+            .id("play")
+            .h(px(46.))
+            .w_full()
+            .justify_center()
+            .gap_2()
+            .rounded(px(9.))
+            .text_color(gpui_kit::white())
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(16.))
+            .when(play_enabled, |d| {
+                d.cursor_pointer()
+                    .bg(linear_gradient(
+                        100.,
+                        linear_color_stop(palette.accent, 0.),
+                        linear_color_stop(palette.accent2, 1.),
+                    ))
+                    .shadow_md()
+                    .hover(|d| d.opacity(0.92))
+                    .active(|d| d.opacity(0.8))
+                    .on_click(cx.listener(|this, _, _, cx| this.play(Vec::new(), cx)))
+            })
+            .when(!play_enabled, |d| d.bg(palette.idle.opacity(0.35)))
+            .child(gpui_kit::component::Icon::new(IconName::Play).size(px(18.)))
+            .child(tr!("PLAY", "ИГРАТЬ"));
+
+        v_flex()
+            .p_3()
+            .gap_2p5()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke)
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink)
+                                    .child("Quake Zero"),
+                            )
+                            .child(status),
+                    )
+                    .when_some(dir, |d, dir| {
+                        let open = dir.clone();
+                        d.child(
+                            Button::new("game-menu")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Ellipsis)
+                                .tooltip(dir.display().to_string())
+                                .dropdown_menu(move |menu, _, _| {
+                                    let open = open.clone();
+                                    let w = weak.clone();
+                                    menu.item(
+                                        PopupMenuItem::new(tr!(
+                                            "Open the game's folder",
+                                            "Открыть папку игры"
+                                        ))
+                                        .on_click(
+                                            move |_, _, _| {
+                                                crate::win::shell_open(&open);
+                                            },
+                                        ),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new(tr!(
+                                            "Change the folder…",
+                                            "Сменить папку…"
+                                        ))
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                w.update(cx, |this, cx| this.choose_game_dir(cx))
+                                                    .ok();
+                                            },
+                                        ),
+                                    )
+                                }),
+                        )
+                    }),
+            )
+            .when(missing_data, |d| {
+                d.child(div().text_xs().text_color(palette.warn).child(tr!(
+                    "pak00.pk3 of Quake Live is missing in baseqz",
+                    "В baseqz нет pak00.pk3 из Quake Live"
+                )))
+            })
+            .child(
+                h_flex()
+                    .gap_1()
+                    .p_0p5()
+                    .rounded(px(7.))
+                    .bg(palette.hover)
+                    .child(renderer_button("vulkan", "Vulkan", Renderer::Vulkan, cx))
+                    .child(renderer_button("opengl", "OpenGL", Renderer::OpenGl, cx)),
+            )
+            .child(play)
+    }
+}
+
+/// The window's place, for the next start.
+fn placement(window: &Window) -> Placement {
+    let (bounds, maximized) = match window.window_bounds() {
+        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
+    };
+    Placement {
+        x: f32::from(bounds.origin.x),
+        y: f32::from(bounds.origin.y),
+        width: f32::from(bounds.size.width),
+        height: f32::from(bounds.size.height),
+        maximized,
+    }
+}
+
+impl Render for QzApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = Palette::get(cx);
+        for note in self.notices.drain(..) {
+            window.push_notification(note, cx);
+        }
+        self.update_title(window);
+        let font_family = cx.theme().font_family.clone();
+
+        let page: AnyElement = match self.prefs.page {
+            Page::Servers => self.render_servers(&palette, window, cx).into_any_element(),
+            Page::Updates => self.render_updates(&palette, cx).into_any_element(),
+            Page::Demos => self.render_demos(&palette, cx).into_any_element(),
+            Page::Configs => self.render_configs(&palette, cx).into_any_element(),
+        };
+
+        v_flex()
+            .id("qz-root")
+            .key_context(crate::CONTEXT)
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(palette.ink)
+            .font_family(font_family)
+            .on_action(cx.listener(|this, _: &About, window, cx| this.open_about(window, cx)))
+            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
+            .on_action(cx.listener(|this, _: &GoServers, _, cx| this.set_page(Page::Servers, cx)))
+            .on_action(cx.listener(|this, _: &GoUpdates, _, cx| this.set_page(Page::Updates, cx)))
+            .on_action(cx.listener(|this, _: &GoDemos, _, cx| this.set_page(Page::Demos, cx)))
+            .on_action(cx.listener(|this, _: &GoConfigs, _, cx| this.set_page(Page::Configs, cx)))
+            .child(self.render_title_bar(&palette, cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .px_3()
+                    .pt_1()
+                    .pb_3()
+                    .gap_3()
+                    .child(self.render_nav(&palette, cx))
+                    .child(div().flex_1().min_w_0().h_full().child(page)),
+            )
+    }
+}

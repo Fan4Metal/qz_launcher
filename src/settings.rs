@@ -1,0 +1,204 @@
+//! Where the settings live and what they hold.
+//!
+//! `settings.json` in `%APPDATA%\QZ Launcher`, or the portable file
+//! `qz_launcher.json` next to the exe when it exists and can be written
+//! (even empty). The cache (the release list, so the Updates page shows at
+//! once) lies in a `cache` folder beside it.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::LangChoice;
+use crate::theme::ThemePref;
+
+/// The settings file that makes a copy portable.
+pub const PORTABLE_FILE: &str = "qz_launcher.json";
+const FILE_NAME: &str = "settings.json";
+
+#[derive(Debug)]
+pub struct Location {
+    pub file: Option<PathBuf>,
+    pub portable: bool,
+}
+
+impl Location {
+    pub fn dir(&self) -> Option<&Path> {
+        self.file.as_deref().and_then(Path::parent)
+    }
+
+    pub fn cache_dir(&self) -> Option<PathBuf> {
+        Some(self.dir()?.join("cache"))
+    }
+}
+
+/// Where the settings are kept, decided once per run.
+pub fn location() -> &'static Location {
+    static LOCATION: OnceLock<Location> = OnceLock::new();
+    LOCATION.get_or_init(|| {
+        let portable = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf))
+            .map(|d| d.join(PORTABLE_FILE))
+            .filter(|f| std::fs::OpenOptions::new().append(true).open(f).is_ok());
+        match portable {
+            Some(file) => Location {
+                file: Some(file),
+                portable: true,
+            },
+            None => Location {
+                file: std::env::var_os("APPDATA")
+                    .map(|a| PathBuf::from(a).join(crate::APP_NAME).join(FILE_NAME)),
+                portable: false,
+            },
+        }
+    })
+}
+
+/// The window's place, to open it there again.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
+/// The pages of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Page {
+    #[default]
+    Servers,
+    Updates,
+    Demos,
+    Configs,
+}
+
+impl Page {
+    pub const ALL: [Page; 4] = [Page::Servers, Page::Updates, Page::Demos, Page::Configs];
+}
+
+/// Which renderer the game starts with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Renderer {
+    #[default]
+    Vulkan,
+    OpenGl,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub theme: String,
+    pub language: String,
+    /// The game's folder (with `bin` and `baseqz`); empty until found or chosen.
+    pub game_dir: String,
+    pub renderer: Renderer,
+    /// Offer preview releases ("experimental") as updates.
+    pub experimental: bool,
+    /// Favourite servers, `ip:port`.
+    pub favorites: Vec<String>,
+    /// The official launcher's favourites were taken (once, at the first start).
+    pub favorites_imported: bool,
+    /// Extra command line for the game.
+    pub game_args: String,
+    pub page: Page,
+    pub hide_empty: bool,
+    pub hide_full: bool,
+    pub hide_password: bool,
+    /// The modes of the server filter, by short name; empty shows all.
+    pub modes: Vec<String>,
+    pub window: Option<Placement>,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: "system".into(),
+            language: "system".into(),
+            game_dir: String::new(),
+            renderer: Renderer::Vulkan,
+            experimental: false,
+            favorites: Vec::new(),
+            favorites_imported: false,
+            game_args: String::new(),
+            page: Page::Servers,
+            hide_empty: false,
+            hide_full: false,
+            hide_password: false,
+            modes: Vec::new(),
+            window: None,
+        }
+    }
+}
+
+impl Prefs {
+    /// The settings file; an empty or broken one (the portable archive's)
+    /// gives the defaults.
+    pub fn load() -> Self {
+        location()
+            .file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(file) = location().file.as_ref() else {
+            return;
+        };
+        if let Err(e) = write_json(file, self) {
+            log::error!("cannot save {}: {e}", file.display());
+        }
+    }
+
+    pub fn theme(&self) -> ThemePref {
+        ThemePref::from_name(&self.theme)
+    }
+
+    pub fn lang(&self) -> LangChoice {
+        LangChoice::from_name(&self.language)
+    }
+}
+
+/// Writes `value` as JSON through a temporary file, so a crash leaves the
+/// old file whole.
+pub fn write_json(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let prefs: Prefs = serde_json::from_str(r#"{"theme":"dark","page":"demos"}"#).unwrap();
+        assert_eq!(prefs.theme, "dark");
+        assert_eq!(prefs.page, Page::Demos);
+        assert_eq!(prefs.renderer, Renderer::Vulkan);
+        assert!(prefs.favorites.is_empty());
+    }
+
+    #[test]
+    fn round_trips() {
+        let prefs = Prefs {
+            favorites: vec!["1.2.3.4:27960".into()],
+            renderer: Renderer::OpenGl,
+            ..Prefs::default()
+        };
+        let text = serde_json::to_string(&prefs).unwrap();
+        assert_eq!(serde_json::from_str::<Prefs>(&text).unwrap(), prefs);
+    }
+}

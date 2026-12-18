@@ -1,0 +1,1131 @@
+//! The Servers page: Steam's list of Quake Live servers with the
+//! favourites, a search, mode chips and filters, a sortable list, and the
+//! selected server's card with its players and the Connect button.
+
+use std::net::SocketAddrV4;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::app::{Load, Msg, QzApp, ServerTab};
+use crate::servers::{self, Mode, Server, SortKey, Source};
+use crate::steam;
+use crate::theme::{self, Palette};
+
+const ROW_HEIGHT: f32 = 38.;
+
+/// A name in Quake's colours, on one line.
+pub fn quake_text(text: &str, palette: &Palette) -> StyledText {
+    let (plain, runs) = theme::quake_runs(text, palette);
+    StyledText::new(plain).with_highlights(runs.into_iter().map(|(range, color)| {
+        (
+            range,
+            HighlightStyle {
+                color: Some(color),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
+impl QzApp {
+    /// Asks Steam for the list again, and the favourites directly.
+    pub fn refresh_servers(&mut self, cx: &mut Context<Self>) {
+        if self.steam == Load::Loading {
+            return;
+        }
+        self.steam_generation += 1;
+        self.steam = Load::Loading;
+        self.steam_fresh = true;
+        let generation = self.steam_generation;
+        self.work(move |tx| {
+            steam::query(steam::List::Internet, |event| {
+                let _ = tx.send_blocking(Msg::Steam(generation, event));
+            });
+        });
+        self.query_favorites();
+        cx.notify();
+    }
+
+    /// Queries every favourite over A2S, each on its own thread (they are few).
+    pub fn query_favorites(&self) {
+        for &addr in &self.favorites {
+            let query = self
+                .servers
+                .iter()
+                .find(|s| s.addr == addr)
+                .map(|s| s.query_addr())
+                .unwrap_or(addr.into());
+            self.work(move |tx| {
+                let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::info(query)));
+            });
+        }
+    }
+
+    /// Takes a server or the end of Steam's list; `true` when the list changed.
+    pub fn take_steam(&mut self, event: steam::Event) -> bool {
+        match event {
+            steam::Event::Server(server) => {
+                if std::mem::take(&mut self.steam_fresh) {
+                    self.servers.retain(|s| s.source != Source::Steam);
+                }
+                match self.servers.iter_mut().find(|s| s.addr == server.addr) {
+                    Some(known) => *known = server,
+                    None => self.servers.push(server),
+                }
+                true
+            }
+            steam::Event::Done { count } => {
+                log::info!("steam: {count} servers");
+                self.steam = Load::Ready;
+                self.steam_at = Some(std::time::Instant::now());
+                false
+            }
+            steam::Event::Failed(error) => {
+                self.steam = Load::Failed(error);
+                false
+            }
+        }
+    }
+
+    pub fn take_direct(
+        &mut self,
+        addr: SocketAddrV4,
+        result: Result<(crate::a2s::Info, u32), String>,
+    ) -> bool {
+        let index = match self.servers.iter().position(|s| s.addr == addr) {
+            Some(i) => i,
+            None => {
+                self.servers.push(Server::placeholder(addr));
+                self.servers.len() - 1
+            }
+        };
+        match result {
+            Ok((info, ping)) => self.servers[index].apply_info(&info, ping),
+            Err(e) => {
+                log::debug!("{addr}: {e}");
+                // Unreachable: no ping; the name stays when it was known.
+                self.servers[index].ping = None;
+            }
+        }
+        true
+    }
+
+    /// Recomputes the rows shown: tab, filter, order.
+    pub fn rebuild_servers(&mut self) {
+        let favorites = &self.favorites;
+        let tab = self.server_tab;
+        let mut rows: Vec<usize> = self
+            .servers
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| match tab {
+                ServerTab::All => self.filter.accepts(s),
+                // The favourites are few: only the search applies to them.
+                ServerTab::Favorites => {
+                    favorites.contains(&s.addr)
+                        && servers::Filter {
+                            search: self.filter.search.clone(),
+                            ..Default::default()
+                        }
+                        .accepts(s)
+                }
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let (key, reverse) = self.sort;
+        let mut ordered: Vec<Server> = rows.iter().map(|&i| self.servers[i].clone()).collect();
+        servers::sort(&mut ordered, key, reverse);
+        rows = ordered
+            .iter()
+            .filter_map(|o| self.servers.iter().position(|s| s.addr == o.addr))
+            .collect();
+        self.shown = rows;
+    }
+
+    fn set_sort(&mut self, key: SortKey, cx: &mut Context<Self>) {
+        self.sort = if self.sort.0 == key {
+            (key, !self.sort.1)
+        } else {
+            (key, false)
+        };
+        self.rebuild_servers();
+        cx.notify();
+    }
+
+    fn set_tab(&mut self, tab: ServerTab, cx: &mut Context<Self>) {
+        self.server_tab = tab;
+        self.rebuild_servers();
+        cx.notify();
+    }
+
+    fn toggle_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if let Some(at) = self.filter.modes.iter().position(|m| *m == mode) {
+            self.filter.modes.remove(at);
+        } else {
+            self.filter.modes.push(mode);
+        }
+        self.prefs.modes = self
+            .filter
+            .modes
+            .iter()
+            .map(|m| m.short().to_owned())
+            .collect();
+        self.prefs.save();
+        self.rebuild_servers();
+        cx.notify();
+    }
+
+    fn set_flags(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
+        f(&mut self.filter);
+        self.prefs.hide_empty = self.filter.hide_empty;
+        self.prefs.hide_full = self.filter.hide_full;
+        self.prefs.hide_password = self.filter.hide_password;
+        self.prefs.save();
+        self.rebuild_servers();
+        cx.notify();
+    }
+
+    pub fn save_favorites(&mut self) {
+        let mut list: Vec<String> = self.favorites.iter().map(|a| a.to_string()).collect();
+        list.sort();
+        self.prefs.favorites = list;
+        self.prefs.save();
+    }
+
+    pub fn toggle_favorite(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        if !self.favorites.remove(&addr) {
+            self.favorites.insert(addr);
+        }
+        self.save_favorites();
+        self.rebuild_servers();
+        cx.notify();
+    }
+
+    pub fn select_server(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        self.selected_server = Some(addr);
+        if !self.players_loading.contains(&addr) {
+            self.players_loading.insert(addr);
+            let query = self
+                .servers
+                .iter()
+                .find(|s| s.addr == addr)
+                .map(|s| s.query_addr())
+                .unwrap_or(addr.into());
+            self.work(move |tx| {
+                let _ = tx.send_blocking(Msg::Players(addr, crate::a2s::players(query)));
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        self.play(vec!["+connect".into(), addr.to_string()], cx);
+    }
+
+    fn add_favorite_from_search(&mut self, cx: &mut Context<Self>) {
+        let text = self.filter.search.clone();
+        match servers::parse_addr(&text) {
+            Some(addr) => {
+                self.favorites.insert(addr);
+                self.save_favorites();
+                self.work(move |tx| {
+                    let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::info(addr.into())));
+                });
+                self.server_tab = ServerTab::Favorites;
+                self.rebuild_servers();
+            }
+            None => self.notify_error(tr!(
+                "Type the server's address (ip:port) in the search box, then add it",
+                "Введите адрес сервера (ip:порт) в поле поиска, затем добавьте его"
+            )),
+        }
+        cx.notify();
+    }
+
+    // Rendering.
+
+    pub fn render_servers(
+        &mut self,
+        palette: &Palette,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let selected = self
+            .selected_server
+            .and_then(|a| self.servers.iter().find(|s| s.addr == a).cloned());
+        h_flex()
+            .size_full()
+            .gap_3()
+            .child(self.render_server_list(palette, cx))
+            .children(selected.map(|s| self.render_server_card(s, palette, cx)))
+    }
+
+    fn render_server_list(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let all = self.servers.len();
+        let favorites = self.favorites.len();
+        let tab = self.server_tab;
+        let loading = self.steam == Load::Loading;
+        let players: u32 = self.servers.iter().map(Server::humans).sum();
+
+        let tab_button = |id: &'static str, label: String, t: ServerTab, cx: &mut Context<Self>| {
+            let b = Button::new(id).small().label(label);
+            let b = if tab == t { b.primary() } else { b.ghost() };
+            b.on_click(cx.listener(move |this, _, _, cx| this.set_tab(t, cx)))
+        };
+
+        // The modes and how many servers have players in each.
+        let mut counts = std::collections::HashMap::new();
+        for s in &self.servers {
+            if s.humans() > 0 {
+                *counts.entry(s.mode().group()).or_insert(0u32) += 1;
+            }
+        }
+        let chips: Vec<AnyElement> = Mode::FILTER
+            .iter()
+            .map(|&mode| {
+                let on = self.filter.modes.contains(&mode);
+                let color = palette.mode(mode);
+                let active = counts.get(&mode).copied().unwrap_or(0);
+                h_flex()
+                    .id(SharedString::from(format!("chip-{}", mode.short())))
+                    .h(px(26.))
+                    .px_2p5()
+                    .gap_1p5()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .border_1()
+                    .when(on, |d| {
+                        d.bg(palette.tint(color))
+                            .border_color(color)
+                            .text_color(color)
+                    })
+                    .when(!on, |d| {
+                        d.border_color(palette.stroke)
+                            .text_color(palette.ink2)
+                            .hover(|d| d.bg(palette.hover))
+                    })
+                    .child(div().size(px(6.)).rounded_full().bg(color))
+                    .child(if mode == Mode::Other {
+                        tr!("Other", "Другие").to_owned()
+                    } else {
+                        mode.short().to_owned()
+                    })
+                    .when(active > 0, |d| {
+                        d.child(div().text_color(palette.ink3).child(active.to_string()))
+                    })
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(mode.label()).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_mode(mode, cx)))
+                    .into_any_element()
+            })
+            .collect();
+
+        let filter = self.filter.clone();
+        let weak = cx.entity().downgrade();
+        let flags = Button::new("filters")
+            .small()
+            .ghost()
+            .icon(IconName::SlidersHorizontal)
+            .tooltip(tr!("Filters", "Фильтры"))
+            .dropdown_menu(move |menu, _, _| {
+                let item = |label: &'static str, checked: bool, f: fn(&mut servers::Filter)| {
+                    let w = weak.clone();
+                    PopupMenuItem::new(label)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| {
+                            w.update(cx, |this, cx| this.set_flags(f, cx)).ok();
+                        })
+                };
+                menu.item(item(
+                    tr!("Hide empty servers", "Скрывать пустые"),
+                    filter.hide_empty,
+                    |f| f.hide_empty = !f.hide_empty,
+                ))
+                .item(item(
+                    tr!("Hide full servers", "Скрывать заполненные"),
+                    filter.hide_full,
+                    |f| f.hide_full = !f.hide_full,
+                ))
+                .item(item(
+                    tr!("Hide servers with a password", "Скрывать с паролем"),
+                    filter.hide_password,
+                    |f| f.hide_password = !f.hide_password,
+                ))
+            });
+
+        let toolbar = v_flex()
+            .gap_2p5()
+            .px_3()
+            .pt_3()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .p_0p5()
+                            .rounded(px(7.))
+                            .bg(palette.hover)
+                            .child(tab_button(
+                                "tab-all",
+                                tr!(format!("All {all}"), format!("Все {all}")),
+                                ServerTab::All,
+                                cx,
+                            ))
+                            .child(tab_button(
+                                "tab-fav",
+                                tr!(
+                                    format!("Favourites {favorites}"),
+                                    format!("Избранное {favorites}")
+                                ),
+                                ServerTab::Favorites,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div().flex_1().max_w(px(320.)).child(
+                            Input::new(&self.server_search)
+                                .small()
+                                .prefix(
+                                    Icon::new(IconName::Search)
+                                        .size(px(14.))
+                                        .text_color(palette.ink3),
+                                )
+                                .cleanable(true),
+                        ),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("add-fav")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Plus)
+                            .tooltip(tr!(
+                                "Add the address typed in the search box to the favourites",
+                                "Добавить адрес из поля поиска в избранное"
+                            ))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.add_favorite_from_search(cx)),
+                            ),
+                    )
+                    .child(flags)
+                    .child(
+                        Button::new("refresh-servers")
+                            .small()
+                            .ghost()
+                            .icon(IconName::RefreshCw)
+                            .loading(loading)
+                            .tooltip(tr!("Refresh (F5)", "Обновить (F5)"))
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh_servers(cx))),
+                    ),
+            )
+            .when(tab == ServerTab::All, |d| {
+                d.child(h_flex().gap_1p5().flex_wrap().children(chips))
+            });
+
+        let header = self.render_header_row(palette, cx);
+        let count = self.shown.len();
+        let list: AnyElement = if count == 0 {
+            self.render_empty_list(palette, cx).into_any_element()
+        } else {
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    uniform_list(
+                        "servers",
+                        count,
+                        cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                            let palette = Palette::get(cx);
+                            range
+                                .filter_map(|i| {
+                                    let index = *this.shown.get(i)?;
+                                    let server = this.servers.get(index)?.clone();
+                                    Some(this.render_server_row(i, server, &palette, cx))
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .track_scroll(&self.server_scroll)
+                    .size_full()
+                    .px_1p5(),
+                )
+                .child(Scrollbar::vertical(&self.server_scroll))
+                .into_any_element()
+        };
+
+        let status = match &self.steam {
+            Load::Loading => tr!(
+                format!("Asking Steam… {all} servers so far"),
+                format!("Запрос к Steam… пока {all} серверов")
+            ),
+            Load::Failed(e) => tr!(
+                format!("Steam's list is unavailable: {e}"),
+                format!("Список Steam недоступен: {e}")
+            ),
+            _ => tr!(
+                format!("{all} servers · {players} players · {count} shown"),
+                format!(
+                    "{all} {} · {players} {} · показано {count}",
+                    crate::i18n::ru_plural(all as u64, "сервер", "сервера", "серверов"),
+                    crate::i18n::ru_plural(players as u64, "игрок", "игрока", "игроков")
+                )
+            ),
+        };
+        let failed = matches!(self.steam, Load::Failed(_));
+
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke)
+            .child(toolbar)
+            .child(header)
+            .child(list)
+            .child(
+                h_flex()
+                    .h(px(30.))
+                    .px_3()
+                    .gap_2()
+                    .border_t_1()
+                    .border_color(palette.stroke)
+                    .text_xs()
+                    .text_color(if failed { palette.bad } else { palette.ink3 })
+                    .when(self.steam == Load::Loading, |d| {
+                        d.child(Spinner::new().xsmall())
+                    })
+                    .child(div().truncate().child(status)),
+            )
+    }
+
+    fn render_header_row(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (key, reverse) = self.sort;
+        let cell = |id: &'static str, label: &'static str, k: SortKey, cx: &mut Context<Self>| {
+            let active = key == k;
+            h_flex()
+                .id(id)
+                .gap_1()
+                .cursor_pointer()
+                .text_color(if active { palette.ink } else { palette.ink3 })
+                .hover(|d| d.text_color(palette.ink))
+                .child(label)
+                .when(active, |d| d.child(if reverse { "↑" } else { "↓" }))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_sort(k, cx)))
+        };
+        h_flex()
+            .h(px(32.))
+            .mt_2()
+            .mx_1p5()
+            .px_3()
+            .gap_3()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .border_b_1()
+            .border_color(palette.stroke)
+            .child(div().w(px(22.)))
+            .child(div().flex_1().min_w_0().child(cell(
+                "h-name",
+                tr!("Server", "Сервер"),
+                SortKey::Name,
+                cx,
+            )))
+            .child(
+                div()
+                    .w(px(78.))
+                    .child(cell("h-mode", tr!("Mode", "Режим"), SortKey::Mode, cx)),
+            )
+            .child(
+                div()
+                    .w(px(130.))
+                    .child(cell("h-map", tr!("Map", "Карта"), SortKey::Map, cx)),
+            )
+            .child(div().w(px(84.)).child(cell(
+                "h-players",
+                tr!("Players", "Игроки"),
+                SortKey::Players,
+                cx,
+            )))
+            .child(div().w(px(52.)).flex().justify_end().child(cell(
+                "h-ping",
+                tr!("Ping", "Пинг"),
+                SortKey::Ping,
+                cx,
+            )))
+    }
+
+    fn render_server_row(
+        &mut self,
+        row: usize,
+        server: Server,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let addr = server.addr;
+        let selected = self.selected_server == Some(addr);
+        let favorite = self.favorites.contains(&addr);
+        let mode = server.mode();
+        let mode_color = palette.mode(mode);
+        let humans = server.humans();
+        let fill = if server.max_players > 0 {
+            (server.players as f32 / server.max_players as f32).min(1.0)
+        } else {
+            0.0
+        };
+        let unreachable = server.source == Source::Direct && server.ping.is_none();
+        h_flex()
+            .id(("server", row))
+            .relative()
+            .h(px(ROW_HEIGHT))
+            .px_3()
+            .gap_3()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_sm()
+            .when(selected, |d| d.bg(palette.layer_strong))
+            .when(!selected, |d| d.hover(|d| d.bg(palette.hover)))
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(10.))
+                        .w(px(3.))
+                        .h(px(18.))
+                        .rounded_full()
+                        .bg(palette.accent),
+                )
+            })
+            .when(humans == 0 || unreachable, |d| d.opacity(0.62))
+            .child(
+                div()
+                    .id(("star", row))
+                    .w(px(22.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        Icon::new(IconName::Star)
+                            .size(px(15.))
+                            .text_color(if favorite {
+                                palette.warn
+                            } else {
+                                palette.ink3.opacity(0.5)
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_favorite(addr, cx);
+                    })),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1p5()
+                    .when(server.password, |d| {
+                        d.child(
+                            Icon::new(IconName::Lock)
+                                .size(px(13.))
+                                .text_color(palette.ink3),
+                        )
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(if server.name.is_empty() {
+                                StyledText::new(addr.to_string())
+                            } else {
+                                quake_text(&server.name, palette)
+                            }),
+                    ),
+            )
+            .child(
+                div().w(px(78.)).child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(5.))
+                        .bg(palette.tint(mode_color))
+                        .text_color(mode_color)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .truncate()
+                        .child(mode.short()),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(130.))
+                    .truncate()
+                    .text_color(palette.ink2)
+                    .child(server.map.clone()),
+            )
+            .child(
+                v_flex()
+                    .w(px(84.))
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(if humans > 0 {
+                                        palette.ink
+                                    } else {
+                                        palette.ink3
+                                    })
+                                    .child(humans.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_color(palette.ink3)
+                                    .child(format!("/ {}", server.max_players)),
+                            )
+                            .when(server.bots > 0, |d| {
+                                d.child(div().text_xs().text_color(palette.ink3).child(tr!(
+                                    format!("+{}b", server.bots),
+                                    format!("+{}б", server.bots)
+                                )))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .h(px(3.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(palette.hover)
+                            .child(div().h_full().w(relative(fill)).rounded_full().bg(
+                                if server.is_full() {
+                                    palette.warn
+                                } else {
+                                    palette.good
+                                },
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(52.))
+                    .flex()
+                    .justify_end()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.ping(server.ping))
+                    .child(match server.ping {
+                        Some(p) => p.to_string(),
+                        None => "—".into(),
+                    }),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                if event.click_count() >= 2 {
+                    this.connect(addr, cx);
+                } else {
+                    this.select_server(addr, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    fn render_empty_list(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (title, text): (&str, String) = match (&self.steam, self.server_tab) {
+            (_, ServerTab::Favorites) => (
+                tr!("No favourites yet", "Избранного пока нет"),
+                tr!(
+                    "Mark servers with the star, or type an address in the search box and press +",
+                    "Отметьте серверы звёздочкой или введите адрес в поле поиска и нажмите +"
+                )
+                .into(),
+            ),
+            (Load::Loading, _) => (
+                tr!("Loading servers…", "Загрузка серверов…"),
+                tr!("Steam is pinging them", "Steam опрашивает их").into(),
+            ),
+            (Load::Failed(e), _) => (
+                tr!("Steam's list is unavailable", "Список Steam недоступен"),
+                tr!(
+                    format!(
+                        "{e}. Start Steam and log on, then refresh (F5). The favourites are queried directly."
+                    ),
+                    format!(
+                        "{e}. Запустите Steam и войдите, затем обновите (F5). Избранное опрашивается напрямую."
+                    )
+                ),
+            ),
+            _ => (
+                tr!("No servers match", "Подходящих серверов нет"),
+                tr!(
+                    "Change the search or the filters",
+                    "Измените поиск или фильтры"
+                )
+                .into(),
+            ),
+        };
+        let failed = matches!(self.steam, Load::Failed(_)) && self.server_tab == ServerTab::All;
+        v_flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .p_6()
+            .child(
+                Icon::new(IconName::Server)
+                    .size(px(36.))
+                    .text_color(palette.ink3.opacity(0.6)),
+            )
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.ink2)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .max_w(px(460.))
+                    .text_sm()
+                    .text_center()
+                    .text_color(palette.ink3)
+                    .child(text),
+            )
+            .when(failed, |d| {
+                d.child(
+                    Button::new("open-steam")
+                        .small()
+                        .outline()
+                        .label(tr!("Open Steam", "Открыть Steam"))
+                        .on_click(|_, _, _| {
+                            crate::win::shell_open("steam://open/main");
+                        }),
+                )
+                .child(
+                    Button::new("retry-steam")
+                        .small()
+                        .ghost()
+                        .icon(IconName::RefreshCw)
+                        .label(tr!("Refresh", "Обновить"))
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh_servers(cx))),
+                )
+            })
+    }
+
+    fn render_server_card(
+        &mut self,
+        server: Server,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let addr = server.addr;
+        let favorite = self.favorites.contains(&addr);
+        let mode = server.mode();
+        let mode_color = palette.mode(mode);
+        let loading = self.players_loading.contains(&addr);
+        let players = self.players.get(&addr).cloned();
+
+        let fact = |label: &'static str, value: AnyElement| {
+            v_flex()
+                .gap_0p5()
+                .child(div().text_xs().text_color(palette.ink3).child(label))
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(value))
+        };
+
+        let players_list: AnyElement = match players {
+            _ if loading => h_flex()
+                .gap_2()
+                .text_sm()
+                .text_color(palette.ink3)
+                .child(Spinner::new().xsmall())
+                .child(tr!("Asking the server…", "Опрашиваем сервер…"))
+                .into_any_element(),
+            Some(Ok(list)) if list.is_empty() => div()
+                .text_sm()
+                .text_color(palette.ink3)
+                .child(tr!("Nobody is playing", "Никто не играет"))
+                .into_any_element(),
+            Some(Ok(mut list)) => {
+                list.sort_by_key(|p| std::cmp::Reverse(p.score));
+                v_flex()
+                    .gap_0p5()
+                    .children(list.into_iter().map(|p| {
+                        let minutes = (p.time / 60.0) as u32;
+                        h_flex()
+                            .h(px(24.))
+                            .gap_2()
+                            .text_sm()
+                            .child(div().flex_1().min_w_0().truncate().child(
+                                if p.name.is_empty() {
+                                    StyledText::new(tr!("(connecting)", "(подключается)"))
+                                } else {
+                                    quake_text(&p.name, palette)
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .w(px(40.))
+                                    .flex()
+                                    .justify_end()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(p.score.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(44.))
+                                    .flex()
+                                    .justify_end()
+                                    .text_xs()
+                                    .text_color(palette.ink3)
+                                    .child(tr!(format!("{minutes} min"), format!("{minutes} мин"))),
+                            )
+                    }))
+                    .into_any_element()
+            }
+            Some(Err(e)) => div()
+                .text_sm()
+                .text_color(palette.ink3)
+                .child(tr!(
+                    format!("The server did not tell its players: {e}"),
+                    format!("Сервер не сообщил игроков: {e}")
+                ))
+                .into_any_element(),
+            None => div().into_any_element(),
+        };
+
+        let tags: Vec<String> = server
+            .tags
+            .split(',')
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .fold(Vec::new(), |mut v, t| {
+                if !v.iter().any(|x: &String| x.eq_ignore_ascii_case(&t)) {
+                    v.push(t);
+                }
+                v
+            });
+
+        v_flex()
+            .id("server-card")
+            .w(px(330.))
+            .flex_none()
+            .h_full()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke)
+            .overflow_y_scroll()
+            .child(
+                v_flex()
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(17.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(if server.name.is_empty() {
+                                        StyledText::new(addr.to_string())
+                                    } else {
+                                        quake_text(&server.name, palette)
+                                    }),
+                            )
+                            .child(
+                                Button::new("close-card")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::X)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.selected_server = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(5.))
+                                    .bg(palette.tint(mode_color))
+                                    .text_color(mode_color)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(mode.label()),
+                            )
+                            .when(server.password, |d| {
+                                d.child(
+                                    h_flex()
+                                        .gap_1()
+                                        .text_xs()
+                                        .text_color(palette.warn)
+                                        .child(Icon::new(IconName::Lock).size(px(12.)))
+                                        .child(tr!("password", "пароль")),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_5()
+                            .child(fact(
+                                tr!("Map", "Карта"),
+                                server.map.clone().into_any_element(),
+                            ))
+                            .child(fact(
+                                tr!("Players", "Игроки"),
+                                format!("{} / {}", server.humans(), server.max_players)
+                                    .into_any_element(),
+                            ))
+                            .child(fact(
+                                tr!("Ping", "Пинг"),
+                                div()
+                                    .text_color(palette.ping(server.ping))
+                                    .child(
+                                        server
+                                            .ping
+                                            .map(|p| format!("{p} ms"))
+                                            .unwrap_or("—".into()),
+                                    )
+                                    .into_any_element(),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .font_family("Consolas")
+                                    .text_sm()
+                                    .text_color(palette.ink2)
+                                    .child(addr.to_string()),
+                            )
+                            .child(
+                                Button::new("copy-addr")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Copy)
+                                    .tooltip(tr!("Copy the address", "Скопировать адрес"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(format!(
+                                            "connect {addr}"
+                                        )));
+                                        this.notify_info(tr!(
+                                            format!("Copied: connect {addr}"),
+                                            format!("Скопировано: connect {addr}")
+                                        ));
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("steam-join")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::ExternalLink)
+                                    .tooltip(tr!("Open in Steam", "Открыть в Steam"))
+                                    .on_click(move |_, _, _| {
+                                        crate::win::shell_open(format!("steam://connect/{addr}"));
+                                    }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("connect")
+                                    .primary()
+                                    .flex_1()
+                                    .icon(IconName::Play)
+                                    .label(tr!("Connect", "Подключиться"))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.connect(addr, cx)),
+                                    ),
+                            )
+                            .child(
+                                Button::new("favorite")
+                                    .outline()
+                                    .icon(IconName::Star)
+                                    .tooltip(if favorite {
+                                        tr!("Remove from the favourites", "Убрать из избранного")
+                                    } else {
+                                        tr!("Add to the favourites", "Добавить в избранное")
+                                    })
+                                    .when(favorite, |b| b.text_color(palette.warn))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_favorite(addr, cx)
+                                    })),
+                            ),
+                    )
+                    .child(div().h(px(1.)).bg(palette.stroke))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink2)
+                                    .child(tr!("PLAYERS", "ИГРОКИ")),
+                            )
+                            .child(
+                                Button::new("refresh-players")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::RefreshCw)
+                                    .tooltip(tr!("Ask again", "Опросить снова"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_server(addr, cx)
+                                    })),
+                            ),
+                    )
+                    .child(players_list)
+                    .when(!tags.is_empty(), |d| {
+                        d.child(div().h(px(1.)).bg(palette.stroke)).child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(tags.into_iter().take(16).map(|t| {
+                                    div()
+                                        .px_1p5()
+                                        .rounded(px(4.))
+                                        .bg(palette.hover)
+                                        .text_xs()
+                                        .text_color(palette.ink3)
+                                        .child(t)
+                                })),
+                        )
+                    }),
+            )
+    }
+}

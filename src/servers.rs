@@ -1,0 +1,401 @@
+//! A server of the browser: what Steam or an A2S query told of it, the
+//! game mode read from that, and the list's sorting and filtering.
+
+use std::net::SocketAddrV4;
+
+/// Where the server came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Steam's internet list.
+    Steam,
+    /// A favourite queried directly (A2S).
+    Direct,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Server {
+    /// The game's address, the one `+connect` takes.
+    pub addr: SocketAddrV4,
+    /// Steam's query port (A2S), usually the game's.
+    pub query_port: u16,
+    pub name: String,
+    pub map: String,
+    /// The game's description: Quake Live gives the mode here ("Clan Arena").
+    pub game: String,
+    pub tags: String,
+    pub players: u32,
+    pub max_players: u32,
+    pub bots: u32,
+    pub password: bool,
+    /// Round trip in milliseconds; `None` when unknown.
+    pub ping: Option<u32>,
+    pub source: Source,
+}
+
+impl Server {
+    pub fn new(addr: SocketAddrV4, source: Source) -> Self {
+        Self {
+            addr,
+            query_port: addr.port(),
+            name: String::new(),
+            map: String::new(),
+            game: String::new(),
+            tags: String::new(),
+            players: 0,
+            max_players: 0,
+            bots: 0,
+            password: false,
+            ping: None,
+            source,
+        }
+    }
+
+    /// A server known only by its address, until it answers.
+    pub fn placeholder(addr: SocketAddrV4) -> Self {
+        Self::new(addr, Source::Direct)
+    }
+
+    pub fn query_addr(&self) -> std::net::SocketAddr {
+        SocketAddrV4::new(*self.addr.ip(), self.query_port).into()
+    }
+
+    /// Real players: Steam counts bots among them.
+    pub fn humans(&self) -> u32 {
+        self.players.saturating_sub(self.bots)
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.max_players > 0 && self.players >= self.max_players
+    }
+
+    pub fn mode(&self) -> Mode {
+        Mode::detect(&self.game, &self.tags)
+    }
+
+    /// The name without Quake's colour codes (`^1`…), for sorting and search.
+    pub fn plain_name(&self) -> String {
+        strip_colors(&self.name)
+    }
+
+    /// Fills the fields an A2S answer gives; the address and the source stay.
+    pub fn apply_info(&mut self, info: &crate::a2s::Info, ping: u32) {
+        self.name = info.name.clone();
+        self.map = info.map.to_ascii_lowercase();
+        self.game = info.game.clone();
+        self.tags = info.keywords.clone();
+        self.players = info.players;
+        self.max_players = info.max_players;
+        self.bots = info.bots;
+        self.password = info.password;
+        self.ping = Some(ping);
+    }
+}
+
+/// Quake Live's game modes, as the servers' description names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Mode {
+    ClanArena,
+    Duel,
+    FreeForAll,
+    TeamDeathmatch,
+    CaptureTheFlag,
+    FreezeTag,
+    Race,
+    InstaGib,
+    Domination,
+    AttackDefend,
+    OneFlag,
+    Harvester,
+    RedRover,
+    Other,
+}
+
+impl Mode {
+    /// The modes offered by the filter, most played first.
+    pub const FILTER: [Mode; 9] = [
+        Mode::ClanArena,
+        Mode::Duel,
+        Mode::FreeForAll,
+        Mode::TeamDeathmatch,
+        Mode::CaptureTheFlag,
+        Mode::FreezeTag,
+        Mode::Race,
+        Mode::InstaGib,
+        Mode::Other,
+    ];
+
+    pub fn detect(game: &str, tags: &str) -> Mode {
+        let game = game.to_ascii_lowercase();
+        let has = |s: &str| game.contains(s);
+        // InstaGib servers name the base mode too ("InstaGib Clan Arena"),
+        // and the instagib tag; InstaGib is what a player looks for.
+        if has("insta")
+            || tags
+                .split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("instagib"))
+        {
+            return Mode::InstaGib;
+        }
+        if has("clan arena") {
+            Mode::ClanArena
+        } else if has("duel") || has("tourney") {
+            Mode::Duel
+        } else if has("free for all") || has("free-for-all") || game == "ffa" {
+            Mode::FreeForAll
+        } else if has("team deathmatch") || game == "tdm" {
+            Mode::TeamDeathmatch
+        } else if has("capture the flag") || game == "ctf" {
+            Mode::CaptureTheFlag
+        } else if has("freeze") {
+            Mode::FreezeTag
+        } else if has("race") {
+            Mode::Race
+        } else if has("domination") {
+            Mode::Domination
+        } else if has("attack") && has("defend") {
+            Mode::AttackDefend
+        } else if has("1-flag") || has("one flag") {
+            Mode::OneFlag
+        } else if has("harvester") {
+            Mode::Harvester
+        } else if has("red rover") {
+            Mode::RedRover
+        } else {
+            Mode::Other
+        }
+    }
+
+    /// The short name players use.
+    pub fn short(self) -> &'static str {
+        match self {
+            Mode::ClanArena => "CA",
+            Mode::Duel => "Duel",
+            Mode::FreeForAll => "FFA",
+            Mode::TeamDeathmatch => "TDM",
+            Mode::CaptureTheFlag => "CTF",
+            Mode::FreezeTag => "FT",
+            Mode::Race => "Race",
+            Mode::InstaGib => "iCTF/iCA",
+            Mode::Domination => "DOM",
+            Mode::AttackDefend => "A&D",
+            Mode::OneFlag => "1FCTF",
+            Mode::Harvester => "HAR",
+            Mode::RedRover => "RR",
+            Mode::Other => "—",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::ClanArena => "Clan Arena",
+            Mode::Duel => "Duel",
+            Mode::FreeForAll => "Free For All",
+            Mode::TeamDeathmatch => "Team Deathmatch",
+            Mode::CaptureTheFlag => "Capture The Flag",
+            Mode::FreezeTag => "Freeze Tag",
+            Mode::Race => "Race",
+            Mode::InstaGib => "InstaGib",
+            Mode::Domination => "Domination",
+            Mode::AttackDefend => "Attack & Defend",
+            Mode::OneFlag => "One Flag CTF",
+            Mode::Harvester => "Harvester",
+            Mode::RedRover => "Red Rover",
+            Mode::Other => crate::tr!("Other", "Другие"),
+        }
+    }
+
+    /// The filter's group: rare modes go under "Other".
+    pub fn group(self) -> Mode {
+        if Mode::FILTER.contains(&self) {
+            self
+        } else {
+            Mode::Other
+        }
+    }
+}
+
+/// `text` without Quake's colour codes: `^` and a character.
+pub fn strip_colors(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '^' {
+            match chars.next() {
+                Some('^') => out.push('^'),
+                Some(_) => {}
+                None => out.push('^'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Parses `host:port` (an IPv4 address; the port 27960 when missing).
+pub fn parse_addr(text: &str) -> Option<SocketAddrV4> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(addr) = text.parse::<SocketAddrV4>() {
+        return Some(addr);
+    }
+    text.parse::<std::net::Ipv4Addr>()
+        .ok()
+        .map(|ip| SocketAddrV4::new(ip, 27960))
+}
+
+/// The columns the list sorts by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortKey {
+    Name,
+    Mode,
+    Map,
+    Players,
+    Ping,
+}
+
+/// Orders `servers` by `key`; players and ping put the best first
+/// (most players, lowest ping) unless `reverse`.
+pub fn sort(servers: &mut [Server], key: SortKey, reverse: bool) {
+    let unknown = u32::MAX;
+    servers.sort_by(|a, b| {
+        let order = match key {
+            SortKey::Name => a
+                .plain_name()
+                .to_lowercase()
+                .cmp(&b.plain_name().to_lowercase()),
+            SortKey::Mode => a.mode().cmp(&b.mode()),
+            SortKey::Map => a.map.cmp(&b.map),
+            SortKey::Players => b.humans().cmp(&a.humans()).then(b.players.cmp(&a.players)),
+            SortKey::Ping => a.ping.unwrap_or(unknown).cmp(&b.ping.unwrap_or(unknown)),
+        };
+        // Ties keep a stable, useful order: busier first, then nearer.
+        let order = order
+            .then(b.humans().cmp(&a.humans()))
+            .then(a.ping.unwrap_or(unknown).cmp(&b.ping.unwrap_or(unknown)));
+        if reverse { order.reverse() } else { order }
+    });
+}
+
+/// What the list shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filter {
+    /// Words looked for in the name, the map and the address.
+    pub search: String,
+    /// The modes shown; empty shows all.
+    pub modes: Vec<Mode>,
+    pub hide_empty: bool,
+    pub hide_full: bool,
+    pub hide_password: bool,
+}
+
+impl Filter {
+    pub fn accepts(&self, server: &Server) -> bool {
+        if self.hide_empty && server.humans() == 0 {
+            return false;
+        }
+        if self.hide_full && server.is_full() {
+            return false;
+        }
+        if self.hide_password && server.password {
+            return false;
+        }
+        if !self.modes.is_empty() && !self.modes.contains(&server.mode().group()) {
+            return false;
+        }
+        let search = self.search.trim().to_lowercase();
+        if search.is_empty() {
+            return true;
+        }
+        let hay = format!(
+            "{} {} {} {}",
+            server.plain_name().to_lowercase(),
+            server.map,
+            server.addr,
+            server.mode().short().to_lowercase()
+        );
+        search.split_whitespace().all(|word| hay.contains(word))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(name: &str, players: u32, ping: Option<u32>) -> Server {
+        let mut s = Server::new("1.2.3.4:27960".parse().unwrap(), Source::Steam);
+        s.name = name.into();
+        s.players = players;
+        s.max_players = 16;
+        s.ping = ping;
+        s
+    }
+
+    #[test]
+    fn detects_modes() {
+        assert_eq!(Mode::detect("Clan Arena", ""), Mode::ClanArena);
+        assert_eq!(Mode::detect("Duel", ""), Mode::Duel);
+        assert_eq!(Mode::detect("Free For All", ""), Mode::FreeForAll);
+        assert_eq!(Mode::detect("Freeze Tag", ""), Mode::FreezeTag);
+        assert_eq!(Mode::detect("Clan Arena", "ca,instagib"), Mode::InstaGib);
+        assert_eq!(Mode::detect("Domination", ""), Mode::Domination);
+        assert_eq!(Mode::Domination.group(), Mode::Other);
+        assert_eq!(Mode::detect("", ""), Mode::Other);
+    }
+
+    #[test]
+    fn strips_colour_codes() {
+        assert_eq!(strip_colors("^1Red ^7Server"), "Red Server");
+        assert_eq!(strip_colors("a^^b"), "a^b");
+        assert_eq!(strip_colors("end^"), "end^");
+    }
+
+    #[test]
+    fn parses_addresses() {
+        assert_eq!(parse_addr("1.2.3.4:27961").unwrap().port(), 27961);
+        assert_eq!(parse_addr(" 1.2.3.4 ").unwrap().port(), 27960);
+        assert!(parse_addr("example.com:27960").is_none());
+        assert!(parse_addr("").is_none());
+    }
+
+    #[test]
+    fn sorts_busy_and_near_first() {
+        let mut list = vec![
+            server("b", 2, Some(80)),
+            server("a", 8, Some(40)),
+            server("c", 8, Some(20)),
+        ];
+        sort(&mut list, SortKey::Players, false);
+        let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["c", "a", "b"]);
+        sort(&mut list, SortKey::Ping, false);
+        let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["c", "a", "b"]);
+        sort(&mut list, SortKey::Name, true);
+        let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn filters_by_words_and_flags() {
+        let mut s = server("^2Moscow ^7CA", 3, Some(30));
+        s.map = "bloodrun".into();
+        s.game = "Clan Arena".into();
+        let mut f = Filter::default();
+        assert!(f.accepts(&s));
+        f.search = "moscow blood".into();
+        assert!(f.accepts(&s));
+        f.search = "duel".into();
+        assert!(!f.accepts(&s));
+        f.search.clear();
+        f.modes = vec![Mode::Duel];
+        assert!(!f.accepts(&s));
+        f.modes = vec![Mode::ClanArena];
+        assert!(f.accepts(&s));
+        s.players = 0;
+        f.hide_empty = true;
+        assert!(!f.accepts(&s));
+    }
+}

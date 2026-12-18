@@ -1,0 +1,58 @@
+[package]
+name = "qz_launcher"
+version = "0.1.0-dev"
+authors = ["Fan4_Metal"]
+edition = "2024"
+description = "A fast launcher for Quake Zero: servers, client updates, demos and configs"
+license = "MIT"
+repository = "https://github.com/Fan4Metal/qz_launcher"
+publish = false
+
+[dependencies]
+gpui-kit = "1"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Background work to the main thread (async channels).
+smol = "2"
+# The client's archive; deflate only (miniz_oxide, pure Rust).
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",            # GetUserDefaultUILanguage (i18n)
+    "Win32_Networking_WinHttp",       # HTTPS with the system's certificates and proxy
+    "Win32_Security_Cryptography",    # SHA-256 (CNG)
+    "Win32_System_Console",           # AttachConsole for the command line modes
+    "Win32_System_LibraryLoader",     # steamclient64.dll
+    "Win32_System_Time",              # file times in local time
+    "Win32_UI_Shell",                 # ShellExecuteW, SHOpenFolderAndSelectItems
+    "Win32_UI_Shell_Common",          # ITEMIDLIST
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Com",
+] }
+
+[build-dependencies]
+png = "0.18"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+png = "0.18"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

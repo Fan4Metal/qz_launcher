@@ -1,0 +1,296 @@
+//! The look: warm greys with an ember accent, light and dark. GPUI Kit's
+//! own colours come from `assets/theme.json`; what its theme has no field
+//! for (card layers, strokes, the status and mode colours, Quake's colour
+//! codes) is here, picked by the theme's mode.
+
+use std::rc::Rc;
+
+use gpui_kit::component::theme::{Theme, ThemeMode, ThemeSet};
+use gpui_kit::{App, Hsla, Rgba, Window, WindowAppearance, rgb, rgba};
+
+use crate::servers::Mode;
+
+const THEME_JSON: &str = include_str!("../assets/theme.json");
+
+/// Light, dark or as Windows has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePref {
+    /// The next one of the title bar's button: as in Windows → light → dark.
+    pub fn next(self) -> Self {
+        match self {
+            ThemePref::System => ThemePref::Light,
+            ThemePref::Light => ThemePref::Dark,
+            ThemePref::Dark => ThemePref::System,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ThemePref::System => "system",
+            ThemePref::Light => "light",
+            ThemePref::Dark => "dark",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "light" => ThemePref::Light,
+            "dark" => ThemePref::Dark,
+            _ => ThemePref::System,
+        }
+    }
+}
+
+/// Puts the app's light and dark themes in place of GPUI Kit's.
+pub fn install(cx: &mut App) {
+    let set: ThemeSet = serde_json::from_str(THEME_JSON).expect("assets/theme.json");
+    let mut light = None;
+    let mut dark = None;
+    for config in set.themes {
+        let config = Rc::new(config);
+        if config.mode.is_dark() {
+            dark = Some(config);
+        } else {
+            light = Some(config);
+        }
+    }
+    Theme::update(cx, |theme| {
+        if let Some(light) = light {
+            theme.light_theme = light;
+        }
+        if let Some(dark) = dark {
+            theme.dark_theme = dark;
+        }
+    });
+}
+
+/// Applies `pref`; the system's choice is read from the window.
+pub fn apply(pref: ThemePref, window: &mut Window, cx: &mut App) {
+    let mode = match pref {
+        ThemePref::Light => ThemeMode::Light,
+        ThemePref::Dark => ThemeMode::Dark,
+        ThemePref::System => match window.appearance() {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+            _ => ThemeMode::Light,
+        },
+    };
+    // Always: it also loads the app's theme for a mode that is already set.
+    Theme::change(mode, Some(window), cx);
+}
+
+fn hex(c: u32) -> Hsla {
+    rgb(c).into()
+}
+
+fn hexa(c: u32) -> Hsla {
+    let c: Rgba = rgba(c);
+    c.into()
+}
+
+/// The colours GPUI Kit's theme lacks.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub dark: bool,
+    /// Text in three strengths.
+    pub ink: Hsla,
+    pub ink2: Hsla,
+    pub ink3: Hsla,
+    /// A card on the window's background, and a stronger one.
+    pub layer: Hsla,
+    pub layer_strong: Hsla,
+    pub stroke: Hsla,
+    pub hover: Hsla,
+    pub accent: Hsla,
+    /// The accent's second colour, for the Play button's gradient.
+    pub accent2: Hsla,
+    pub good: Hsla,
+    pub warn: Hsla,
+    pub bad: Hsla,
+    pub idle: Hsla,
+    pub mono_bg: Hsla,
+}
+
+impl Palette {
+    pub fn get(cx: &App) -> Self {
+        if Theme::global(cx).is_dark() {
+            Self::dark()
+        } else {
+            Self::light()
+        }
+    }
+
+    fn light() -> Self {
+        Palette {
+            dark: false,
+            ink: hex(0x1d1b19),
+            ink2: hex(0x5e5852),
+            ink3: hex(0x928b84),
+            layer: hexa(0xffffffa6),
+            layer_strong: hexa(0xffffffe0),
+            stroke: hexa(0x00000014),
+            hover: hexa(0x0000000b),
+            accent: hex(0xc2410c),
+            accent2: hex(0xe8590c),
+            good: hex(0x0f7b3a),
+            warn: hex(0xb26b00),
+            bad: hex(0xc42b1c),
+            idle: hex(0x948e88),
+            mono_bg: hexa(0x0000000a),
+        }
+    }
+
+    fn dark() -> Self {
+        Palette {
+            dark: true,
+            ink: hex(0xf2efeb),
+            ink2: hex(0xb1aaa2),
+            ink3: hex(0x77716b),
+            layer: hexa(0xffffff08),
+            layer_strong: hexa(0xffffff10),
+            stroke: hexa(0xffffff12),
+            hover: hexa(0xffffff0b),
+            accent: hex(0xff7a3d),
+            accent2: hex(0xffa040),
+            good: hex(0x4fd18b),
+            warn: hex(0xf4b446),
+            bad: hex(0xff6a5c),
+            idle: hex(0x7d7770),
+            mono_bg: hexa(0x00000040),
+        }
+    }
+
+    /// A faint wash of `color` behind a pill.
+    pub fn tint(&self, color: Hsla) -> Hsla {
+        color.opacity(if self.dark { 0.16 } else { 0.12 })
+    }
+
+    /// The colour of a ping: green when near, amber, red when far.
+    pub fn ping(&self, ping: Option<u32>) -> Hsla {
+        match ping {
+            None => self.idle,
+            Some(0..=60) => self.good,
+            Some(61..=120) => self.warn,
+            Some(_) => self.bad,
+        }
+    }
+
+    /// A colour per game mode, for its pill.
+    pub fn mode(&self, mode: Mode) -> Hsla {
+        let (light, dark) = match mode {
+            Mode::ClanArena => (0xc2410c, 0xff8a50),
+            Mode::Duel => (0x6a52ec, 0xa594ff),
+            Mode::FreeForAll => (0x0a8bbd, 0x46cff4),
+            Mode::TeamDeathmatch => (0x1f8f4e, 0x56d68f),
+            Mode::CaptureTheFlag => (0xc42b6a, 0xff6fa8),
+            Mode::FreezeTag => (0x1a7fd1, 0x6cb8ff),
+            Mode::Race => (0xa16207, 0xf5c04a),
+            Mode::InstaGib => (0x9333ea, 0xd08cff),
+            _ => (0x6b6560, 0xa8a29b),
+        };
+        hex(if self.dark { dark } else { light })
+    }
+}
+
+/// Quake's `^0`…`^7`, readable on the theme's background (`^0`, black, is
+/// lifted in the dark theme; `^7`, white, is the text colour).
+pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
+    let n = code.to_digit(10)?;
+    let c = match n {
+        0 => {
+            if palette.dark {
+                0x8a8580
+            } else {
+                0x2a2826
+            }
+        }
+        1 => {
+            if palette.dark {
+                0xff5c5c
+            } else {
+                0xd12a2a
+            }
+        }
+        2 => {
+            if palette.dark {
+                0x5fd97a
+            } else {
+                0x1f8f3a
+            }
+        }
+        3 => {
+            if palette.dark {
+                0xf5d35b
+            } else {
+                0xa07800
+            }
+        }
+        4 => {
+            if palette.dark {
+                0x6a93f5
+            } else {
+                0x2a55c8
+            }
+        }
+        5 => {
+            if palette.dark {
+                0x52d3e6
+            } else {
+                0x0a8aa0
+            }
+        }
+        6 => {
+            if palette.dark {
+                0xd980e8
+            } else {
+                0xa23ab5
+            }
+        }
+        7 => return Some(palette.ink),
+        _ => return None,
+    };
+    Some(hex(c))
+}
+
+/// `text` in runs of one colour each, Quake's codes read: the text without
+/// the codes, and `(byte range, colour)` for each coloured run.
+pub fn quake_runs(text: &str, palette: &Palette) -> (String, Vec<(std::ops::Range<usize>, Hsla)>) {
+    let mut out = String::with_capacity(text.len());
+    let mut runs = Vec::new();
+    let mut color: Option<Hsla> = None;
+    let mut start = 0;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '^'
+            && let Some(&next) = chars.peek()
+        {
+            chars.next();
+            // `^^` is a caret, as `servers::strip_colors` reads it.
+            if next == '^' {
+                out.push('^');
+                continue;
+            }
+            if let Some(col) = color.take()
+                && out.len() > start
+            {
+                runs.push((start..out.len(), col));
+            }
+            start = out.len();
+            color = quake_color(next, palette);
+            continue;
+        }
+        out.push(c);
+    }
+    if let Some(col) = color
+        && out.len() > start
+    {
+        runs.push((start..out.len(), col));
+    }
+    (out, runs)
+}
