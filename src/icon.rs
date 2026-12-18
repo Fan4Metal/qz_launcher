@@ -89,10 +89,10 @@ fn badge_colour(y: f32) -> Rgba {
 /// `px` is the size of a pixel of the layer drawn, in the same units.
 ///
 /// A round red badge in the manner of Quake Live's: lit from above, with a
-/// light rim and a gloss over its upper half. On it a white Qz: a ring
-/// heavier at the bottom (the Q, and the zero of Quake Zero) and for its
-/// tail a z whose foot bends down like a Q's tail, parted from the ring by
-/// a gap of the badge's red. A soft shadow under the badge and under the Q. Layers of 24 px and
+/// light rim and a gloss over its upper half. On it a white Qz: a thick
+/// ring (the Q, and the zero of Quake Zero) and inside it a z whose foot
+/// runs out of the ring as the Q's tail, parted from the ring by a gap of
+/// the badge's red. A soft shadow under the badge and under the Q. Layers of 24 px and
 /// less draw the strokes thicker and leave out the gloss, so they still
 /// read at 16.
 fn sample(x: f32, y: f32, px: f32) -> Rgba {
@@ -132,48 +132,37 @@ fn sample(x: f32, y: f32, px: f32) -> Rgba {
         );
     }
 
-    // The Q's geometry: the ring a little up to leave room for the tail,
-    // which runs straight down from inside it through its bottom. The ring
-    // is the space between two ovals, the inner one set higher: thin at the
-    // top and heavier at the bottom, like a crescent closed at the top.
-    let oval = |x: f32, y: f32, cy: f32, rx: f32, ry: f32| {
-        ((((x - 0.5) / rx).powi(2) + ((y - cy) / ry).powi(2)).sqrt() - 1.0) * rx.min(ry)
-    };
+    // The Q's geometry: a thick round ring a little up and left, and in its
+    // lower half a z whose foot runs on out of the ring to the lower right
+    // as a long blade, the Q's tail, so that the mark reads "Qz". Where the
+    // z crosses the ring's bottom the ring is cut by the gap.
     let ring_at = |x: f32, y: f32| {
-        let (outer, hole) = if small {
-            (oval(x, y, 0.44, 0.27, 0.29), oval(x, y, 0.42, 0.135, 0.15))
-        } else {
-            (oval(x, y, 0.44, 0.25, 0.27), oval(x, y, 0.41, 0.165, 0.185))
-        };
-        outer.max(-hole)
+        let d = ((x - 0.49).powi(2) + (y - 0.45).powi(2)).sqrt();
+        let (outer, inner) = if small { (0.285, 0.165) } else { (0.27, 0.18) };
+        (d - outer).max(inner - d)
     };
-    // The tail is a z, so that the mark reads "Qz": its top stroke inside
-    // the ring, the diagonal across the ring's bottom, and the foot below
-    // the ring bent down at its end to a point, like the tail of a Q.
     let tail_shape = |x: f32, y: f32| {
         let z = polygon(
             x,
             y,
             &[
-                (0.395, 0.495),
-                (0.605, 0.495),
-                (0.605, 0.55),
-                (0.47, 0.755),
-                (0.57, 0.757),
-                (0.63, 0.772),
-                (0.675, 0.805),
-                (0.70, 0.87),
-                (0.635, 0.83),
-                (0.57, 0.815),
-                (0.395, 0.815),
-                (0.395, 0.755),
-                (0.53, 0.55),
-                (0.395, 0.55),
+                // The top stroke, its left end cut aslant.
+                (0.365, 0.527),
+                (0.585, 0.525),
+                // The diagonal's right edge, to the inner corner.
+                (0.504, 0.625),
+                // The tail's upper edge to its point, and back along its
+                // lower edge, a little hollow, to the z's bottom corner.
+                (0.765, 0.82),
+                (0.55, 0.722),
+                (0.416, 0.675),
+                // The diagonal's left edge, up under the top stroke.
+                (0.474, 0.574),
+                (0.403, 0.574),
             ],
         );
-        if small { z - 0.014 } else { z }
+        if small { z - 0.012 } else { z }
     };
-
     // Their shadow, a little down: depth on the red.
     let (dx, dy) = (x, y - 0.018);
     let q_shadow = ring_at(dx, dy).min(tail_shape(dx, dy));
