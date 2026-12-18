@@ -273,7 +273,22 @@ impl QzApp {
         true
     }
 
-    fn duplicate_config(&mut self, entry: &Entry, cx: &mut Context<Self>) {
+    /// Makes a copy of `entry` and opens it; an edited config is asked about
+    /// first, as the copy is made of the file and the editor then shows it.
+    fn duplicate_config(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.config_dirty {
+            let weak = cx.entity().downgrade();
+            let then = weak.clone();
+            let name = self.config_name();
+            Self::ask_save_config(weak, name, window, cx, move |_, cx| {
+                then.update(cx, |app, cx| app.copy_config(&entry, cx)).ok();
+            });
+        } else {
+            self.copy_config(&entry, cx);
+        }
+    }
+
+    fn copy_config(&mut self, entry: &Entry, cx: &mut Context<Self>) {
         let target = files::copy_name(entry);
         match std::fs::copy(&entry.path, &target) {
             Ok(_) => {
@@ -1034,8 +1049,8 @@ impl QzApp {
                                         .small()
                                         .icon(IconName::Copy)
                                         .tooltip(tr!("Make a copy", "Сделать копию"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.duplicate_config(&duplicate, cx)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.duplicate_config(duplicate.clone(), window, cx)
                                         })),
                                 )
                                 .child(

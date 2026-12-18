@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -231,21 +232,62 @@ impl QzApp {
             },
         ));
 
-        // The settings are saved as the window closes, its place with them;
-        // an edited config is asked about first.
+        // The settings are saved as the window closes, its place with them; a
+        // running game update (closing would cut its unpacking off, leaving
+        // the game half replaced) and an edited config are asked about first.
         let weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let placement = placement(window);
-            let (dirty, name) = weak
+            let (updating, dirty, name) = weak
                 .update(cx, |app, _| {
                     app.prefs.window = Some(placement);
                     app.prefs.save();
-                    (app.config_dirty, app.config_name())
+                    (app.update.is_some(), app.config_dirty, app.config_name())
                 })
                 .unwrap_or_default();
-            if dirty {
+            let close = move |weak: WeakEntity<QzApp>, window: &mut Window, cx: &mut App| {
+                if dirty {
+                    QzApp::ask_save_config(weak, name.clone(), window, cx, |window, _| {
+                        window.remove_window()
+                    });
+                } else {
+                    window.remove_window();
+                }
+            };
+            if updating {
                 let weak = weak.clone();
-                QzApp::ask_save_config(weak, name, window, cx, |window, _| window.remove_window());
+                let close = Rc::new(close);
+                window.open_alert_dialog(cx, move |alert, _, _| {
+                    let (weak, close) = (weak.clone(), close.clone());
+                    alert
+                        .title(tr!("Quake Zero is being updated", "Идёт обновление Quake Zero"))
+                        .description(tr!(
+                            "Closing the launcher stops the update; cut off while it unpacks, it leaves the game half replaced until it is run again.",
+                            "Закрытие лаунчера прервёт обновление; прерванное во время распаковки, оно оставит игру наполовину обновлённой, пока его не запустят снова."
+                        ))
+                        .confirm()
+                        .show_cancel(true)
+                        .ok_text(tr!("Close anyway", "Всё равно закрыть"))
+                        .cancel_text(tr!("Cancel", "Отмена"))
+                        .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                        .on_ok(move |_, window, cx| {
+                            weak.update(cx, |app, _| {
+                                if let Some(task) = &app.update {
+                                    task.cancel
+                                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                                }
+                            })
+                            .ok();
+                            // After this dialog has closed.
+                            let (weak, close) = (weak.clone(), close.clone());
+                            window.defer(cx, move |window, cx| close(weak, window, cx));
+                            true
+                        })
+                });
+                return false;
+            }
+            if dirty {
+                close(weak.clone(), window, cx);
             }
             !dirty
         });
@@ -447,6 +489,13 @@ impl QzApp {
                         self.selected_config = None;
                         if let Some(first) = first {
                             self.select_config(first, cx);
+                        } else {
+                            // No config left (another folder): nothing shown.
+                            self.config_doc = None;
+                            self.config_pending = Some(String::new());
+                            self.config_dirty = false;
+                            self.config_editing = false;
+                            self.config_history = None;
                         }
                     }
                 }
@@ -606,6 +655,8 @@ impl QzApp {
                     app.prefs.save();
                     app.install = Some(Install { dir });
                     app.installed_version = None;
+                    // The previous folder's demos and configs go.
+                    app.scan_files();
                     app.prefs.page = Page::Updates;
                     app.notify_info(tr!(
                         "Install the game into this folder on the Updates page",
