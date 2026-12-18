@@ -16,6 +16,8 @@ pub const EXE: &str = "quakezero.x86_64.exe";
 pub const EXE_VULKAN: &str = "quakezero-vulkan.x86_64.exe";
 pub const BASE: &str = "baseqz";
 const LAUNCHER_TOML: &str = "launcher.toml";
+/// Tells the game it was started by a launcher (see `Install::launch`).
+const LAUNCHER_ENV: &str = "QUAKEZERO_LAUNCHER";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
@@ -113,6 +115,12 @@ impl Install {
         }
         let mut command = std::process::Command::new(&exe);
         command.current_dir(&self.dir);
+        // Without this variable the game hands its command line to the
+        // official launcher (`quakezero-launcher.exe --renderer … <args>`)
+        // and quits; with it, the game starts itself. The official launcher
+        // sets it the same way ("return" would bring that launcher back
+        // when the game quits).
+        command.env(LAUNCHER_ENV, "1");
         command.args(split_args(extra));
         command.args(args);
         log::info!("launch {} {:?}", exe.display(), args);
