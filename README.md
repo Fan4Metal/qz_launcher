@@ -146,7 +146,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - [flagcdn](https://flagcdn.com) — the country flags.
 - [Quake Zero](https://github.com/foressssst/quakezero) — the help of the game's commands and variables, from its source code (GPL-2.0).
 
-QZ Launcher is not affiliated with the Quake Zero project, Quake Club, id Software or Bethesda.
+QZ Launcher is not affiliated with the Quake Zero project, id Software or Bethesda.
 
 ## License
 

@@ -129,8 +129,8 @@ impl Render for AboutView {
                     .text_color(palette.ink3)
                     .text_center()
                     .child(tr!(
-                        "Not affiliated with Quake Club, id Software or Bethesda",
-                        "Не связан с Quake Club, id Software и Bethesda"
+                        "Not affiliated with id Software or Bethesda",
+                        "Не связан с id Software и Bethesda"
                     )),
             )
     }
