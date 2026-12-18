@@ -1143,7 +1143,10 @@ impl QzApp {
                                         .primary()
                                         .small()
                                         .icon(IconName::Play)
-                                        .label(tr!("Play with it", "Играть с ним"))
+                                        .label(tr!(
+                                            "Launch with this config",
+                                            "Запустить с этим конфигом"
+                                        ))
                                         .tooltip(if dirty {
                                             tr!(
                                                 format!(
