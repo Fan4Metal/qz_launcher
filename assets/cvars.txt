@@ -1,4 +1,4 @@
-# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 18645e7 (GPL-2.0).
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 2c47aa4 (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
@@ -379,7 +379,7 @@ v	cg_lightningStyle	1	1	14	a	lightning gun beam\n    1 = Quake Live\n    2 =
 v	cg_loadout	0			r	set by the game: 1 when the server lets you choose your starting weapon
 v	cg_lowAmmoWarningPercentile	0.20	0.01	1	a	ammo, as a fraction of the most a weapon holds, below which it counts as low
 v	cg_lowAmmoWarningSound	1	0	2	a	sound when your ammo runs low; 1 and 2 are two sounds, 0 is none
-v	cg_lowAmmoWeaponBarWarning	2	0	2	a	marks the weapons low on ammo in the weapon bar
+v	cg_lowAmmoWeaponBarWarning	2	0	2	a	marks ammo in the weapon bar\n    0 = No marks\n    1 = Red when a weapon is out of ammo\n    2 = Also yellow when it has less than cg_lowAmmoWarningPercentile of its full ammo (default)
 v	cg_marks	1	0	1	a	marks left by shots and explosions on walls
 v	cg_modeConfig				a	commands run when a map loads in a game mode that has no cg_modeConfig_ of its own
 v	cg_modeConfig_1f				a	commands run when a map loads in One Flag CTF
@@ -1126,6 +1126,7 @@ c	hunklog					writes the hunk's blocks to a log
 c	hunksmalllog					writes the hunk's small blocks to a log
 c	imagelist					prints the loaded textures and what they take
 v	in_availableJoysticks				r	
+v	in_focusDelay	5	0	100	a	milliseconds after the window gets the focus in which keys and clicks are ignored, so the key or click that brought you back doesn't shoot or run a bind; 0 turns it off
 v	in_joyhorizmovedeadzone					
 v	in_joyhorizviewdeadzone					
 v	in_joyhorizviewsensitivity					
@@ -1186,6 +1187,7 @@ c	minimize					minimises the window
 v	model	sarge			ua	your player model, as model/skin
 c	modelist					prints the video modes r_mode can name
 c	modellist					prints the loaded models
+c	monitorlist					lists the monitors with their number for r_monitor, name, resolution and refresh rate
 c	music					plays background music\nusage: music <file> [looping file]
 c	mute					stops a player from chatting (referee)\nusage: mute <player>
 v	name					your player name
@@ -1262,6 +1264,7 @@ c	prevTeamMember					picks the teammate before that one
 c	print					prints what it is given on your own console\nusage: print <text>
 v	protocol					set by the game: the protocol this build speaks
 c	put					moves a player to a team (referee)\nusage: put <player> <r|b|s|f>
+c	queue					shows the wait for a slot on a full server\nusage: queue [go|cancel]; go joins when a slot is free, cancel stops waiting
 c	quit					leaves the game
 v	qz				ur	set by the game: the Quake Zero version, sent to the server you join
 v	qz_build				r	set by the game in test builds: when it was compiled
@@ -1419,6 +1422,7 @@ v	r_maxQueuedFrames	0			a	frames the card may have queued; 0 leaves it to the dr
 v	r_measureOverdraw	0			c	measures overdraw
 v	r_mergeLightmaps	1			l	Merge built-in small lightmaps into bigger lightmaps (atlases).
 v	r_mode	-2			al	screen mode\n    -2 = The desktop's resolution\n    -1 = r_customwidth by r_customheight\n0 and up are the modes modelist prints.
+v	r_monitor	0	0	16	al	monitor to play on: 0 uses the one the window is on, 1 or more picks one by its number in monitorlist
 v	r_neatsky	0			al	Disables texture mipping for skies.
 v	r_nobind	0			c	Backend debugging tool: Disables texture binding.
 v	r_noborder	0			al	a window without borders
