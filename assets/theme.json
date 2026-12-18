@@ -61,6 +61,35 @@
         "link": "#c0201a",
         "link.hover": "#d02f27",
         "link.active": "#a21913"
+      },
+      "highlight": {
+        "editor.background": "#00000000",
+        "editor.active_line.background": "#0000000a",
+        "editor.line_number": "#b3aca5",
+        "editor.active_line_number": "#68625b",
+        "syntax": {
+          "keyword": {
+            "color": "#c0201a"
+          },
+          "variable": {
+            "color": "#1f5fae"
+          },
+          "constant": {
+            "color": "#a35a00"
+          },
+          "string": {
+            "color": "#0f7b3a"
+          },
+          "number": {
+            "color": "#7a3fb0"
+          },
+          "comment": {
+            "color": "#928b84"
+          },
+          "punctuation.delimiter": {
+            "color": "#928b84"
+          }
+        }
       }
     },
     {
@@ -122,6 +151,35 @@
         "link": "#f0463a",
         "link.hover": "#ff7a6e",
         "link.active": "#ffa198"
+      },
+      "highlight": {
+        "editor.background": "#00000000",
+        "editor.active_line.background": "#ffffff08",
+        "editor.line_number": "#5c5751",
+        "editor.active_line_number": "#ada69e",
+        "syntax": {
+          "keyword": {
+            "color": "#ff6b5e"
+          },
+          "variable": {
+            "color": "#72b4ff"
+          },
+          "constant": {
+            "color": "#e8b04f"
+          },
+          "string": {
+            "color": "#7fd29c"
+          },
+          "number": {
+            "color": "#c5a0f0"
+          },
+          "comment": {
+            "color": "#857e77"
+          },
+          "punctuation.delimiter": {
+            "color": "#857e77"
+          }
+        }
       }
     }
   ]

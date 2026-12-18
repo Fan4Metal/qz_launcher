@@ -28,7 +28,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
-- **Configs**: preview with syntax colours, copy, edit in Notepad, start the game with a config (`+exec`).
+- **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
 - **Settings** (`Ctrl+,`): the interface language, the font size (13–18, 15 by default; the whole window scales with it), the theme, the game's folder and an extra command line for the game.
 
@@ -72,12 +72,22 @@ Installing downloads the Windows build (about 34 MB) into the game's folder, che
 
 </details>
 
+## Configs
+
+The **Configs** page lists the `.cfg` files of `baseqz` and opens the chosen one in an editor. Commands, variables, key names, numbers, strings and comments are coloured as in the [qlcfg](https://github.com/Fan4Metal/qlcfg) extension for VS Code; a name the game does not know keeps the plain colour. Typing a name offers the game's commands and variables that begin with it (or contain it), after `bind` the key names, after a variable its listed values and its default; `Ctrl+Space` asks at any place. Resting the pointer on a name shows its help, its default, its range and whether it is saved in `qzconfig.cfg` or takes effect after a restart.
+
+`Ctrl+S` or **Save** writes the file with the line breaks and the byte order mark it had; switching to another config or closing the window with unsaved changes asks first. **Play with it** saves the changes and starts the game with `+exec`. A file that is not UTF-8 (an old code page) or is larger than 1 MB is shown but not written, and opens in Notepad for editing.
+
+The help comes from the game's source code, the same text its console shows (in English); `tools/cvars.py` rebuilds `assets/cvars.txt` from it.
+
 ## Keyboard shortcuts
 
 | Key | Action |
 |---|---|
 | `Ctrl+1` … `Ctrl+4` | Servers, Updates, Demos, Configs |
 | `F5` | Refresh the page |
+| `Ctrl+S` | Save the config |
+| `Ctrl+Space` | Suggestions in the config editor |
 | `Ctrl+,` | Settings |
 | `F1` | About |
 | Double-click a server | Connect |
@@ -111,7 +121,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - `main.rs` — start, key bindings, the command line modes.
 - `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About; `settings_view.rs` — Settings.
 - `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
-- `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs.
+- `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs; `config_editor.rs` — the config editor's colours, completion and help; `cvars.rs` — the game's commands and variables.
 - `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
 
 </details>
@@ -125,6 +135,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - [windows-sys](https://crates.io/crates/windows-sys) — WinHTTP, the Recycle Bin, Explorer and other Windows calls.
 - [DB-IP](https://db-ip.com) — IP Geolocation by DB-IP: the countries of the servers (IP to Country Lite, CC BY 4.0).
 - [flagcdn](https://flagcdn.com) — the country flags.
+- [Quake Zero](https://github.com/foressssst/quakezero) — the help of the game's commands and variables, from its source code (GPL-2.0).
 
 QZ Launcher is not affiliated with the Quake Zero project, Quake Club, id Software or Bethesda.
 

@@ -1,23 +1,24 @@
 //! The Demos page (the game's demos, played with `+demo`) and the Configs
-//! page (the `.cfg` files of `baseqz` with a preview, run with `+exec`).
+//! page (the `.cfg` files of `baseqz` in an editor, run with `+exec`).
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Editor, Input};
 use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::component::{Icon, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Msg, QzApp};
-use crate::files::{self, ConfigRole, Entry};
+use crate::files::{self, ConfigRole, Entry, Locked};
 use crate::theme::{Palette, sc};
 
-/// The most of a config read for the preview.
-const PREVIEW_LIMIT: usize = 512 * 1024;
+/// The largest config edited here; a larger one is shown in part.
+const EDIT_LIMIT: usize = 1024 * 1024;
 
 impl QzApp {
     fn demo_search_text(&self, cx: &App) -> String {
@@ -86,13 +87,131 @@ impl QzApp {
             return;
         }
         self.selected_config = Some(path.clone());
-        self.config_text = None;
-        self.config_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.config_doc = None;
+        self.config_pending = Some(String::new());
+        self.config_dirty = false;
         self.work(move |tx| {
-            let text = files::read_text(&path, PREVIEW_LIMIT).unwrap_or_else(|e| format!("// {e}"));
+            let text = files::read_config(&path, EDIT_LIMIT).map_err(|e| e.to_string());
             let _ = tx.send_blocking(Msg::ConfigText(path, text));
         });
         cx.notify();
+    }
+
+    /// Another config chosen in the list: an edited one is asked about first.
+    fn choose_config(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.config_dirty && self.selected_config.as_ref() != Some(&path) {
+            let weak = cx.entity().downgrade();
+            let then = weak.clone();
+            Self::ask_save_config(weak, window, cx, move |_, cx| {
+                then.update(cx, |app, cx| app.select_config(path.clone(), cx))
+                    .ok();
+            });
+        } else {
+            self.select_config(path, cx);
+        }
+    }
+
+    /// Asks whether to save the edited config, then runs `then` unless the
+    /// question is cancelled (Escape or Cancel keep the edits and stay).
+    pub fn ask_save_config(
+        weak: WeakEntity<Self>,
+        window: &mut Window,
+        cx: &mut App,
+        then: impl Fn(&mut Window, &mut App) + 'static,
+    ) {
+        let name = weak
+            .upgrade()
+            .and_then(|app| app.read(cx).config_doc.as_ref().map(|(p, _)| p.clone()))
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let then = Rc::new(then);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (save, discard) = (weak.clone(), weak.clone());
+            let (then_save, then_discard) = (then.clone(), then.clone());
+            alert
+                .title(tr!(
+                    format!("Save the changes to “{name}”?"),
+                    format!("Сохранить изменения в «{name}»?")
+                ))
+                .description(tr!("Otherwise they are lost.", "Иначе они пропадут."))
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("cfg-ask-cancel")
+                                .outline()
+                                .label(tr!("Cancel", "Отмена"))
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("cfg-ask-discard")
+                                .outline()
+                                .label(tr!("Don't save", "Не сохранять"))
+                                .on_click(move |_, window, cx| {
+                                    discard
+                                        .update(cx, |app, cx| {
+                                            app.config_dirty = false;
+                                            cx.notify();
+                                        })
+                                        .ok();
+                                    window.close_dialog(cx);
+                                    then_discard(window, cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("cfg-ask-save")
+                                .primary()
+                                .label(tr!("Save", "Сохранить"))
+                                .on_click(move |_, window, cx| {
+                                    let saved = save
+                                        .update(cx, |app, cx| app.save_config(cx))
+                                        .unwrap_or(false);
+                                    window.close_dialog(cx);
+                                    if saved {
+                                        then_save(window, cx);
+                                    }
+                                }),
+                        ),
+                )
+        });
+    }
+
+    /// Writes the editor's text to the selected config; false if it could
+    /// not be written (the error is shown).
+    pub fn save_config(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.config_dirty {
+            return true;
+        }
+        let Some((path, Ok(file))) = &self.config_doc else {
+            return false;
+        };
+        let text = self.config_editor.read(cx).value().to_string();
+        if let Err(e) = files::write_config(path, &text, file) {
+            self.notify_error(tr!(
+                format!("The config could not be saved: {e}"),
+                format!("Не удалось сохранить конфиг: {e}")
+            ));
+            return false;
+        }
+        let path = path.clone();
+        if files::config_role(&path.file_name().unwrap_or_default().to_string_lossy())
+            == ConfigRole::Written
+            && self.install.as_ref().is_some_and(|i| i.running())
+        {
+            self.notify_info(tr!(
+                "Saved, but the game is running: it rewrites this file when it quits",
+                "Сохранено, но игра запущена: при выходе она перезапишет этот файл"
+            ));
+        }
+        if let Some((_, Ok(file))) = &mut self.config_doc {
+            file.text = text;
+        }
+        self.config_dirty = false;
+        self.scan_files();
+        cx.notify();
+        true
     }
 
     fn duplicate_config(&mut self, entry: &Entry, cx: &mut Context<Self>) {
@@ -398,8 +517,13 @@ impl QzApp {
     pub fn render_configs(
         &mut self,
         palette: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        if let Some(text) = self.config_pending.take() {
+            self.config_editor
+                .update(cx, |editor, cx| editor.set_value(text, window, cx));
+        }
         let selected = self
             .selected_config
             .as_ref()
@@ -458,9 +582,9 @@ impl QzApp {
                                 files::local_time(entry.modified)
                             ))),
                     )
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.select_config(path.clone(), cx)),
-                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.choose_config(path.clone(), window, cx)
+                    }))
                     .into_any_element()
             })
             .collect();
@@ -546,8 +670,8 @@ impl QzApp {
                 IconName::FileCog,
                 tr!("Choose a config", "Выберите конфиг"),
                 tr!(
-                    "Its text is shown here; it opens in Notepad for editing",
-                    "Здесь будет его текст; для правки он открывается в Блокноте"
+                    "It opens here for editing, with the game's commands and variables suggested and explained",
+                    "Он откроется здесь для правки, с подсказками и описаниями команд и переменных игры"
                 )
                 .into(),
             ));
@@ -577,47 +701,59 @@ impl QzApp {
             )),
             ConfigRole::Own => None,
         };
-        let lines = self
-            .config_text
+        let doc = self
+            .config_doc
             .as_ref()
             .filter(|(p, _)| *p == entry.path)
-            .map(|(_, l)| l.clone());
-        let edit = entry.path.clone();
+            .map(|(_, d)| d.clone());
+        let locked = match &doc {
+            Some(Ok(file)) => file.locked,
+            _ => None,
+        };
+        let lock_text = locked.map(|l| match l {
+            Locked::TooLarge => tr!(
+                "Larger than 1 MB: only its start is shown here; edit it in Notepad",
+                "Больше 1 МБ: здесь показано только начало; правьте его в Блокноте"
+            ),
+            Locked::NotUtf8 => tr!(
+                "Not in UTF-8: shown here, but edited in Notepad so that its letters stay as they are",
+                "Не в UTF-8: здесь только показан, а правится в Блокноте, чтобы буквы не изменились"
+            ),
+        });
+        let dirty = self.config_dirty;
+        let notepad = entry.path.clone();
         let show = entry.path.clone();
         let duplicate = entry.clone();
         let exec = entry.stem();
 
-        let preview: AnyElement = match lines {
+        let body: AnyElement = match doc {
             None => div().flex_1().into_any_element(),
-            Some(lines) => {
-                let count = lines.len();
-                let width = count.to_string().len().max(2);
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .mx_3()
-                    .mb_3()
-                    .rounded(px(8.))
-                    .bg(palette.mono_bg)
-                    .child(
-                        uniform_list(
-                            "config-lines",
-                            count,
-                            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                                let palette = Palette::get(cx);
-                                range
-                                    .map(|i| config_line(i, &lines[i], width, &palette))
-                                    .collect::<Vec<_>>()
-                            }),
-                        )
-                        .track_scroll(&self.config_scroll)
+            Some(Err(e)) => div()
+                .flex_1()
+                .p_4()
+                .text_sm()
+                .text_color(palette.bad)
+                .child(tr!(
+                    format!("The file could not be read: {e}"),
+                    format!("Не удалось прочитать файл: {e}")
+                ))
+                .into_any_element(),
+            Some(Ok(_)) => div()
+                .flex_1()
+                .min_h_0()
+                .mx_3()
+                .mb_3()
+                .rounded(px(8.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(palette.stroke)
+                .child(
+                    Editor::new(&self.config_editor)
+                        .bordered(false)
                         .size_full()
-                        .py_2(),
-                    )
-                    .child(Scrollbar::vertical(&self.config_scroll))
-                    .into_any_element()
-            }
+                        .readonly(locked.is_some()),
+                )
+                .into_any_element(),
         };
 
         card.child(
@@ -632,11 +768,25 @@ impl QzApp {
                             v_flex()
                                 .min_w_0()
                                 .child(
-                                    div()
-                                        .text_size(px(18.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .truncate()
-                                        .child(entry.name.clone()),
+                                    h_flex()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .text_size(px(18.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(entry.name.clone()),
+                                        )
+                                        .when(dirty, |d| {
+                                            d.child(
+                                                div()
+                                                    .flex_none()
+                                                    .size(px(8.))
+                                                    .rounded_full()
+                                                    .bg(palette.accent),
+                                            )
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -669,14 +819,26 @@ impl QzApp {
                                         .on_click(move |_, _, _| crate::win::show_in_folder(&show)),
                                 )
                                 .child(
-                                    Button::new("cfg-edit")
+                                    Button::new("cfg-notepad")
+                                        .ghost()
+                                        .small()
+                                        .icon(IconName::ExternalLink)
+                                        .tooltip(tr!("Open in Notepad", "Открыть в Блокноте"))
+                                        .on_click(move |_, _, _| {
+                                            crate::win::open_in_notepad(&notepad);
+                                        }),
+                                )
+                                .child(
+                                    Button::new("cfg-save")
                                         .outline()
                                         .small()
-                                        .icon(IconName::Pencil)
-                                        .label(tr!("Edit", "Изменить"))
-                                        .on_click(move |_, _, _| {
-                                            crate::win::open_in_notepad(&edit);
-                                        }),
+                                        .icon(IconName::Save)
+                                        .label(tr!("Save", "Сохранить"))
+                                        .tooltip(tr!("Save (Ctrl+S)", "Сохранить (Ctrl+S)"))
+                                        .disabled(!dirty)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.save_config(cx);
+                                        })),
                                 )
                                 .child(
                                     Button::new("cfg-exec")
@@ -684,14 +846,30 @@ impl QzApp {
                                         .small()
                                         .icon(IconName::Play)
                                         .label(tr!("Play with it", "Играть с ним"))
-                                        .tooltip(tr!(
-                                            format!("Starts the game with +exec {exec}"),
-                                            format!("Запускает игру с +exec {exec}")
-                                        ))
+                                        .tooltip(if dirty {
+                                            tr!(
+                                                format!(
+                                                    "Saves it and starts the game with +exec {exec}"
+                                                ),
+                                                format!(
+                                                    "Сохраняет его и запускает игру с +exec {exec}"
+                                                )
+                                            )
+                                        } else {
+                                            tr!(
+                                                format!("Starts the game with +exec {exec}"),
+                                                format!("Запускает игру с +exec {exec}")
+                                            )
+                                        })
                                         .on_click(cx.listener({
                                             let exec = exec.clone();
                                             move |this, _, _, cx| {
-                                                this.play(vec!["+exec".into(), exec.clone()], cx)
+                                                if this.save_config(cx) {
+                                                    this.play(
+                                                        vec!["+exec".into(), exec.clone()],
+                                                        cx,
+                                                    )
+                                                }
                                             }
                                         })),
                                 ),
@@ -699,94 +877,11 @@ impl QzApp {
                 )
                 .when_some(role_text, |d, (text, color)| {
                     d.child(div().text_xs().text_color(color).child(text))
+                })
+                .when_some(lock_text, |d, text| {
+                    d.child(div().text_xs().text_color(palette.warn).child(text))
                 }),
         )
-        .child(preview)
+        .child(body)
     }
-}
-
-/// A line of a config, coloured: comments dim, the command, quoted text.
-fn config_line(index: usize, line: &str, width: usize, palette: &Palette) -> AnyElement {
-    let number = format!("{:>width$}", index + 1);
-    let trimmed = line.trim_start();
-    let comment = trimmed.starts_with("//");
-    let mut highlights = Vec::new();
-    if comment {
-        highlights.push((
-            0..line.len(),
-            HighlightStyle {
-                color: Some(palette.ink3),
-                ..Default::default()
-            },
-        ));
-    } else {
-        // The first word (the command), then quoted strings, then a trailing comment.
-        let start = line.len() - trimmed.len();
-        let word_end = trimmed
-            .find(char::is_whitespace)
-            .map(|e| start + e)
-            .unwrap_or(line.len());
-        if word_end > start {
-            highlights.push((
-                start..word_end,
-                HighlightStyle {
-                    color: Some(palette.accent),
-                    ..Default::default()
-                },
-            ));
-        }
-        let mut in_quote: Option<usize> = None;
-        let mut comment_at = None;
-        let bytes = line.as_bytes();
-        let mut i = word_end;
-        while i < bytes.len() {
-            match bytes[i] {
-                b'"' => match in_quote.take() {
-                    Some(open) => highlights.push((
-                        open..i + 1,
-                        HighlightStyle {
-                            color: Some(palette.good),
-                            ..Default::default()
-                        },
-                    )),
-                    None => in_quote = Some(i),
-                },
-                b'/' if in_quote.is_none() && bytes.get(i + 1) == Some(&b'/') => {
-                    comment_at = Some(i);
-                    break;
-                }
-                _ => {}
-            }
-            i += 1;
-        }
-        if let Some(at) = comment_at {
-            highlights.push((
-                at..line.len(),
-                HighlightStyle {
-                    color: Some(palette.ink3),
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-    h_flex()
-        .h(px(20.))
-        .px_3()
-        .gap_3()
-        .font_family("Consolas")
-        .text_size(px(13.))
-        .child(
-            div()
-                .flex_none()
-                .text_color(palette.ink3.opacity(0.7))
-                .child(number),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .whitespace_nowrap()
-                .text_color(palette.ink)
-                .child(StyledText::new(line.to_owned()).with_highlights(highlights)),
-        )
-        .into_any_element()
 }

@@ -1,0 +1,1862 @@
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 18645e7 (GPL-2.0).
+# Made by tools/cvars.py; the layout is described there.
+c	+acc					holds the accuracy sheet up while the bound key is down
+c	+attack					holds fire while the bound key is down
+c	+back					holds backward while the bound key is down
+c	+button0					holds fire while the bound key is down, same as +attack
+c	+button1					holds the chat button while the bound key is down
+c	+button10					holds a spare game button while the bound key is down
+c	+button11					holds a spare game button while the bound key is down
+c	+button12					holds a spare game button while the bound key is down
+c	+button13					holds a spare game button while the bound key is down
+c	+button14					holds a spare game button while the bound key is down
+c	+button2					holds use while the bound key is down
+c	+button3					holds the taunt gesture while the bound key is down
+c	+button4					holds the walk button while the bound key is down
+c	+button5					holds the affirmative button while the bound key is down
+c	+button6					holds the negative button while the bound key is down
+c	+button7					holds a spare game button while the bound key is down
+c	+button8					holds a spare game button while the bound key is down
+c	+button9					holds a spare game button while the bound key is down
+c	+chat					holds the chat history up while the bound key is down
+c	+forward					holds forward while the bound key is down
+c	+left					holds turn left while the bound key is down
+c	+lookdown					holds look down while the bound key is down
+c	+lookup					holds look up while the bound key is down
+c	+mlook					steers with the mouse while the bound key is down\nwith cl_freelook on this is already the normal state
+c	+movedown					holds crouch while the bound key is down
+c	+moveleft					holds strafe left while the bound key is down
+c	+moveright					holds strafe right while the bound key is down
+c	+moveup					holds jump while the bound key is down
+c	+pstats					holds your match statistics up while the bound key is down
+c	+right					holds turn right while the bound key is down
+c	+scores					holds the scoreboard up while the bound key is down
+c	+speed					holds the run/walk toggle while the bound key is down\nwhich of the two it selects depends on cl_run
+c	+strafe					turns left and right into strafing while the bound key is down
+c	+voice					talks over voice chat while the bound key is down\nthe voice travels over Steam, so it needs Steam running
+c	+zoom					holds the view zoomed in while the bound key is down
+c	-acc					releases +acc
+c	-attack					releases +attack
+c	-back					releases +back
+c	-button0					releases +button0
+c	-button1					releases +button1
+c	-button10					releases +button10
+c	-button11					releases +button11
+c	-button12					releases +button12
+c	-button13					releases +button13
+c	-button14					releases +button14
+c	-button2					releases +button2
+c	-button3					releases +button3
+c	-button4					releases +button4
+c	-button5					releases +button5
+c	-button6					releases +button6
+c	-button7					releases +button7
+c	-button8					releases +button8
+c	-button9					releases +button9
+c	-chat					releases +chat
+c	-forward					releases +forward
+c	-left					releases +left
+c	-lookdown					releases +lookdown
+c	-lookup					releases +lookup
+c	-mlook					releases +mlook, and recentres the view
+c	-movedown					releases +movedown
+c	-moveleft					releases +moveleft
+c	-moveright					releases +moveright
+c	-moveup					releases +moveup
+c	-pstats					releases +pstats
+c	-right					releases +right
+c	-scores					releases +scores
+c	-speed					releases +speed
+c	-strafe					releases +strafe
+c	-voice					releases +voice
+c	-zoom					releases +zoom
+c	abort					gives the match up and goes back to warmup (referee)
+v	activeAction					command run once you enter the game
+c	addadmin					gives a player the run of the server (administrator)\nusage: addadmin <player>
+c	addbot					adds a bot to the match\nusage: addbot <name> [skill 1-5] [team] [delay] [other name]
+c	addmod					makes a player a referee (administrator)\nusage: addmod <player>
+c	addscore					adds points to a player's score (referee)\nusage: addscore <player> <points>
+c	addteamscore					adds points to a team's score (referee)\nusage: addteamscore <r|b> <points>
+c	alias					names a list of commands\nusage: alias <name> <commands>\nwithout commands it prints what that name runs
+c	allready					readies everyone up and starts the match (referee)
+v	appendlogfile	0				1 adds to qconsole.log instead of starting it again
+v	arch					set by the game: the system and the processor the game was built for
+c	arena					loads an arena script\nusage: arena <name>, for scripts/<name>.sp_arena
+v	armor_tiered	0				tiered armor rules
+c	ban					bans a player from the server (referee)\nusage: ban <player>
+c	bind					binds a key to a command\nusage: bind <key> [command]\nwithout a command it prints what that key is bound to
+c	bindkeylist					prints the name of every key that can be bound
+c	bindlist					prints every key that has a binding
+v	bot_aasoptimize	0				the navigation file is optimised as it is written
+v	bot_autoReady	1				bots ready up on their own during warmup
+v	bot_breakPoint	0				stops on the bot the debugging is following (no effect in this build)
+v	bot_challenge	0				bots play to challenge you: they aim straight at an enemy they have had in sight
+v	bot_debug	0			c	the bots take the debugging commands
+v	bot_debugVar	0				value the bot debugging reads, whatever it is being used for (no effect in this build)
+v	bot_developer	0			c	prints what the bot library is doing while it works
+v	bot_dynamicSkill	0				bots raise their skill to keep up with the player (no effect in this build)
+v	bot_enable				l	bots may be added
+v	bot_fastchat	0				bots chat as often as they can
+v	bot_followDist	250				units the bot keeps between you and itself while it follows you
+v	bot_followMe					the training bot follows you around
+v	bot_forceclustering	0				works out the map's clusters again instead of taking those in the navigation file
+v	bot_forcereachability	0				works out the map's reachabilities again instead of taking those in the navigation file
+v	bot_forcewrite	0				writes the navigation file again even when the one on disk is good
+v	bot_gauntlet	0				the training bot carries the gauntlet instead of the rocket launcher
+v	bot_gauntletOnly	0				bots only take damage from the gauntlet, and do no damage to each other
+v	bot_grapple	0				bots use the grappling hook
+v	bot_groundonly	1				draws only the floor of the areas shown
+v	bot_highlightarea	0				
+v	bot_hud	-1			c	client the bot debugging draws its display for; -1 for none (no effect in this build)
+v	bot_instaGibAimSkill	0.4				how well bots aim in instagib (no effect in this build)
+v	bot_interbreedbots	10			c	how many bots take part in the interbreeding
+v	bot_interbreedchar				c	bot character the interbreeding starts from
+v	bot_interbreedcycle	20			c	matches that go by between one interbreeding and the next
+v	bot_interbreedwrite				c	file the interbred bots are written to
+v	bot_itemDelayTime	0				milliseconds a bot waits before going for an item (no effect in this build)
+v	bot_log	0				writes what the bots think to a log file
+v	bot_maxdebugpolys	2				how many shapes the bot debugging can draw at once
+v	bot_memorydump	0			c	prints what the bots have in memory
+v	bot_minplayers	0				adds bots until the game has this many players
+v	bot_nochat	0				bots don't chat
+v	bot_pause	0			c	the bots stop thinking and stand still
+v	bot_predictobstacles	1				bots look ahead for doors and movers in their way
+v	bot_reachability	0				draws the ways out of the area you stand in
+v	bot_reloadcharacters	0				reads the bot characters from disk every time one is loaded
+v	bot_report	0			c	teammate bots report what they are doing in capture the flag
+v	bot_rocketjump	1				bots rocket jump
+v	bot_saveroutingcache	0				writes the routing the bots worked out to disk, so the next match starts with it
+v	bot_showAreaNumber	0				draws the number of the navigation areas (no effect in this build)
+v	bot_showAreas	0				draws the navigation areas of the map (no effect in this build)
+v	bot_showAvoidSpots	0				draws the spots the bots keep away from (no effect in this build)
+v	bot_showPath	0				draws the path a bot is following (no effect in this build)
+v	bot_showTourPoints	0				draws the stops of the training tour (no effect in this build)
+v	bot_startingSkill	1				skill the bots start at, from 1 to 5
+v	bot_teamkill	0				bots shoot at their own team (no effect in this build)
+v	bot_testclusters	0			c	checks the map's clusters and prints what is wrong with them
+v	bot_testichat	0				prints the initial chats of a bot character, to check them
+v	bot_testrchat	0				prints the replies a bot has for what it is told, to check them
+v	bot_testsolid	0			c	checks the navigation areas for ones stuck inside the map
+v	bot_thinktime	100			c	milliseconds between bot decisions
+v	bot_training	0				the training match the bot leads\n    0 = None\n    1 = The tour of the map\n    2 = The tour, with the bot waiting for you\n    3 = The practice round after the tour
+v	bot_visualizejumppads	0			c	draws where every jump pad in the map throws you
+v	botsession#					set by the game: what a bot keeps across a map change, one per client slot
+c	callvote					calls a vote\nusage: callvote <what> [value]
+v	capturelimit	8			sa	captures that win the match; 0 for no limit
+c	centerview					looks straight ahead again
+v	cg_allowTaunt	1	0	1	a	plays other players' taunts
+v	cg_animateChatBalloon	1			a	animates the balloon over a player who is typing
+v	cg_animspeed	1			c	player animations; 0 freezes them
+v	cg_announcer	1	1	4	a	announcer voice\n    1 = Default\n    2 = Vadrigar\n    3 = Daemia\n    4 = Classic, the old Quake Live voice; lines it never had stay silent
+v	cg_announcerLastStandingVO	1	0	1	a	the announcer calls out the last player standing
+v	cg_announcerLeadsVO	1	0	1	a	the announcer calls out changes of the lead
+v	cg_announcerRewardsVO	1	0	1	a	the announcer calls out medals
+v	cg_announcerTiesVO	1	0	1	a	the announcer calls out ties
+v	cg_armorTiered	0			r	set by the game: 1 when the server uses tiered armor, where each armor protects differently
+v	cg_autoAction	3	0	3	ua	does at every match; add the values\n    1 = Records a demo\n    2 = Takes a screenshot at the end
+v	cg_autoHop	1			ua	keeps jumping while the jump key is held
+v	cg_autoProjectileNudge	0	0	1	a	sets the projectile nudge from your ping, up to 80 milliseconds
+v	cg_autoswitch	0	0	1	a	switches to a better weapon when you pick it up
+v	cg_blood	1	0	1	a	blood effects
+v	cg_blueTeamName					name the scoreboards show for the blue team; empty shows Blue Team
+v	cg_bob	0.25	0	1	a	how much the view bobs as you move
+v	cg_brassTime	2500	0	10000	a	milliseconds spent shells stay; 0 drops none
+v	cg_brightWeaponsBrightness	1.0	0	1	a	brightness of the weapons drawn by cg_drawBrightWeapons, from 0.0 to 1.0
+v	cg_brightWeaponsOutline	0	0	3	a	outline around other players' and the map's weapons drawn by cg_drawBrightWeapons:\n0 off, 1 thin, 2 medium, 3 thick (about 1.4, 2.2 and 3.2 screen pixels up close);\nnever through walls, and never more than 2 units past the weapon, so it thins out far away
+v	cg_brightWeaponsOutlineColor	0xFFFFFFFF			a	colour of cg_brightWeaponsOutline, as 0xRRGGBBAA
+v	cg_brightWeaponsOutlineEdge	0	0	1	a	1 adds a dark rim one pixel outside cg_brightWeaponsOutline
+v	cg_bubbleTrail	1	0	1	a	bubble trails under water
+v	cg_buzzerSound	1	0	1	a	plays the buzzer when the time runs out
+v	cg_cameraOrbit	0			c	turns the camera around the player by this many degrees each step
+v	cg_cameraOrbitDelay	50			c	milliseconds between camera orbit steps
+v	cg_cameraSmartMode	0			c	puts the camera behind the player like cg_thirdPerson and keeps it in front of walls
+v	cg_cameraThirdPersonSmartMode	1			c	with cg_thirdPerson on, keeps the camera in front of walls the way cg_cameraSmartMode does
+v	cg_centertime	3			c	seconds messages in the centre of the screen stay
+v	cg_cgazHeight	8	1	64	a	height of the CGaz bar in virtual 480p coordinates
+v	cg_cgazY	250	0	480	a	vertical position of the CGaz bar in virtual 480p coordinates
+v	cg_chatbeep	0	0	1	a	beeps on chat messages
+v	cg_chatHistoryLength	6	0	24	a	lines kept in the chat history
+v	cg_complaintWarning	1	0	1	a	after a teammate kills you, asks whether to file a complaint
+v	cg_crosshairBrightness	1.0	0	1	a	crosshair brightness
+v	cg_crosshairColor	25	1	26	a	crosshair colour, from a palette of 26: 1 to 24 go round the colour wheel from red,\n25 is white and 26 grey
+v	cg_crosshairDot	0	0	1		draws a dot in the middle of the crosshair
+v	cg_crosshairDotAlpha	1	0	1		opacity of the centre dot
+v	cg_crosshairDotSize	2	0.5	16		size of the centre dot
+v	cg_crosshairDynamic	0	0	3		opens the crosshair up while you move, fire, or both\n    0 = Static\n    1 = Movement\n    2 = Firing\n    3 = Movement and firing
+v	cg_crosshairDynamicSize	6	0	32		how far the crosshair opens up, see cg_crosshairDynamic
+v	cg_crosshairGap	4	0	64		space between the centre and the inner lines
+v	cg_crosshairHealth	0	0	1	a	tints the crosshair by your health
+v	cg_crosshairHitColor	1	1	26	a	crosshair colour after a hit, from the cg_crosshairColor palette
+v	cg_crosshairHitStyle	1	0	8	a	what the crosshair does for cg_crosshairHitTime milliseconds after you hit someone\n    0 = Nothing\n    1 = Takes a colour by the kind of hit\n    2 = Takes cg_crosshairHitColor\n    3 = Grows by the kind of hit\n    4 = Grows and takes a colour by the kind of hit\n    5 = Grows by the kind of hit and takes cg_crosshairHitColor\n    6 = Pulses\n    7 = Pulses and takes a colour by the kind of hit\n    8 = Pulses and takes cg_crosshairHitColor
+v	cg_crosshairHitTime	200.0	0	1000	a	milliseconds the crosshair hit effect lasts
+v	cg_crosshairInner	1	0	1		draws the inner lines of the custom crosshair; 0 leaves only the outer lines and the dot
+v	cg_crosshairInnerAlpha	1	0	1		opacity of the inner lines
+v	cg_crosshairLength	6	0	64		length of the inner lines
+v	cg_crosshairOuter	0	0	1		draws a second set of lines further out
+v	cg_crosshairOuterAlpha	0.6	0	1		opacity of the outer lines
+v	cg_crosshairOuterGap	9	0	64		space between the centre and the outer lines
+v	cg_crosshairOuterLength	3	0	64		length of the outer lines
+v	cg_crosshairOuterThickness	1.5	0.5	16		thickness of the outer lines
+v	cg_crosshairOuterVertical	0	0	1		1 gives the outer vertical lines their own length, cg_crosshairOuterVerticalLength
+v	cg_crosshairOuterVerticalLength	3	0	64		length of the outer vertical lines when cg_crosshairOuterVertical is 1
+v	cg_crosshairOutline	1	0	1		draws a dark outline under the crosshair so it stays readable
+v	cg_crosshairOutlineAlpha	0.65	0	1		opacity of the outline
+v	cg_crosshairOutlineRGB	0x000000FF				colour of the outline, as 0xRRGGBBFF
+v	cg_crosshairOutlineThickness	1	0	8		how far the outline sticks out of the crosshair
+v	cg_crosshairPreset					loads a ready made custom crosshair, from the Crosshair settings tab
+v	cg_crosshairPulse	1	0	1	a	the crosshair pulses when you pick up an item
+v	cg_crosshairRGB	0xFFFFFFFF				colour of the crosshair when cg_crosshairUseRGB is 1, as 0xRRGGBBFF
+v	cg_crosshairScale	1	0.25	4		scales the whole custom crosshair
+v	cg_crosshairShape	1	0	10		shape of the custom crosshair\n    0 = None\n    1 = Cross\n    2 = Dot\n    3 = X\n    4 = Circle\n    5 = Square\n    6 = Diamond\n    7 = Triangle\n    8 = Chevron\n    9 = Asterisk\n    10 = Brackets
+v	cg_crosshairSides	15	0	15		which parts of the custom crosshair are drawn, as a bit mask\n    1 = Top\n    2 = Right\n    4 = Bottom\n    8 = Left\n15 is all sides, 14 is a T-style cross without the top line
+v	cg_crosshairSize	32	0	320	a	crosshair size
+v	cg_crosshairStyle	0	0	1		which crosshair is drawn\n    0 = One of the stock crosshairs, see cg_drawCrosshair\n    1 = The custom crosshair built by the cg_crosshair* settings below
+v	cg_crosshairThickness	2	0.5	16		thickness of the custom crosshair's inner lines, in pixels at 1920 wide
+v	cg_crosshairUseRGB	0	0	1		uses cg_crosshairRGB instead of the cg_crosshairColor palette
+v	cg_crosshairVertical	0	0	1		1 gives the inner vertical lines their own length, cg_crosshairVerticalLength
+v	cg_crosshairVerticalLength	6	0	64		length of the inner vertical lines when cg_crosshairVertical is 1
+v	cg_crosshairX	0	-320	320	a	moves the crosshair right from the centre
+v	cg_crosshairY	0	-240	240	a	moves the crosshair down from the centre
+v	cg_currentSelectedPlayer	0				set by the game: the teammate selected in the team orders menu
+v	cg_damagePlum	g mg sg gl rl lg rg pg bfg gh cg ng pl hmg			a	weapons whose hits show the damage as a number, by their short names\n(g mg sg gl rl lg rg pg bfg gh cg ng pl hmg); empty for none
+v	cg_damagePlumColor	0xFFFFFFFF			a	colour of the damage numbers when cg_damagePlumColorStyle is 4, 0xRRGGBBAA
+v	cg_damagePlumColorStyle	1	1	4	a	colour of the damage numbers\n    1 = One colour that fades\n    2 = By damage\n    3 = By weapon\n    4 = Custom, cg_damagePlumColor
+v	cg_damagePlumMotion	0	0	4	a	how damage numbers move\n    0 = Float up, slow down, sink back a little (stock)\n    1 = Pop and fall: a small hop, then they fall and fan out\n    2 = Rise straight up at an even speed\n    3 = Still: stay put and only fade\n    4 = Drift Up: rises slowly along the world Z axis without random scatter
+v	cg_damagePlumOutline	0	0	4	a	outline around the damage numbers, in screen pixels, 0 to 4; 0 = none
+v	cg_damagePlumOutlineColor	0x000000FF			a	colour of the damage-number outline, 0xRRGGBBAA; default black
+v	cg_damagePlumPop	0	0	1	a	damage numbers pop in: 1.6x size shrinking to normal in 150 ms
+v	cg_damagePlumPosition	0	0	1	a	where damage numbers appear\n    0 = Around the top of the player hit, with random scatter except in Drift Up mode\n    1 = One steady spot higher above the head
+v	cg_damagePlumScale	1	0.5	4	a	size of the damage numbers, 1 = normal, 0.5 to 4
+v	cg_damagePlumStack	0	0	3	a	how damage numbers of hits close together are shown\n    0 = One number per hit\n    1 = Combine: each hit replaces the recent numbers with one new number (OSP)\n    2 = Grow in place: one number stays still and counts up, then floats away\n    3 = Total only: nothing until the hits stop, then the total
+v	cg_damagePlumStackTime	750	0	2000	a	how long cg_damagePlumStack waits for the next hit, in milliseconds;\ngrow and total stacks also end when you stop firing that weapon or get a kill
+v	cg_damagePlumStackWeapons	g mg sg gl rl lg rg pg bfg gh cg ng pl hmg			a	weapons whose damage numbers stack, by short names (g mg sg gl rl lg rg pg bfg gh cg ng pl hmg);\nother weapons show one number per hit
+v	cg_damageReport	1			a	Clan Arena: at the end of each round, prints the damage you gave and took against each player, with the health and armor they had left
+v	cg_damageSound	0	0	1	a	OSP Quake Champions damage_qc25, 50, 75 or 100 sounds when you take damage,\npicked by how much damage you took
+v	cg_deadBodyColor	0x101010FF			a	colour of dead bodies, as 0xRRGGBBAA
+v	cg_deadBodyDarken	1	0	1	a	darkens dead bodies to cg_deadBodyColor
+v	cg_debuganim	0			c	prints the animations of this client
+v	cg_debugevents	0			c	prints entity events
+v	cg_deferPlayers	1			a	puts off loading a new player's model until a quiet moment
+v	cg_demoKeys	0			a	the list of the demo player's keys, which F1 opens and closes
+v	cg_demoSkipPauses	1			a	in a demo, jumps over the timeouts and pauses of the match
+v	cg_disableLoadout_bfg	0			r	set by the game: 1 when the server takes the BFG out of the starting weapons you can choose
+v	cg_disableLoadout_cg	0			r	set by the game: 1 when the server takes the chaingun out of the starting weapons you can choose
+v	cg_disableLoadout_g	0			r	set by the game: 1 when the server takes the gauntlet out of the starting weapons you can choose
+v	cg_disableLoadout_gh	0			r	set by the game: 1 when the server takes the grappling hook out of the starting weapons you can choose
+v	cg_disableLoadout_gl	0			r	set by the game: 1 when the server takes the grenade launcher out of the starting weapons you can choose
+v	cg_disableLoadout_hmg	0			r	set by the game: 1 when the server takes the heavy machinegun out of the starting weapons you can choose
+v	cg_disableLoadout_lg	0			r	set by the game: 1 when the server takes the lightning gun out of the starting weapons you can choose
+v	cg_disableLoadout_mg	0			r	set by the game: 1 when the server takes the machinegun out of the starting weapons you can choose
+v	cg_disableLoadout_ng	0			r	set by the game: 1 when the server takes the nailgun out of the starting weapons you can choose
+v	cg_disableLoadout_pg	0			r	set by the game: 1 when the server takes the plasma gun out of the starting weapons you can choose
+v	cg_disableLoadout_pl	0			r	set by the game: 1 when the server takes the proximity launcher out of the starting weapons you can choose
+v	cg_disableLoadout_rg	0			r	set by the game: 1 when the server takes the railgun out of the starting weapons you can choose
+v	cg_disableLoadout_rl	0			r	set by the game: 1 when the server takes the rocket launcher out of the starting weapons you can choose
+v	cg_disableLoadout_sg	0			r	set by the game: 1 when the server takes the shotgun out of the starting weapons you can choose
+v	cg_draw2D	1	0	1	a	draws the 2D HUD
+v	cg_draw3dIcons	1	0	1	a	draws 3D models instead of flat icons in the HUD
+v	cg_drawAccuracy	0	0	1	a	shows the accuracy of the current fight next to the frame rate, with the LG, railgun, machinegun, HMG and chaingun; a fight ends 3 seconds after the last shot
+v	cg_drawAmmoWarning	2	0	2	a	warns when the weapon in your hand is low on ammo\n    0 = Off\n    1 = Large\n    2 = Small
+v	cg_drawAttacker	1	0	1	a	shows the last player who damaged you
+v	cg_drawBrightWeapons	0			a	draws weapons as flat, bright shapes; add the values\n    1 = Your own\n    2 = Teammates'\n    4 = Enemies'\n    8 = The ones lying on the map\n    16 = Everyone's while you spectate with the free camera
+v	cg_drawCgaz	0	0	1	a	displays a bar below the crosshair showing the angles at which speed can be gained while strafing. grey indicates no gain, green indicates speed gain, bright green marks the optimal angle and yellow indicates speed gain at wider angles. follows the server's movement rules
+v	cg_drawCheckpointRemaining	1	0	1	a	race: shows how many checkpoints are left once three or fewer are
+v	cg_drawCrosshair	2	0	29	a	crosshair shape, 0 for none
+v	cg_drawcrosshairnames					
+v	cg_drawCrosshairTeamHealth	2	0	2	a	a teammate's health and armor under their name at the crosshair\n    0 = Off\n    1 = In white\n    2 = Tinted by value\nShown with cg_teammateCrosshairNames on.
+v	cg_drawCrosshairTeamHealthSize	0.12	0.10	0.26	a	text size of a teammate's health and armor under the crosshair
+v	cg_drawDeadFriendTime	3000.0	0	5000	a	milliseconds a marker stays where a teammate died
+v	cg_drawDemoHUD	1	0	1	a	draws the HUD while playing demos
+v	cg_drawFPS	0	0	2	a	shows the frame rate: 1 the frame rate, 2 also the 1% and 0.1% lows of play (menus and loading do not count)
+v	cg_drawFragMessages	1	0	1	a	shows "You fragged" messages
+v	cg_drawFullWeaponBar	0	0	1	a	the weapon bar shows every weapon of the match, not only the ones you carry
+v	cg_drawGun	1	0	3	a	the weapon in your hand\n    0 = Hidden\n    1 = Normal, with bobbing\n    2 = Still\n    3 = Transparent
+v	cg_drawHitFriendTime	100	0	5000	a	milliseconds a teammate's marker shows they were hit
+v	cg_drawIcons	1	0	1	a	draws the HUD's icons
+v	cg_drawInputCmds	0	0	2	a	the movement keys being held, under the crosshair\n    0 = Off\n    1 = Always, except for a free-flying spectator\n    2 = Only while following a player
+v	cg_drawInputCmdsSize	24	16	200	a	size of the movement keys
+v	cg_drawInputCmdsX	320	0	640	a	horizontal position of the movement keys
+v	cg_drawInputCmdsY	240	0	480	a	vertical position of the movement keys
+v	cg_drawItemPickups	3	0	7	a	the last item you picked up, in the lower left; add the values\n    1 = Icon\n    2 = Name\n    4 = The match time of the pickup
+v	cg_drawPregameMessages	1	0	1		shows what the warmup is waiting for
+v	cg_drawProfileImages	1	0	1	a	shows players' Steam profile pictures where the HUD has them
+v	cg_drawRewards	1	0	1	a	shows medals
+v	cg_drawRewardsRowSize	1	1	9	a	medals shown side by side; past that, one medal with its count
+v	cg_drawSnapshot	0	0	2	a	shows the number of the current snapshot
+v	cg_drawSpecMessages	1	0	1		shows the spectator messages
+v	cg_drawSprites	1	0	1	a	sprites over players: chat balloon, medals and markers
+v	cg_drawSpriteSelf	0	0	1	a	draws those sprites over your own player in third person
+v	cg_drawStatus	1	0	1	a	draws the HUD's status: health, armor, ammo and the rest of the HUD menus
+v	cg_drawTeamOverlay	1	0	2	a	your teammates' health, armor, weapon and location\n    0 = Off\n    1 = Top right\n    2 = Bottom right
+v	cg_drawTeamOverlayOpacity	0.75	0	1	a	opacity of the team overlay's background
+v	cg_drawTeamOverlaySize	0.16	0.12	0.22	a	text size of the team overlay
+v	cg_drawTeamOverlayX	0	-640	640	a	moves the team overlay right
+v	cg_drawTeamOverlayY	0	-480	480	a	moves the team overlay down
+v	cg_drawTieredArmorAvailability	1	0	1	a	shows the tiered armor state in the HUD
+v	cg_drawTimer					
+v	cg_drawVersion	1	0	1	a	draws the Quake Zero version, faint, in the lower right corner
+v	cg_enemyCrosshairNames	1	0	2	a	shows an enemy's name under the crosshair; 2 hides it while you fire and for half a second after
+v	cg_enemyCrosshairNamesOpacity	0.75	0	1	a	opacity of an enemy's name under the crosshair
+v	cg_enemyFrozenColor	0xFFFFFFFF			a	colour of the ice effect on frozen enemies, as 0xRRGGBBAA
+v	cg_enemyHeadColor	0x2a8000FF			a	colour of the forced enemy model's head, as 0xRRGGBBAA
+v	cg_enemyLowerColor	0x2a8000FF			a	colour of the forced enemy model's legs, as 0xRRGGBBAA
+v	cg_enemyOutline	0	0	3	a	outline around enemy models, only where they can be seen: 0 off, 1 thin, 2 medium, 3 thick\n(about 1.4, 2.2 and 3.2 screen pixels at any distance)
+v	cg_enemyOutlineColor	0xFF3030FF			a	colour of the enemy outline, as 0xRRGGBBAA
+v	cg_enemyOutlineEdge	0	0	1	a	1 adds a dark rim one pixel outside the enemy outline
+v	cg_enemyUpperColor	0x2a8000FF			a	colour of the forced enemy model's torso, as 0xRRGGBBAA
+v	cg_errordecay	100	0	100		milliseconds over which a prediction error is smoothed out
+v	cg_fallKick	1	0	1	a	controls view bobbing when landing from a fall / 0: disabled / 1: enabled
+v	cg_filter_angles	0				smooths the view by averaging its angles over this many frames, up to 31; 0 for none
+v	cg_flagPOIs	1	0	1	a	markers over the flags
+v	cg_flagStyle	1	1	2	a	flags\n    1 = Cloth\n    2 = Hologram
+v	cg_followKiller	0	0	1		a spectator following a player switches to whoever killed them
+v	cg_followPowerup	0	0	2		a spectator follows whoever picks up\n    0 = Nothing\n    1 = Any powerup\n    2 = A flag
+v	cg_footsteps	1			c	footstep sounds
+v	cg_forceBlueTeamModel				a	model the blue team is drawn with, for spectators
+v	cg_forceDrawCrosshair	0	0	1	a	draws the crosshair and the name under it even with cg_draw2D at 0
+v	cg_forceEnemyModel				a	model every enemy is drawn with; empty for their own
+v	cg_forceEnemySkin				a	skin every enemy is drawn with, over cg_forceEnemyModel or their own model\n    bright = A flat skin in your enemy colours\n    sport = The sport skin\nEmpty leaves each of them their own.
+v	cg_forceEnemyWeaponColor	0	0	1	a	enemies' weapons take the enemy model's colours
+v	cg_forceRedTeamModel				a	model the red team is drawn with, for spectators
+v	cg_forceTeamModel				a	model every teammate is drawn with; empty for their own
+v	cg_forceTeamSkin				a	skin every teammate is drawn with, like cg_forceEnemySkin
+v	cg_forceTeamWeaponColor	0	0	1	a	teammates' weapons take the teammate model's colours
+v	cg_fov	100	10	130	a	field of view, in degrees
+v	cg_fovAspect	1	0	1	a	adjusts the horizontal field of view on screens wider than 16:9\n    0 = original Quake Live behavior (stretched image)\n    1 = horizontal FOV based on the actual screen aspect ratio
+v	cg_freecam	0	0	1		a free camera in demos, flown with the movement keys and the mouse
+v	cg_fullbright	0	0	1	a	1 uses the fullbright skin on enemy players
+v	cg_gametype	0			r	set by the game: the game type of the server
+v	cg_gibBounceFactor	0.6			a	how much the gib spheres bounce, 0 to 1
+v	cg_gibColor				a	colour of the gib spheres, as 0xRRGGBB; empty for the default
+v	cg_gibCount	15			a	spheres a player bursts into when gibbed; 0 for none
+v	cg_gibDirScale	1.0			a	how much the spheres follow the direction of the killing shot, 0 to 1
+v	cg_gibFloatingOriginOffset	30			a	how far from the body the floating sparks start, sideways
+v	cg_gibFloatingOriginOffsetZ	0			a	how far from the body the floating sparks start, up and down
+v	cg_gibFloatingRandomness	75			a	random speed added to the floating sparks
+v	cg_gibFloatingVelocity	125			a	speed at which the floating sparks rise from the body
+v	cg_gibGravity	800			a	gravity on the gib spheres; 0 lets them fly straight
+v	cg_gibJump	0			a	extra upward speed of the gib spheres
+v	cg_gibOriginOffset	0			a	how far from the body the gib spheres start, sideways
+v	cg_gibOriginOffsetZ	0			a	how far from the body the gib spheres start, up and down
+v	cg_gibRandomness	250			a	random sideways speed of the gib spheres
+v	cg_gibRandomnessZ	0			a	random upward speed of the gib spheres
+v	cg_gibSparksColor				a	colour of the sparks the gib spheres leave, as 0xRRGGBB; empty for the default
+v	cg_gibSparksHighlight				a	draws the gib sparks with the brighter tracer
+v	cg_gibSparksSize	3.5			a	size of the gib sparks
+v	cg_gibStepTime	50			a	milliseconds between the sparks a gib sphere leaves
+v	cg_gibTime	1000			a	milliseconds a gib sphere lasts
+v	cg_gibVelocity	600			a	speed of the gib spheres
+v	cg_gibVelocityRandomness	250			a	random speed added to each gib sphere
+v	cg_grenadeOwnerColor	0	0	2	a	colors grenades using the thrower's color1 (rail color)\n    0 = use cg_weaponColor_grenade (retail behavior)\n    1 = use the thrower's color, respecting forced team/enemy weapon colors\n    2 = always use the thrower's color, ignoring forced weapon colors
+v	cg_gunSkin	0	0	1	a	0 draws your held weapon normally; 1 draws it with the fullbright weapon skin
+v	cg_gunX	0	-10	10	a	moves the weapon in your hand forward or back
+v	cg_gunY	0	-10	20	a	moves the weapon in your hand left or right
+v	cg_gunZ	0	-8	0	a	moves the weapon in your hand down
+v	cg_healthColorLevels	0	0	1	a	colours your health and armour, and the teammate markers, by the damage it would take to kill: red, yellow or white
+v	cg_healthLow	80	0	200	a	red at or below this much lethal damage, with cg_healthColorLevels
+v	cg_healthMid	200	0	300	a	white at or above this much lethal damage, with cg_healthColorLevels; yellow in between
+v	cg_hitBeep	2	0	10	a	sound when you hit someone\n    0 = Off\n    1 = One pitch\n    2 = Ascending: one of the three Quake Live hit beeps (hit1, hit2, hit3), up with the hit\n    3 = Descending: the same three beeps, down with the hit\n    4 = OSP: hit25, hit50, hit75 or hit100 by damage, lower pitch with more damage\n    5 = OSP: the same sounds, higher pitch with more damage\n    6 = QC: hit25QC, hit50QC, hit75QC or hit100QC, lower pitch with more damage\n    7 = QC: the same sounds, higher pitch with more damage\n    8 = QC-2: damage_qc25, 50, 75 or 100, lower pitch with more damage\n    9 = QC-2: the same sounds, higher pitch with more damage\n    10 = QC-2 at one pitch: always damage_qc25\nThe OSP and QC styles need the damage of the hit, which the server sends with cg_damagePlum on;\ncg_stackHitSounds adds up quick hits so the sound climbs.
+v	cg_hudFiles	ui/hud.txt			a	file with the list of HUD menus\n    ui/hud.txt = Normal\n    ui/hud2.txt = Small\n    ui/hud3.txt = Large
+v	cg_ignoreMouseInput	0			r	set by the game: 1 while the mouse moves nothing in the game, as in the tutorial
+v	cg_impactMarkTime	10000	0	10000	a	milliseconds those marks stay
+v	cg_impactSparks	1	0	1	a	sparks where bullets hit
+v	cg_impactSparksLifetime	250	0	1000	a	milliseconds the impact sparks last
+v	cg_impactSparksSize	8	2	16	a	size of the impact sparks
+v	cg_impactSparksVelocity	128	-128	128	a	vertical speed of the impact sparks: negative falls, positive rises
+v	cg_itemFx	7	0	7	a	item effects, adding up bobbing, spinning and the respawn scaling
+v	cg_itemTimers	1	0	1	a	shows item respawn times when the server sends them (g_itemTimers)
+v	cg_kickScale	0.25	0	1	a	how much taking damage kicks the view
+v	cg_killBeep	7	0	16	a	sound when you frag someone\n    0 = Off\n    1 = Ting\n    2 = Tink\n    3 = Dramatic\n    4 = Voosh\n    5 = Drum\n    6 = Bang\n    7 = Ding\n    8 = Cha-ching\n    9 = Tonal D\n    10 = Tonal E\n    11 = Tonal F#\n    12 = Tonal G\n    13 = Cork pop\n    14 = Cash register\n    15 = Grapple\n    16 = Quake Champions
+v	cg_lagometer	0	0	2	a	network graph in the lower right\n    0 = Off\n    1 = Basic\n    2 = Advanced, with the ping
+v	cg_lastmsg					the last chat message, which the chat recall shows again
+v	cg_latchedHookOffset	1.0			r	set by the game (no effect in this build)
+v	cg_levelTimerDirection	1	0	1	a	the match clock\n    0 = Counts up\n    1 = Counts down when there is a time limit
+v	cg_lightningColor	0			a	color of your own LG beam as 0xRRGGBBAA, like cg_enemyUpperColor; 0 keeps the beam's own colors
+v	cg_lightningImpact	1	0	1	a	draws where the lightning beam hits
+v	cg_lightningImpactCap	192	0	768	a	closer than this distance the lightning gun's impact gets smaller; 0 keeps it whole
+v	cg_lightningOpacity	1	0	1	a	opacity of your own LG, from 0 (hidden) to 1 (fully visible)
+v	cg_lightningStyle	1	1	14	a	lightning gun beam\n    1 = Quake Live\n    2 = QuakeWorld\n    3 = Team Arena\n    4 = Thin\n    5 = Wide\n    6 = Transparent\n    7 = OSP 1, lightning0 from the OSP lightning shafts\n    8 = OSP 2, lightning1\n    9 = OSP 3, lightning2\n    10 = OSP 4, lightning3\n    11 = OSP 5, lightning4\n    12 = OSP 6, lightning5\n    13 = OSP 7, lightning6\n    14 = OSP 8, lightning7\nThe OSP beams are only drawn when their shader and textures are installed.
+v	cg_loadout	0			r	set by the game: 1 when the server lets you choose your starting weapon
+v	cg_lowAmmoWarningPercentile	0.20	0.01	1	a	ammo, as a fraction of the most a weapon holds, below which it counts as low
+v	cg_lowAmmoWarningSound	1	0	2	a	sound when your ammo runs low; 1 and 2 are two sounds, 0 is none
+v	cg_lowAmmoWeaponBarWarning	2	0	2	a	marks the weapons low on ammo in the weapon bar
+v	cg_marks	1	0	1	a	marks left by shots and explosions on walls
+v	cg_modeConfig				a	commands run when a map loads in a game mode that has no cg_modeConfig_ of its own
+v	cg_modeConfig_1f				a	commands run when a map loads in One Flag CTF
+v	cg_modeConfig_ad				a	commands run when a map loads in Attack and Defend
+v	cg_modeConfig_ca				a	commands run when a map loads in Clan Arena
+v	cg_modeConfig_ctf				a	commands run when a map loads in Capture the Flag
+v	cg_modeConfig_dom				a	commands run when a map loads in Domination
+v	cg_modeConfig_duel				a	commands run when a map loads in Duel
+v	cg_modeConfig_ffa				a	commands run when a map loads in Free For All
+v	cg_modeConfig_ft				a	commands run when a map loads in Freeze Tag
+v	cg_modeConfig_har				a	commands run when a map loads in Harvester
+v	cg_modeConfig_ob				a	commands run when a map loads in Overload
+v	cg_modeConfig_race				a	commands run when a map loads in Race
+v	cg_modeConfig_rr				a	commands run when a map loads in Red Rover
+v	cg_modeConfig_tdm				a	commands run when a map loads in Team Deathmatch
+v	cg_muzzleFlash	1	0	1	a	muzzle flash on your own weapon
+v	cg_noplayeranims	0			c	freezes player animations
+v	cg_nopredict	0	0	1		turns off movement prediction; the view waits for the server
+v	cg_obituaryRowSize	5	0	5	a	frag messages shown at once
+v	cg_overheadNamesWidth	75	50	100	a	most width of the names over players
+v	cg_plasmaStyle	1	1	3	a	plasma bolts\n    1 = No trail\n    2 = Particle trails\n    3 = Square
+v	cg_playerLean	1	0	1	a	players lean into their strafes
+v	cg_playerTeam				r	set by the game: the team your view was last on
+v	cg_playVoiceChats	0			c	plays the sound of voice chats
+v	cg_poiMaxWidth	32.0	16	32	a	largest size of the flag and powerup markers
+v	cg_poiMinWidth	16.0	2	16	a	smallest size of the flag and powerup markers
+v	cg_powerupPOIs	2	0	2	a	markers over the powerups; 0 turns them off
+v	cg_predictItems	1			ua	picks items up at once on your screen, before the server confirms it
+v	cg_predictLocalRailshots	1			a	draws your own rail shots at once, before the server confirms them
+v	cg_preferredStartingWeapons				a	weapons to hold when you spawn, in order: the first one you have is selected, by short name (rl rg lg...) or number
+v	cg_projectileNudge	0			c	milliseconds projectiles are drawn ahead to make up for your ping
+v	cg_raceBeep	7	0	15	a	race: sound at each checkpoint, one of the cg_killBeep sounds
+v	cg_railImpactScale	1	0	2	a	size of the ripple and mark where a rail hits a wall, 0 to 2; 1 = normal, 0 = hidden (the sound stays)
+v	cg_railStyle	1	1	2	a	rail trail\n    1 = Beam\n    2 = Spiral
+v	cg_railTrailTime	400	0	2000	a	milliseconds rail trails last
+v	cg_redTeamName					name the scoreboards show for the red team; empty shows Red Team
+v	cg_rocketStyle	1	1	3	a	rocket trail\n    1 = No plume\n    2 = Fire plume\n    3 = Square
+v	cg_scalePlayerModelsToBB	1			c	scales player models to their bounding boxes
+v	cg_scorePlums	0	0	1	a	shows score changes over players
+v	cg_screenDamage	0x700000C8			a	colour of the flash when an enemy hurts you, as 0xRRGGBBAA
+v	cg_screenDamage_Self	0x00000000			a	colour of the flash when you hurt yourself, as 0xRRGGBBAA
+v	cg_screenDamage_Team	0x700000C8			a	colour of the flash when a teammate hurts you, as 0xRRGGBBAA
+v	cg_screenDamageAlpha	200			a	strength of the flash when an enemy hurts you
+v	cg_screenDamageAlpha_Team	200			a	strength of the flash when a teammate hurts you
+v	cg_selectedPlayer	0			a	the teammate the team orders go to
+v	cg_selectedPlayerName				a	name of the teammate the team orders go to
+v	cg_selfOnTeamOverlay	0	0	1	a	lists you in the team overlay too
+v	cg_shadows	1	0	1	a	players' shadows
+v	cg_showmiss	0				prints prediction misses
+v	cg_showVoiceText	0			c	prints the text of voice chats
+v	cg_simpleItems	0	0	1	a	draws items as flat icons
+v	cg_simpleItemsBob	2	0	2	a	how simple items bob
+v	cg_simpleItemsHeightOffset	8	0	18	a	height of simple items over the floor
+v	cg_simpleItemsRadius	15	8	24	a	size of simple items
+v	cg_skipItems	0	0	1	a	hides the items lying on the map; their timers stay
+v	cg_smoke_SG	1	0	1	a	shotgun smoke
+v	cg_smokeRadius_dust	24	0	32	a	size of the dust kicked up on landing; 0 for none
+v	cg_smokeRadius_flight	8	0	16	a	size of the flight smoke; 0 for none
+v	cg_smokeRadius_GL	64	0	64	a	size of grenade smoke; 0 for none
+v	cg_smokeRadius_haste	8	0	16	a	size of the haste smoke; 0 for none
+v	cg_smokeRadius_NG	16	0	16	a	size of nail smoke; 0 for none
+v	cg_smokeRadius_RL	32	0	32	a	size of rocket smoke; 0 for none
+v	cg_smoothDucking	1	0	1	a	eases the camera when crouching and standing up; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on
+v	cg_smoothStep	1	0	1	a	eases the camera when going up steps; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on
+v	cg_spawnPeek	0	0	1		
+v	cg_spawnPeekHeat	0	0	1	a	
+v	cg_spawnPeekItems	1	0	1	a	
+v	cg_spawnPeekPanel	0	0	1	a	
+v	cg_spawnPeekScale	1.0	0.5	4	a	
+v	cg_spawnPeekSelf	0	0	1	a	
+v	cg_spawnPeekSim	0	0	1	a	
+v	cg_spawnPeekSpawns	1	0	1	a	
+v	cg_spawnPeekThroughWalls	0	0	1	a	
+v	cg_spawnPeekWeighted	0	0	1	a	
+v	cg_specCrosshair	1	0	1	a	1 shows the crosshair of the player you follow or the demo you watch, when the server shares it; 0 keeps yours
+v	cg_specDuelHealthArmor	1	0	3	a	duel spectators: bars with both players' health and armor\n    0 = Off\n    1 = On\n    2 = With the health and armor as numbers\n    3 = Segmented (four equal sections per bar)
+v	cg_specDuelHealthColor	0	0	1	a	tints the duel spectator bars by health
+v	cg_specFov	1	0	2	a	0 = own FOV, 1 = followed player's FOV, 2 = own FOV with the followed player's zoom
+v	cg_specItemTimers	7	0	15	a	spectators: item respawn timers down the left; add the values\n    1 = Powerups\n    2 = Mega health\n    4 = Red armor\n    8 = Yellow armor
+v	cg_specItemTimersSize	0.24	0.12	0.35	a	size of the spectator item timers
+v	cg_specItemTimersX	10	0	640	a	horizontal position of the spectator item timers
+v	cg_specItemTimersY	200	0	480	a	vertical position of the spectator item timers
+v	cg_specNames	2	0	2	a	spectators: names over players\n    0 = Off\n    1 = Only near the middle of the screen\n    2 = Always
+v	cg_spectating	0			r	set by the game: 1 while you spectate
+v	cg_specTeamVitals	1	0	2	a	spectators: both teams' health and armor down the sides\n    0 = Off\n    1 = On\n    2 = With the health as a number
+v	cg_specTeamVitalsHealthColor	0	0	1	a	thin bars tinted by health instead of team colours in cg_specTeamVitals
+v	cg_specTeamVitalsWidth	100	60	120	a	width of the cg_specTeamVitals rows
+v	cg_specTeamVitalsY	85	0	480	a	vertical position of the cg_specTeamVitals rows
+v	cg_speedometer	0	0	4	a	shows your speed\n    0 = Off\n    1 = Graph on the right\n    2 = Graph in the centre\n    3 = Number in the centre\n    4 = Only where the HUD has a place for it
+v	cg_splitClient				u	player shown on the right side of the split screen; set by split and splitnext
+v	cg_stackHitSounds	1	0	1	a	add up the damage of hits that land within cg_stackHitSoundsTimeout milliseconds,\nso the OSP hit beep styles climb while you keep hitting
+v	cg_stackHitSoundsTimeout	500	0	2000	a	how long the OSP hit beep styles keep adding up damage, in milliseconds
+v	cg_stats	0			c	prints the client frame number every frame
+v	cg_stereoSeparation	0.4			a	eye separation for stereo rendering
+v	cg_swingSpeed	0.3			c	how fast player models turn their torso and legs toward where they move
+v	cg_switchOnEmpty	1	0	1	a	switches to another weapon when yours runs out of ammo
+v	cg_switchToEmpty	1	0	1	a	lets you select weapons that have no ammo
+v	cg_teamChatBeep	0	0	1	a	beeps on team chat messages
+v	cg_teamChatHeight	0	0	8	a	lines of chat kept on the screen
+v	cg_teamChatsOnly	0	0	1	a	shows only team chat
+v	cg_teamChatTime	3000	0	5000	a	milliseconds chat lines stay on the screen
+v	cg_teamConfig_blue				a	commands run when your view moves to the blue team
+v	cg_teamConfig_free				a	commands run when your view moves to a player in a game without teams
+v	cg_teamConfig_red				a	commands run when your view moves to the red team
+v	cg_teamConfig_spec				a	commands run when you become a free spectator
+v	cg_teamFrozenColor	0xFFFFFFFF			a	colour of the ice effect on frozen teammates, as 0xRRGGBBAA
+v	cg_teamHeadColor	0x808080FF			a	colour of the forced teammate model's head, as 0xRRGGBBAA
+v	cg_teamLowerColor	0x808080FF			a	colour of the forced teammate model's legs, as 0xRRGGBBAA
+v	cg_teammateCrosshairNames	0	0	1	a	shows a teammate's name under the crosshair, when cg_teammateNames is 0
+v	cg_teammateCrosshairNamesOpacity	0.75	0	1	a	opacity of a teammate's name under the crosshair
+v	cg_teammateNames	1	0	2	a	names over your teammates, with their health and armor\n    0 = Off\n    1 = Only near the middle of the screen\n    2 = Always
+v	cg_teammatePOIs	1	0	1	a	markers over your teammates when cg_teammateNames is 0
+v	cg_teammatePOIsMaxWidth	24.0	16	32	a	largest size of the teammate markers
+v	cg_teammatePOIsMinWidth	4.0	2	16	a	smallest size of the teammate markers
+v	cg_teamUpperColor	0x808080FF			a	colour of the forced teammate model's torso, as 0xRRGGBBAA
+v	cg_thirdPerson	0			c	third person view
+v	cg_thirdPersonAngle	0			c	angle of the third person camera around the player
+v	cg_thirdPersonPitch	-1			c	pitch of the third person camera; -1 follows your aim
+v	cg_thirdPersonRange	80			c	distance of the third person camera
+v	cg_timescaleFadeEnd	1				timescale the fade reaches
+v	cg_timescaleFadeSpeed	0				speed of the timescale fade; 0 for none
+v	cg_tracerchance	0.4			c	chance that a machinegun bullet draws a tracer
+v	cg_tracerlength	100			c	length of machinegun tracers
+v	cg_tracerwidth	1			c	width of machinegun tracers
+v	cg_trackPlayer	-1			c	follows a player with the camera, for testing (no effect in this build)
+v	cg_trueLightning	1	0	1	a	how closely the lightning beam follows your aim: 1 exactly, 0 as the server sees it,\nvalues in between mix the two
+v	cg_trueShotgun	0	0	1	a	shotgun impacts\n    0 = A fancy spread\n    1 = Where the server's pellets land
+v	cg_useItemMessage	1	0	2	a	message when you use an item\n    0 = Off\n    1 = Large\n    2 = Small
+v	cg_useItemWarning	1	0	2	a	message when you try to use an item and have none\n    0 = Off\n    1 = Large\n    2 = Small
+v	cg_version	1069 win-x86 May 25 2016 15:18:10			r	set by the game: the version of the game module
+v	cg_viewsize	100	30	100	a	size of the 3D view, in percent of the screen
+v	cg_vignette	0	0	1	a	darkens the edges of the screen
+v	cg_voiceChatIndicator	1	0	2	a	shows who is talking on voice chat
+v	cg_voteBeep	1	0	1	a	beeps when a vote is called and when someone votes
+v	cg_waterWarp	1	0	1	a	warps the view under water
+v	cg_weaponAvailability					weapons the map hands out plus the ones you carry, as bits; the accuracy panels list only these (set by the game)
+v	cg_weaponBar	1	0	4	a	weapon bar\n    0 = Off\n    1 = On the left\n    2 = On the right\n    3 = Centred\n    4 = Classic
+v	cg_weaponColor_grenade	0x007000FF			a	colour of grenades, as 0xRRGGBBAA
+v	cg_weaponConfig				a	commands run when you switch to a weapon that has no cg_weaponConfig_ of its own
+v	cg_weaponConfig_bfg				a	commands run when you switch to the BFG
+v	cg_weaponConfig_cg				a	commands run when you switch to the chaingun
+v	cg_weaponConfig_g				a	commands run when you switch to the gauntlet
+v	cg_weaponConfig_gh				a	commands run when you switch to the grappling hook
+v	cg_weaponConfig_gl				a	commands run when you switch to the grenade launcher
+v	cg_weaponConfig_hmg				a	commands run when you switch to the heavy machinegun
+v	cg_weaponConfig_lg				a	commands run when you switch to the lightning gun
+v	cg_weaponConfig_mg				a	commands run when you switch to the machinegun
+v	cg_weaponConfig_ng				a	commands run when you switch to the nailgun
+v	cg_weaponConfig_pg				a	commands run when you switch to the plasma gun
+v	cg_weaponConfig_pl				a	commands run when you switch to the proximity launcher
+v	cg_weaponConfig_rg				a	commands run when you switch to the railgun
+v	cg_weaponConfig_rl				a	commands run when you switch to the rocket launcher
+v	cg_weaponConfig_sg				a	commands run when you switch to the shotgun
+v	cg_weaponPrimary				r	set by the game: the starting weapon the server gave you
+v	cg_weaponPrimaryQueued					starting weapon you chose for your next spawn, by its short name: mg, sg, gl, rl, lg, rg, pg, hmg...
+v	cg_zoomAnimationTime	150			a	milliseconds the zoom takes to go in or out, up to 500
+v	cg_zoomfov	30	10	130	a	field of view while zoomed, in degrees
+v	cg_zoomOutOnDeath	1	0	1	a	zooms back out when you die or freeze
+v	cg_zoomScaling	1	0	1	a	zooms in and out gradually instead of at once
+v	cg_zoomSensitivity	1	0	10	a	mouse sensitivity factor while zoomed
+v	cg_zoomToggle	0	0	1	a	the zoom key toggles the zoom instead of holding it
+v	ch_animateRewardIcons	1			a	animates the medals when you earn one\n    0 = Still\n    1 = Plays once and stops on the last frame\n    2 = Loops
+v	ch_animateScroll	1			a	the chat, the item pickups and the name under the crosshair fade in, slide as lines come and go, and fade out; the chat history and the chat behind the scoreboard come and go the same way
+v	ch_autoStats	0			a	when a match ends, writes the console, with the scores in it, to a file under stats/
+v	ch_chatLines	3			a	lines of chat shown with ch_animateScroll
+v	ch_drawLocalTime	0			a	the clock of your machine, over the game\n    0 = Off\n    1 = 24 hours\n    2 = 12 hours, with am and pm
+v	ch_drawSpectators	1			au	how many players are watching you, next to the fps counter; the server has to send it
+v	ch_drawTargetStatus	1			a	watching a demo or spectating, the health and armour under the crosshair are anybody's, not only your team's; it needs cg_drawCrosshairTeamHealth
+v	ch_followKiller	0			a	watching, the camera jumps to whoever gets a frag, at most once every two seconds; cg_followPowerup does the same with the powerups and the flag
+v	ch_gameEvents	1			a	the kill feed also carries the flag taken and captured, and, while you watch, what the players pick up
+v	ch_recordingDemo	0			a	CPMA's REC with the demo's name in the upper right while recording; the engine's own indicator is cl_demoRecordMessage
+v	ch_recordMessage	1			a	while a demo is being recorded, its name on the screen
+c	changeVectors					prints how often each network field changes, for the delta tables
+v	cl_allowConsoleChat	0			a	text typed in the console without a slash is said in chat
+v	cl_allowDownload	0			a	downloads missing files from servers that offer them
+v	cl_anglespeedkey	1.5			c	turning speed factor while +speed is held
+v	cl_anonymous	0			ua	kept from Quake 3, where it marked a player who gave no name (no effect in this build)
+v	cl_autoReconnect	1			a	when a Quake Club server goes down, keep trying to connect again for a minute instead of going back to the menu; ESC cancels
+v	cl_autoRecordDemo	0			a	records a demo of every map you play
+v	cl_autoTimeNudge	0	0	1	a	works the time nudge out from your ping instead of taking cl_timeNudge
+v	cl_avidemo	0				saves a screenshot every frame at this many frames per second, the old way of making a video out of a demo; video is the new one
+v	cl_avidemo_latch					value cl_avidemo takes once the demo reaches cl_avidemo_mintime
+v	cl_avidemo_maxtime					demo time, in milliseconds, at which cl_avidemo ends the demo
+v	cl_avidemo_mintime					demo time, in milliseconds, from which cl_avidemo saves
+v	cl_aviMotionJpeg	1			a	captures video as motion JPEG
+v	cl_checkUpdates	1			a	1 asks at startup whether a newer stable version is out and says so in the main menu; 0 never asks
+v	cl_cmdPerFrame	0	0	1	a	commands sent above 250 fps or with no fps limit\n    0 = 4 ms each, like Quake Live at 250 fps\n    1 = One per frame, 1 ms at 1000 fps
+v	cl_conXOffset	0				moves the console text right, in pixels
+v	cl_crosshairCode				r	current crosshair code (set by the game)
+v	cl_crosshairShare	1			a	1 = share your crosshair code with spectators, 0 = do not share
+v	cl_cURLLib				a	
+v	cl_currentServerAddress					
+v	cl_debugMove	0				graph of the mouse movement
+v	cl_demoCaptures				r	
+v	cl_demoFrags				r	set by the game: where the frags are in the demo, for the marks on the demo bar
+v	cl_demoLength	0			r	length of the demo being played, in milliseconds
+v	cl_demoMarks				r	where the match restarts in the demo, in milliseconds, marked on its timeline
+v	cl_demoname				r	set by the game: the demo being recorded
+v	cl_demoPauses				r	set by the game: where each pause of the match starts and ends in the demo
+v	cl_demoPos	0			r	where the demo being played is, in milliseconds from its start
+v	cl_demorecording	0			r	set by the game: 1 while a demo is being recorded
+v	cl_demoRecordMessage	2	0	2	a	the recording indicator while a demo is being recorded: 0 none, 1 full, 2 short
+v	cl_discordPresence	1	0	1	a	1 shows in Discord what you are playing (mode, map, server and players) with a link to quakeclub.com, through the Discord app running on this computer; 0 shows nothing
+v	cl_downloadCount					
+v	cl_downloadItem					
+v	cl_downloadName					set by the game: the file being downloaded
+v	cl_downloadSize					
+v	cl_downloadTime					
+v	cl_extendedColors	1			r	colour codes in text: Quake Live's 0 to 7 plus CPMA's 8, 9 and a to z, always on\nThe list in their colours: colorlist
+v	cl_followRedirect	1			a	when a full server names another one with room, connect there by yourself
+v	cl_forceavidemo	0				plays demos at cl_videoFrameRate while capturing video
+v	cl_freelook	1			a	the mouse also looks up and down
+v	cl_freezeDemo	0				freezes demo playback
+v	cl_gametypeConfig	0			a	automatically executes the corresponding game mode config when loading a map, if the file exists in baseqz: ffa.cfg, duel.cfg, race.cfg, tdm.cfg, ca.cfg, ctf.cfg, 1f.cfg, ob.cfg, har.cfg, ft.cfg, dom.cfg, ad.cfg or rr.cfg
+v	cl_lanForcePackets	1			a	sends a packet every frame on the local network
+v	cl_matchAlerts	7			a	lets you know a match or a round is starting while the game is minimized; add the values\n    1 = Also when the window is only out of focus\n    2 = Flashes the task bar\n    4 = Beeps once, on Windows\n    8 = Turns the sound back on
+v	cl_maxpackets	125			c	most packets per second sent to the server
+v	cl_maxPing	800			a	the server browser leaves out servers with a higher ping
+v	cl_motd	1				
+v	cl_motdString				r	set by the game: the message of the day the master server sent
+v	cl_mouseAccel	0			a	mouse acceleration: how much the sensitivity grows with speed; negative lowers it
+v	cl_mouseAccelDebug	0				writes each frame's mouse motion to mouse.log
+v	cl_mouseAccelOffset	0			a	speed at which the acceleration starts
+v	cl_mouseAccelPower	2			a	shape of the acceleration: 2 grows with the speed, more grows faster
+v	cl_mouseSensCap	0			a	most sensitivity the acceleration can reach; 0 for no cap
+v	cl_nodelta	0				turns off delta compression
+v	cl_noprint	0				stops printing to the console
+v	cl_packetdelay	0			c	delays sent packets by this many milliseconds
+v	cl_packetdup	1			a	earlier commands each packet repeats, against packet loss
+v	cl_paused	0			r	set by the game: 1 while the game is paused
+v	cl_pitchspeed	140			c	looking up and down with the keys, in degrees per second
+v	cl_quitOnDemoCompleted	0				the game quits once the demo it plays ends
+v	cl_redirectButtons				r	the buttons the connect screen shows while a full server offers another one (wait|go); set by the game
+v	cl_renderer	opengl1			al	renderer library to load
+v	cl_rendererDefault	opengl2			a	the renderer that was the default when your config was written, so a new default reaches a config that kept the old one
+v	cl_replaySeconds	20			a	seconds of gameplay kept for replay
+v	cl_run	1			a	runs by default; +speed walks
+v	cl_running	0			r	set by the game: 1 while the client runs
+v	cl_serverStatusResendTime	750				milliseconds before asking a server for its status again
+v	cl_shownet	0				prints network messages
+v	cl_showSend	0				prints sent packets
+v	cl_showTimeDelta	0				prints the time difference to the server
+v	cl_skipIntro	0	0	1	a	1 skips the intro when the game starts; 0 (default) shows it; applies on restart
+v	cl_smoothClock	1			a	keeps the game clock smoothly synchronized with the server, without 1-2 ms jumps (0 = original clock)
+v	cl_steamId	0			a	the Steam account the game gives the servers; 0 takes the one Steam is signed in with
+v	cl_steamOverlay	0			al	1 loads the Steam overlay (Shift+Tab) when the game was not started by Steam; 0 (default) never; applies on restart
+v	cl_streamerClients	0			r	programs currently reading cl_streamerMode live data
+v	cl_streamerMode	0			a	streamer mode: live match data for OBS at http://127.0.0.1:cl_streamerPort/events, and the last seconds kept for replay
+v	cl_streamerPort	27970	1	65535	a	local port used by cl_streamerMode to serve live data
+v	cl_streamerRate	10	1	60	a	number of times per second cl_streamerMode sends live data
+v	cl_timedemoLog				a	file timedemo writes its frame times to
+v	cl_timeNudge	0	-20	0	a	shifts the view in time, in milliseconds: negative is closer to the server's present
+v	cl_timeout	40				seconds without server packets before disconnecting
+v	cl_updateAuto	0			r	set by the game: 1 when the new version can be downloaded and installed from the main menu
+v	cl_updateProgress	0			r	set by the game: percent of the update downloaded
+v	cl_updateStatus				r	set by the game: latest if this is the newest stable version, available if there is a newer one
+v	cl_updateVersion				r	set by the game: the version the main menu shows, yours when it is the newest, the new one when there is one
+v	cl_videoCrf	16			a	quality of the video command with ffmpeg: lower is better and larger, 16 looks the same as the game
+v	cl_videoFrameRate	60			a	frames per second of the video command
+v	cl_videoProgress	0			r	
+v	cl_videoRecording	0			r	set by the game: 1 while video is recording
+v	cl_viewAccel	1.7			a	view acceleration of the joystick (no effect in this build)
+v	cl_webImageMaxKB	8192			a	the most a picture or a GIF from a link may weigh, in kilobytes
+v	cl_webImages	1			a	1 shows in the console, under the message, the pictures and GIFs linked from Imgur, Giphy, Tenor and Discord, and the chat says the player sent an image. 0 leaves the link as text and fetches nothing
+v	cl_yawspeed	140			c	turning speed with the keys, in degrees per second
+c	clear					clears the console
+c	clearcvar					sets a cvar to an empty string\nUsage: clearcvar <cvar>
+c	clientfriendinvite					opens Steam's add-friend window on a player in this match\nusage: clientfriendinvite <client number>
+c	clientinfo					prints what the client knows about its own state
+c	clientkick					removes a player by client number\nusage: clientkick <client number>
+c	clientmute					stops you hearing a player's voice chat\nusage: clientmute <player>
+c	clientviewprofile					opens a player's Steam profile\nusage: clientviewprofile <client number>
+c	cm360					sets the sensitivity by the centimeters the mouse travels for a full turn\nusage: cm360 <cm per 360> <mouse DPI>; with m_cpi set the DPI is not needed, and with no arguments it shows the current value
+v	cm_debugSize	2				
+v	cm_noAreas	0			c	the map's areas are ignored, so everything is in sight of everything
+v	cm_noCurves	0			c	the map's curved surfaces stop blocking
+v	cm_playerCurveClip	1			ac	players are stopped by the map's curved surfaces
+c	cmd					sends a command to the server as it is\nusage: cmd <command> [arguments]
+c	cmdlist					lists and filters all commands\nThe optional argument filters the list, '*' matches 0 or more characters.\nExample: cmdlist *list lists the commands containing 'list'
+v	color1	4			ua	primary weapon color, used for the rail trail, weapon and muzzle flash / range: 1–27 / 27: black
+v	color2	5			ua	secondary color, used for the rail trail rings / range: 1–27 / 27: black
+c	colorlist					prints every colour code in its colour\nSee cl_extendedColors.
+v	com_allowConsole	1			a	lets the console be opened with the console key or toggleconsole
+v	com_ansiColor	0			a	colours in the terminal
+v	com_basegame				i	folder the game takes its files from; read when the game starts
+v	com_blood	1			a	blood effects
+v	com_build	0				build mode, kept from Quake Live: skips the Steam Workshop items at startup
+v	com_busyWait	0			a	waits for the next frame by spinning instead of sleeping
+v	com_cameraMode	0			c	hides your player and your weapon, to film with the camera
+v	com_configVersion	0			a	set by the game: the version of the settings your config was written with
+v	com_crashed	0			r	set by the game: 1 when the last run did not quit properly
+v	com_errorCode					
+v	com_errorMessage				r	set by the game: the last error the game ran into
+v	com_gamename				si	name the game gives the master server and the browser; read when the game starts
+v	com_homepath				i	folder under your own where the game writes; read when the game starts
+v	com_hunkMegs				la	megabytes of hunk memory
+v	com_ignoreCrash	0				1 skips the safe mode question after a run that did not quit properly
+v	com_journal					
+v	com_lowsReport				r	read-only: the 1% and 0.1% low frame rates that cg_drawFPS 2 shows
+v	com_maxfps	500	0		a	most frames per second, 30 or more; 0 or under 30 for no limit, like "250x"
+v	com_maxfpsMinimized	10			a	most frames per second while the window is minimized; 0 for no limit
+v	com_maxfpsUnfocused	60			a	most frames per second while the window is in the background; 0 for no limit
+v	com_minimized	0			r	set by the game: 1 while the window is minimised
+v	com_pid					set by the game: its process id
+v	com_pipefile				al	file the game reads commands from
+v	com_preciseFrameTiming	1			a	the game times each frame itself instead of leaving it to the system
+v	com_priority	0	0	2	a	Windows process priority: 0 normal, 1 above normal, 2 high (like -high in CS2); 2 can slow other programs on PCs with few cores
+v	com_protocol					protocol the game speaks to the servers; read when the game starts
+v	com_showtrace	0			c	prints how many traces the game runs each frame
+v	com_soundMegs				la	megabytes of memory for sounds
+v	com_speeds	0				prints how long each part of a frame takes
+v	com_steamPrompt	0			a	1 offers at startup to open Steam when it is not running; 0 never asks
+v	com_sv_running					
+v	com_unfocused	0			r	set by the game: 1 while another window is the one in front
+v	com_workers	-1			al	worker threads the game uses; -1 is one per core bar the main one
+v	com_zoneMegs				la	megabytes of zone memory
+v	con_animate	1	0	1	a	the text of con_style 1 fades in line by line and slides as it scrolls
+v	con_background	0	0	1	a	console background\n    0 = A color, with the con_opacity opacity: black, or con_colBG with con_style 1\n    1 = Console image
+v	con_colArrow	E03C3CFF			a	RGBA color of backscroll arrows
+v	con_colBG	0B0B0DFF			a	RGBA color of the background; its alpha is multiplied by con_opacity
+v	con_colBorder	FFCC33FF			a	RGBA color of the border
+v	con_colCmd	F25C54			a	RGB color of command names
+v	con_colCVar	FF9F1C			a	RGB color of variable names
+v	con_colHelp	A7A7A7			a	RGB color of help text
+v	con_colHL	5A1A1AFF			a	RGBA color of auto-completion highlights\nThis requires con_completionStyle 1.
+v	con_colMkBG	D8D8D8FF			a	RGBA color of the mark background
+v	con_colMkShadow	FFFFFF00			a	RGBA color of the mark text shadows
+v	con_colMkText	000000			a	RGB color of mark text
+v	con_colSearch	FF9F1C			a	RGB color of search result marker
+v	con_colShadow	000000FF			a	RGBA color of text shadows
+v	con_colText	EAEAEA			a	RGB color of text
+v	con_colValue	FFE66D			a	RGB color of variable values
+v	con_completionStyle	0	0	1	a	auto-completion style\n    0 = Legacy, always print all the matches\n    1 = ET-style, print them once, then tab cycles through them
+v	con_drawHelp	1			a	draws help text below the console\n    1 = Enables the help panel below the console\n    2 = Draws the help panel even if the cvar/cmd has no help text\n    4 = Draws the module\n    8 = Draws the list of attributes (cvars only)\nOnly used by con_style 1.
+v	con_height	0.5	0.1	1	a	console height, as a fraction of the screen
+v	con_history	1	0	1	a	writes the command history to consolehistory.txt
+v	con_matchlimit	16				max. number of matches printed by find
+v	con_noprint	0				disables console printing
+v	con_opacity	0.9	0.1	1	a	opacity of the console background
+v	con_scale	0.5	0.5	3	a	console text scale
+v	con_speed	3	0.1	1000	a	console opening/closing speed
+v	con_style	1	0	1	a	console style\n    0 = Quake Live\n    1 = Panel with shadows, the con_col* colors, help panel and faster scrolling
+v	con_timestamps	0			a	prefixes new console lines with a time: 1 the match clock, as on the HUD timer, 2 the time since the game started
+c	condump					dumps the console text to a file\nUsage: condump <filename>
+c	configstrings					prints the configstrings the server has sent
+c	confirmOrder					takes the order you were given
+c	connect					joins a server\nusage: connect <address[:port]>
+v	country				ua	Your country, as its two-letter code in lower case (cl, ar, us...), for the flag next to your name on the scoreboards. Empty shows no flag.
+c	crash					crashes on purpose, to test the handler
+c	crosshair_apply					applies a crosshair code (usage: crosshair_apply [code]; defaults to clipboard)
+c	crosshair_code					prints and copies your crosshair code to the clipboard
+c	crosshair_copy					copies the followed player's crosshair on supported servers or demos
+c	cvar_add					adds a number to a cvar, staying within its range\nUsage: cvar_add <cvar> <number>
+c	cvar_mul					multiplies a cvar by a number, staying within its range\nUsage: cvar_mul <cvar> <number>
+c	cvar_restart					resets all cvars to their default values\nUser-created cvars are removed.
+c	cvar_trim					removes all user-created cvars\nUsage: cvar_trim [-f]\nWithout -f it only runs with a local server, when every module has registered its cvars.
+c	cvarAdd					adds a number to a cvar\nUsage: cvarAdd <cvar> <number>
+c	cvarlist					lists and filters all cvars\nThe optional argument filters the list, '*' matches 0 or more characters.\nExample: cvarlist *fov lists the cvars containing 'fov'
+c	cvarMult					multiplies a cvar by a number\nUsage: cvarMult <cvar> <number>
+v	debug_protocol					protocol the server browser asks for instead of this build's
+v	debuggraph	0			c	draws the debugging graph
+v	dedicated	0	0	2	l	runs a dedicated server\n    0 = No\n    1 = On the local network\n    2 = On the internet
+c	demo					plays a demo back\nusage: demo <name>
+c	demote					takes a player's privileges away (administrator)\nusage: demote <player>
+c	demowindow					plays a demo in its own window, with the playback bar\nusage: demowindow [name]\nwithout a name it opens the demo list, or closes the window if it is open
+c	denyOrder					turns the order you were given down
+v	developer	0				prints developer messages
+c	devmap					loads a map with cheats on\nusage: devmap <map> <factory>
+c	dir					lists files in a directory of the game's filesystem\nusage: dir <directory> [extension]
+c	disconnect					leaves the server
+v	dmflags	0			s	rule flags, as a bitmask
+c	dropflag					drops the flag you carry
+c	droppowerup					drops the powerup you carry
+c	droprune					drops the rune you carry
+c	dropweapon					drops the weapon you are holding
+c	dumpuser					prints what one player told the server about itself\nusage: dumpuser <player>
+c	echo					prints the arguments to the console
+c	error					raises an error on purpose, to test the handler\nusage: error <message>
+c	exec					executes all the commands in a config file\nUsage: exec <filename>
+c	exportCubemaps					writes the map's cubemaps out as files
+c	fastforward					jumps ahead in the demo, 10 seconds unless told\nusage: fastforward [seconds]
+c	fdir					lists files matching a pattern\nusage: fdir <pattern>, as in fdir *.cfg
+c	find					prints the console lines containing a text\nUsage: find <text>\nAt most con_matchlimit matches are printed.
+v	fixedtime	0			c	each frame lasts this many milliseconds
+c	follow					watches a player from the sidelines\nusage: follow <player>, and with nothing it stops
+c	fontlist					prints the loaded fonts and the ones a cvar can name
+c	forfeit					gives the match up, where the server allows it
+c	fragback					in a demo, jumps to just before the previous frag of the player you watch\nusage: fragback [seconds before it]
+c	fragforward					in a demo, jumps to just before the next frag of the player you watch\nusage: fragforward [seconds before it]
+v	fraglimit	50			s	frags that win the match; 0 for no limit
+c	frametimes					measures the real time between frames, in microseconds\nusage: frametimes [frames]\nthis is what says whether something made the game smoother; com_speeds\nmeasures each frame's work instead, and in whole milliseconds
+c	freeze					stops the engine for a while, to test the network\nusage: freeze <seconds>
+c	friends					prints the Steam friends list\nusage: friends [join|invite|profile <number>]\nthe number is the one printed beside each friend
+v	fs_apppath					
+v	fs_basegame				i	base game folder
+v	fs_basepath					folder with the game's data
+v	fs_cdpath					
+v	fs_debug	0				prints file system activity
+v	fs_game				i	mod folder
+v	fs_homepath				i	folder with your configs, screenshots and demos
+c	fs_openedList					prints the files opened since the map started
+c	fs_referencedList					prints the pk3s this match refers to
+v	fs_skipWorkshop	0			i	skips the Steam Workshop items at startup; set it on the command line
+v	fs_steampath					Quake Live's folder in Steam
+c	fullredirect					answers a full server that offers another one: wait here for a slot, or go there now\nusage: fullredirect <wait|go>
+v	g_accelFactor_bfg	1				how much BFG shots speed up every g_accelRate step; 1 keeps their speed
+v	g_accelFactor_pg	1				how much plasma bolts speed up every g_accelRate step; 1 keeps their speed
+v	g_accelFactor_rl	1				how much rockets speed up every g_accelRate step; 1 keeps their speed
+v	g_accelRate_bfg	16				milliseconds between the speed ups of BFG shots
+v	g_accelRate_pg	16				milliseconds between the speed ups of plasma bolts
+v	g_accelRate_rl	16				milliseconds between the speed ups of rockets
+v	g_accessFile	access.txt				file listing the server's admins, moderators and bans
+v	g_adCaptureScoreBonus	3			s	attack and defend: points for a capture
+v	g_adElimScoreBonus	2			s	attack and defend: points for eliminating the other team
+v	g_adTouchScoreBonus	1			s	attack and defend: points for touching the flag
+v	g_advancedTraining	0				set by the game: 1 while the advanced tutorial runs
+v	g_allowCustomHeadmodels	0				players may use a head model other than their model's
+v	g_allowForfeit	1				players may forfeit the match
+v	g_allowKill	1000				the kill command works
+v	g_allowSpecVote	0				spectators may call votes
+v	g_allowVote	1			a	players may call votes
+v	g_allowVoteMidGame	0				votes may be called once the match has started
+v	g_allTalk	0				both teams hear each other on voice chat
+v	g_ammoPack	0			l	every ammo box on the map is a pack that gives ammo for several weapons
+v	g_ammoPackHack	0			l	every ammo box spawns, whatever its kind, and becomes what g_ammoPack asks for
+v	g_ammoRespawn	40				seconds before picked up ammo comes back
+v	g_arenasFile				ir	file the list of arenas is read from; empty for scripts/arenas.txt
+v	g_autoAction	0				does at every match for every player, on top of their cg_autoAction; add the values\n    1 = Records a demo\n    2 = Takes a screenshot at the end
+v	g_banIPs				a	banned addresses, separated by spaces
+v	g_battleSuitDampen	0.25				fraction of the damage the battle suit lets through
+v	g_bestStartingWeapons	gh bfg rl lg rg hmg cg sg pg mg ng gl g pl				the weapons, best first, that a starting weapon choice falls back through
+v	g_blueTeam					
+v	g_botsFile				ir	file the list of bots is read from; empty for scripts/bots.txt
+v	g_botSpawnList					bots the server picks from to fill the game
+v	g_caKeepStats	0				Clan Arena: a player who switches teams during the match keeps their score and statistics
+v	g_complaintDamageThreshold	400			a	team damage needed before the victim can complain
+v	g_complaintLimit	5			a	complaints before a team killer is kicked; 0 for no limit
+v	g_cubeTimeout	30				harvester: seconds before a dropped skull disappears
+v	g_customSettings	0			s	settings changed from the factory's, as flags the scoreboard shows
+v	g_damage_bfg	100				damage of a BFG shot
+v	g_damage_cg	8				damage of a chaingun bullet
+v	g_damage_g	50				damage of the gauntlet
+v	g_damage_gh	10				damage of the grappling hook
+v	g_damage_gl	100				damage of a grenade
+v	g_damage_hmg	8				damage of a heavy machinegun bullet
+v	g_damage_lg	6				damage of the lightning gun
+v	g_damage_lg_falloff	0				the lightning gun loses damage with distance
+v	g_damage_mg	5				damage of a machinegun bullet
+v	g_damage_ng	12				damage of a nail
+v	g_damage_pg	20				damage of a plasma bolt
+v	g_damage_pl	0				damage of a proximity mine
+v	g_damage_rg	80				damage of the railgun
+v	g_damage_rl	100				damage of a rocket
+v	g_damage_sg	5				damage of a shotgun pellet
+v	g_damage_sg_falloff	0				the shotgun loses damage with distance
+v	g_damage_sg_outer	5				damage of the shotgun pellets that land outside the middle of the spread
+v	g_damagePlums	2				sends the damage of each hit to the attacker (cg_damagePlum)
+v	g_damageReport	0				
+v	g_debugAlloc	0				prints every block of memory the game takes
+v	g_debugDamage	0				prints the damage of every hit
+v	g_debugFlags	0				debugging flags the server sends the clients
+v	g_debugInactivity	0				prints how long each player has been still
+v	g_debugMove	0				prints what the movement code does
+v	g_debugThawTime	0				prints the thaw time left while someone is being thawed
+v	g_debugVampiricDamage	0				prints the health leeched from each hit
+v	g_disableLoadout	0				weapons taken out of the starting weapon choice, as a bitmask of the weapon numbers
+v	g_dmgThroughSurfaceAngularThreshold	0.5f				how squarely a rocket has to face a thin surface to damage through it
+v	g_dmgThroughSurfaceDampening	0.5f				part of the splash radius that still reaches the far side of the surface
+v	g_dmgThroughSurfaceDistance	-33.1f				how deep the surface may be for a rocket to damage through it
+v	g_domCapTime	5				domination: time needed to capture a point
+v	g_domDistressThreshold	75				how far a point has to be taken before its owners are warned
+v	g_domEnableContention	1				a point stops being taken while both teams stand on it
+v	g_domNeutralFlag	0				a point goes back to neutral before the other team can take it
+v	g_domScoreRate	5				domination: how often captured points score
+v	g_domTeammateCapScale	0.5				how much each teammate beyond the first adds to the speed a point is taken at
+v	g_doWarmup	1			a	players must ready up before the match starts
+v	g_dropCmds	7				players may drop weapons, powerups and flags with the drop commands
+v	g_dropDamagedHealth	0				a player who takes damage sheds health bubbles worth what they lost
+v	g_dropInactive	1				players inactive for g_inactivity seconds are dropped instead of moved to the spectators
+v	g_droppedFlagBonus	1				score for taking a flag someone else dropped
+v	g_droppedPowerupsDecay	1				a dropped powerup runs out on its own
+v	g_dropPowerups	1				players drop their powerups when they die
+v	g_dropSkulls	1				a player killed in Harvester drops their skulls
+v	g_enableDebugTrace	0				warns everyone when a splash damage check hits a spectator
+v	g_enableDust	0			s	set by the map: dust under the players' feet
+v	g_enemyTeamRespawnRatio	1.5				how much heavier an enemy weighs than a teammate when a spawn spot is picked
+v	g_factory				rs	the factory the map was started with
+v	g_factoryTitle				rs	name of the factory the map was started with
+v	g_filterBan	1			a	1 bans the addresses in g_banIPs, 0 only lets them in
+v	g_flagBounce	0.25				how much a dropped flag bounces
+v	g_flagPhysics	0				a dropped flag slides and rolls instead of stopping where it lands
+v	g_flightRefuelRate	0				flight powerup: how fast the fuel refills
+v	g_flightThrust	1200				flight powerup: thrust
+v	g_floodprot_decay	1000				how fast the flood protection count drains
+v	g_floodprot_maxcount	10				chat lines a player may send in a row before flood protection holds them
+v	g_forceAtmosphericEffects					weather to force on every map: rain or snow; empty leaves the map as it is
+v	g_forceDmgThroughSurface	0				rockets damage through every thin surface, not only the ones marked for it
+v	g_forceSendConfigstring	0				sends every configstring again, even the ones that did not change (no effect in this build)
+v	g_forceSmallScoreboardMessage	0				sends the scores in the short form (no effect in this build)
+v	g_freezeAutoThawTime	120000				freeze tag: milliseconds before a frozen player thaws on their own; 0 never
+v	g_freezeEnvironmentalRespawnDelay	5000				freeze tag: respawn delay after dying to the map
+v	g_freezeProtectedSpawnTime	0				freeze tag: milliseconds of protection after spawning
+v	g_freezeRemovePowerupsOnRound	1				freeze tag: powerups are taken away at each round
+v	g_freezeResetArmorOnRound	1				freeze tag: armor is reset at each round
+v	g_freezeResetHealthOnRound	1				freeze tag: health is reset at each round
+v	g_freezeResetWeaponsOnRound	1				freeze tag: weapons are reset at each round
+v	g_freezeRoundDelay	4000			s	freeze tag: milliseconds before each round starts
+v	g_freezeThawRadius	96				freeze tag: how close a teammate must stand to thaw you
+v	g_freezeThawThroughSurface	0				freeze tag: teammates can thaw you through walls
+v	g_freezeThawTick	1				a thawing player ticks the seconds left
+v	g_freezeThawTime	2000				freeze tag: milliseconds a teammate needs to thaw you
+v	g_freezeThawWinningTeam	1				the winning team is thawed too when a round ends
+v	g_friendlyFire	0				teammates can hurt each other
+v	g_friendlyFireDampen	1.00				damage factor between teammates when g_friendlyFire is on
+v	g_gameState	PRE_GAME			rs	set by the game: where the match is: PRE_GAME, COUNT_DOWN, IN_PROGRESS
+v	g_gametype	0			rls	game type\n    0 = Free for all\n    1 = Duel\n    2 = Race\n    3 = Team deathmatch\n    4 = Clan arena\n    5 = Capture the flag\n    6 = One flag CTF\n    7 = Overload\n    8 = Harvester\n    9 = Freeze tag\n    10 = Domination\n    11 = Attack and defend\n    12 = Red rover
+v	g_gauntletSpeedFactor	1.0				how fast you move with the gauntlet in hand, as a factor of your speed
+v	g_grantItemOnSpawn					items every player is given when they spawn, separated by semicolons
+v	g_gravity	800			s	gravity
+v	g_guidedRocket	0				rockets follow the shooter's aim
+v	g_headShotDamage_rg	0				damage a railgun shot does to the head; 0 for the same as anywhere else
+v	g_inactivity	0				seconds without input before a player is moved to the spectators, or dropped with g_dropInactive; 0 never
+v	g_inactivityWarning	10				seconds before g_inactivity acts that the player is warned
+v	g_infiniteAmmo	0				weapons never run out of ammo
+v	g_instaGib	0			s	instagib: railguns only, and one hit kills
+v	g_ironsights_mg	1.0				how much the machinegun spread tightens while you hold the zoom
+v	g_itemHeight	35			s	how high over the floor the items on the map float
+v	g_itemTimers	1			s	sends item respawn times to the players (cg_itemTimers)
+v	g_kamiAttenuate	2048				distance, in units, over which the kamikaze shock wave shakes players less
+v	g_kamiMinRatio	0.1				least shake the kamikaze shock wave gives a player however far away, from 0 to 1
+v	g_kickBadUserinfo	1				kicks players whose userinfo is broken
+v	g_knockback	1000				how far damage pushes players
+v	g_knockback_bfg	1				knockback of the BFG
+v	g_knockback_cg	1				knockback of the chaingun
+v	g_knockback_cripple	0				seconds you cannot steer after taking knockback; 0 for none
+v	g_knockback_g	1				knockback of the gauntlet
+v	g_knockback_gh	-5				knockback of the grappling hook
+v	g_knockback_gl	1.10				knockback of grenades
+v	g_knockback_hmg	1				knockback of the heavy machinegun
+v	g_knockback_lg	1.75				knockback of the lightning gun
+v	g_knockback_mg	1				knockback of the machinegun
+v	g_knockback_ng	1				knockback of nails
+v	g_knockback_pg	1.10				knockback of plasma
+v	g_knockback_pg_self	1.30				knockback of your own plasma
+v	g_knockback_pl	1				knockback of proximity mines
+v	g_knockback_rg	0.85				knockback of the railgun
+v	g_knockback_rl	0.90				knockback of rockets
+v	g_knockback_rl_self	1.10				knockback of your own rockets
+v	g_knockback_sg	1				knockback of the shotgun
+v	g_knockback_z	24				upward push added to the knockback of a hit
+v	g_knockback_z_self	24				upward push added to the knockback of your own splash
+v	g_lagHaxHistory	4			l	frames of player positions the server keeps to make up for lag
+v	g_lagHaxMs	80			l	milliseconds of lag the server makes up for when it checks a shot
+v	g_lastManStandingMessage	You are the last standing				what the last player standing is told
+v	g_lastManStandingWarning	1				the last player of a team is told they are alone
+v	g_latchedHookOffset	-2.0f				how far into the surface the hook latches
+v	g_levelStartTime	0			rs	set by the game: the clock time the level started at
+v	g_lightningDischarge	0				a lightning gun fired under water discharges into the water
+v	g_loadout	0			s	players choose the weapons they spawn with
+v	g_log				a	file the game log is written to; empty for none
+v	g_logSync	0			a	writes each line of the game log at once
+v	g_max_knockback	120				the most knockback a hit can give
+v	g_maxDeferredSpawns	4				failed team spawns in a row before any spot on the map will do
+v	g_maxFlightFuel	16000				flight powerup: fuel
+v	g_mercytime	0				minutes into the match before mercylimit can end it
+v	g_midAirMinHeight	96				height the victim must be off the ground for a mid-air medal
+v	g_motd					message of the day shown to connecting players
+v	g_nailbounce	1				nails bounce off walls
+v	g_nailbouncepercentage	65				chance that a nail bounces
+v	g_nailcount	10				nails in each nailgun shot
+v	g_nailspeed	1000				speed of nails
+v	g_nailspread	400				spread of the nailgun
+v	g_needpass	0			rs	the server has a password
+v	g_neutralFlagPingRate	2400				milliseconds between the marks that give away the carrier of the neutral flag
+v	g_obeliskHealth	2500				overload: health of the obelisks
+v	g_obeliskRegenAmount	15				overload: health an obelisk regains each time
+v	g_obeliskRegenPeriod	1				overload: seconds between obelisk health regenerations
+v	g_obeliskRespawnDelay	10				overload: seconds before a destroyed obelisk comes back
+v	g_overtime	120			s	seconds each overtime lasts
+v	g_password				u	password to join the server
+v	g_playerCylinders	1				players are hit as cylinders instead of boxes
+v	g_playerheadmodelOverride					head model every player is drawn with; empty for their own
+v	g_playerheadScale	1.0				size of the players' heads
+v	g_playerheadScaleOffset	1.0				height offset of the scaled heads
+v	g_playermodelOverride					model every player is drawn with; empty for their own
+v	g_playerModelScale	1.1				size of the player models
+v	g_podiumDist	80				distance of the podium at the end of the match
+v	g_podiumDrop	70				height of the podium at the end of the match
+v	g_powerupRespawn	120				seconds before a picked up powerup comes back
+v	g_proxMineTimeout	20				milliseconds before a proximity mine blows up on its own
+v	g_quadDamageFactor	3			s	damage factor of the quad damage
+v	g_quadHog	0			l	quad hog (free for all)
+v	g_quadHogIdle	20				seconds a quad carrier may stand still before the quad is taken away
+v	g_quadHogPingRate	1500				milliseconds between the marks that give the quad carrier away
+v	g_quadHogTime	60				seconds the quad waits on the ground before it goes back
+v	g_railJump	0				railgun shots push you back, for rail jumps
+v	g_range_lg_falloff	768				units over which the lightning gun loses its damage
+v	g_range_sg_falloff	768				units over which the shotgun loses its damage
+v	g_redTeam					
+v	g_regenArmor	0				armor comes back over time
+v	g_regenArmorAfterHealth	0				armor only regenerates once health is full
+v	g_regenArmorRate	100				how fast armor comes back with g_regenArmor
+v	g_regenHealth	0				health comes back over time
+v	g_regenHealthRate	100				how fast health comes back with g_regenHealth
+v	g_respawn_delay_max	2400				most milliseconds before a dead player respawns
+v	g_respawn_delay_min	2100				fewest milliseconds before a dead player can respawn
+v	g_restarted	0			r	set by the game: 1 while the match restarts, so a restart is not taken for a new match
+v	g_returnFlagOnSuicide	0				a flag carrier who kills themself returns the flag
+v	g_rocketsplashOffset	-10.0				how far back along its flight a rocket looks for a clear line to its splash
+v	g_roundDrawHealthCount	1				a round that runs out of time goes to the team with more health
+v	g_roundDrawLivingCount	1				a round that runs out of time goes to the team with more players alive
+v	g_roundWarmupDelay	10000			s	milliseconds before each round starts
+v	g_rrAllowNegativeScores	0				a Red Rover score can go below zero
+v	g_rrDamageScoreBonus	0				extra score for a frag in Red Rover
+v	g_rrDeathScorePenalty	-1				score taken away when you die in Red Rover
+v	g_rrInfected	0			l	red rover: infection, fragged players join the zombies
+v	g_rrInfectedSpreadTime	40				seconds before the infection spreads
+v	g_rrInfectedSpreadWarningTime	10				seconds before the infection spreads that the warning goes out
+v	g_rrInfectedSurvivorMinSpeed	500.0f				speed a survivor has to keep to score
+v	g_rrInfectedSurvivorPingRate	2000				milliseconds between the marks that give a survivor away
+v	g_rrInfectedSurvivorScoreBonus	1				score a survivor is given each time
+v	g_rrInfectedSurvivorScoreMethod	2				how a survivor scores\n    0 = Nothing\n    1 = For staying alive\n    2 = For staying alive and moving
+v	g_rrInfectedSurvivorScoreRate	30				seconds between a survivor's scores
+v	g_rrInfectedZombieFragBonus	2				score a zombie is given for a frag
+v	g_rrInfectedZombieHealthBonus	50				extra health a zombie spawns with
+v	g_rrInfectedZombieSpeed	1.15				how fast a zombie moves, as a factor of the normal speed
+v	g_rrRoundScoreBonus	0				extra score for winning a Red Rover round
+v	g_runes	0			l	runes, the powerups a player keeps until they die
+v	g_shuffle_automatic	0				shuffles the teams at the end of each match
+v	g_shuffle_automatic_minplayers	6				players needed for the automatic shuffle
+v	g_shuffle_minplayers	3				players needed for a shuffle to go through
+v	g_shuffle_timedelay	5000				milliseconds the teams are shown before a shuffle takes effect
+v	g_skipTrainingEnable	0			r	the tutorial can be skipped
+v	g_spAwards					set by the game: the medals won in single player
+v	g_spawnArmor	0				armor every player spawns with
+v	g_spawnArmorDmgScale	0.5				part of the damage that spawn armor takes for you
+v	g_spawnDelay_key	30				seconds before a key comes back
+v	g_spawnDelay_powerup	45				seconds before the powerups first appear
+v	g_spawnDelayRandom_key	15				seconds of random delay added before a key comes back
+v	g_spawnDelayRandom_powerup	15				random seconds added to g_spawnDelay_powerup
+v	g_spawnItemAmmo	1				the map's ammo boxes spawn
+v	g_spawnItemArmor	1				the map's armors spawn
+v	g_spawnItemHealth	1				the map's health spawns
+v	g_spawnItemHoldable	1				the map's holdable items spawn
+v	g_spawnItemPowerup	1				the map's powerups spawn
+v	g_spawnItemWeapons	1				the map's weapons spawn
+v	g_spawnMinDistance	64				how far from a living player a spawn spot has to be
+v	g_spawnRandomRatio	0.5				part of the furthest spawn spots the game picks at random among
+v	g_specItemTimers	1				sends item respawn times to the spectators (cg_specItemTimers)
+v	g_speed	320				players' running speed
+v	g_splashdamage_bfg	100				splash damage of the BFG
+v	g_splashdamage_gl	100				splash damage of grenades
+v	g_splashdamage_pg	15				splash damage of plasma
+v	g_splashdamage_pl	100				splash damage of proximity mines
+v	g_splashdamage_rl	84				splash damage of rockets
+v	g_splashdamageOffset	0.05				how far from the surface the centre of a splash sits
+v	g_splashradius_bfg	80				splash radius of the BFG
+v	g_splashradius_gl	150				splash radius of grenades
+v	g_splashradius_pg	20				splash radius of plasma
+v	g_splashradius_pl	150				splash radius of proximity mines
+v	g_splashradius_rl	120				splash radius of rockets
+v	g_spScores1					set by the game: the single player scores at skill 1
+v	g_spScores2					set by the game: the single player scores at skill 2
+v	g_spScores3					set by the game: the single player scores at skill 3
+v	g_spScores4					set by the game: the single player scores at skill 4
+v	g_spScores5					set by the game: the single player scores at skill 5
+v	g_spSkill	2				skill of the bots in a single player match
+v	g_spVideos					set by the game: the single player videos already seen
+v	g_startingAmmo_bfg	10				BFG ammo players spawn with
+v	g_startingAmmo_cg	100				chaingun ammo players spawn with
+v	g_startingAmmo_g	-1				gauntlet ammo players spawn with
+v	g_startingAmmo_gh	-1				grappling hook ammo players spawn with
+v	g_startingAmmo_gl	10				grenade launcher ammo players spawn with
+v	g_startingAmmo_hmg	50				heavy machinegun ammo players spawn with
+v	g_startingAmmo_lg	100				lightning gun ammo players spawn with
+v	g_startingAmmo_mg	100				machinegun ammo players spawn with
+v	g_startingAmmo_ng	10				nailgun ammo players spawn with
+v	g_startingAmmo_pg	50				plasma gun ammo players spawn with
+v	g_startingAmmo_pl	5				proximity launcher ammo players spawn with
+v	g_startingAmmo_rg	5				railgun ammo players spawn with
+v	g_startingAmmo_rl	5				rocket launcher ammo players spawn with
+v	g_startingAmmo_sg	10				shotgun ammo players spawn with
+v	g_startingArmor	0				armor players spawn with
+v	g_startingHealth	100			s	health players spawn with
+v	g_startingHealthBonus	25				extra health players spawn with, which counts down to g_startingHealth
+v	g_startingWeapons	3				weapons players spawn with, as a bitmask
+v	g_suddenDeathRespawn	0				players come back in sudden death
+v	g_suddenDeathRespawnIncrement	1				seconds added to that wait each time
+v	g_suddenDeathRespawnMax	10				the longest that wait gets
+v	g_suddenDeathRespawnPrint	1				tells players how long they wait to come back in sudden death (no effect in this build)
+v	g_suddenDeathRespawnStart	3				seconds you wait to come back at the start of sudden death
+v	g_suddenDeathRespawnTick	60				seconds between those steps
+v	g_switchTeamDelay	3				seconds before a player may switch teams again
+v	g_tackleFlag	0				a gauntlet hit makes the flag carrier drop the flag, thrown up at this speed; 0 turns it off
+v	g_teamAutoJoin	0			a	connecting players join a team at once
+v	g_teamForceBalance	1			sa	players can't join the team with more players
+v	g_teamForcePresent	1				a team has to have someone in it for the match to go on
+v	g_teamSizeMin	1			s	fewest players each team needs for the match to start
+v	g_teamSpawnAsSpec	0				a player who joins a team in a round already going starts it as a spectator
+v	g_teamSpecFreeCam	0				players out of a round may fly around instead of following their team
+v	g_teamSpecSayEnable	1				in team modes, players out of the round can send team chat and private messages to those still playing
+v	g_throwFlagForwardMult	2.5				how hard a thrown flag is sent forward
+v	g_throwFlagVelocity	0				speed of a dropped flag
+v	g_timeoutCount	0			s	timeouts each team may call; 0 for none
+v	g_timeoutLen	60				seconds a timeout lasts
+v	g_training	0				set by the game: 1 while the tutorial runs
+v	g_trainingSpanish	0			a	the tutorial speaks Spanish
+v	g_trainingSpawn					set by the game: where the player spawns in the tutorial
+v	g_trainingTarget					set by the game: where the bot spawns in the tutorial
+v	g_vampiricDamage	0				fraction of the damage you deal that comes back to you as health
+v	g_velocity_bfg	1800				speed of BFG shots
+v	g_velocity_gh	1800				speed of the grappling hook
+v	g_velocity_gl	700				speed of grenades
+v	g_velocity_pg	2000				speed of plasma bolts
+v	g_velocity_rl	1000				speed of rockets
+v	g_version				r	set by the game: the version of the game module
+v	g_voteDelay	0				time after the map starts before votes may be called
+v	g_voteFlags	0			sa	vote types that can't be called, as a bitmask
+v	g_voteLimit	0				votes each player may call on a map; 0 for no limit
+v	g_warmup	10			a	seconds of the countdown before the match starts
+v	g_warmupDelay	15				seconds of countdown once everyone is ready
+v	g_warmupReadyDelay	0				seconds, once enough players are ready, before the rest are dealt with by g_warmupReadyDelayAction; 0 never
+v	g_warmupReadyDelayAction	1				what happens to the players still not ready when g_warmupReadyDelay runs out
+v	g_weaponRespawn	5			s	seconds before a picked up weapon comes back
+v	gamedate	May 25 2016			r	set by the game: the date the game module was built
+c	gfxinfo					prints the video driver, the context and what it supports
+c	gfxmeminfo					prints what the driver says about video memory
+c	give					gives you what you ask for, with cheats on\nusage: give <all|weapons|ammo|health|armor|item>
+c	globalservers					asks Steam for the server list\nusage: globalservers <source> [protocol] [keywords]\nthe source is 0 internet, 1 LAN, 2 friends, 3 favourites, 4 history
+c	god					nothing hurts you, with cheats on
+v	graphheight	32			c	height of the debugging graph
+v	graphscale	1			c	how much the debugging graph stretches what it draws
+v	graphshift	0			c	how far up the debugging graph draws
+v	handicap	100			ua	your handicap, in percent: below 100 lowers your maximum health
+v	headmodel	sarge			ua	your head model, as model/skin
+c	help					displays the help of a cvar or command\nUsage: help <cvar|command>
+c	hudedit					opens the HUD editor over the game, or closes it
+c	hudedit_anchor					sets the screen corner an item of the HUD being edited hangs from\nusage: hudedit_anchor <menu> <item> <0-3>
+c	hudedit_move					moves or resizes an item of the HUD being edited\nusage: hudedit_move <menu> <item> <dx> <dy> [<dw> <dh>]
+c	hudedit_save					saves the HUD being edited\nusage: hudedit_save [name]
+c	hudedit_set					sets a property of an item of the HUD being edited\nusage: hudedit_set <menu> <item> <property> <values>
+c	hudedit_undo					undoes the last change in the HUD editor
+c	hunklog					writes the hunk's blocks to a log
+c	hunksmalllog					writes the hunk's small blocks to a log
+c	imagelist					prints the loaded textures and what they take
+v	in_availableJoysticks				r	
+v	in_joyhorizmovedeadzone					
+v	in_joyhorizviewdeadzone					
+v	in_joyhorizviewsensitivity					
+v	in_joystick	0			al	uses a joystick or gamepad
+v	in_joystick_inverted					
+v	in_joystickNo	0			a	which joystick to use
+v	in_joystickUseAnalog	0			a	reads analog sticks as analog axes
+v	in_joyvertmovedeadzone					
+v	in_joyvertviewdeadzone					
+v	in_joyvertviewsensitivity					
+v	in_mouse	2			al	uses the mouse
+v	in_mouseMode	undefined			r	how the mouse is actually being read (set by the game)
+v	in_nograb	0				doesn't take hold of the mouse
+v	in_raw_useWindowHandle	0			a	the raw mouse input is tied to the game's window instead of the desktop
+c	in_restart					restarts the input system, picking up a changed device
+c	inputrate					measures the real mouse rate and what servicing it costs, to see whether a 4000 or 8000 Hz mouse is costing this machine frames\nusage: inputrate [frames]
+v	ioql				ur	set by the game: the same as qz, for servers that still read the old name
+v	j_forward	-0.25			a	how much the joystick moves you forward and back
+v	j_forward_axis	1			a	joystick axis that moves you forward and back
+v	j_pitch	0.022			a	how much the joystick looks up and down
+v	j_pitch_axis	3			a	joystick axis that looks up and down
+v	j_side	0.25			a	how much the joystick moves you sideways
+v	j_side_axis	0			a	joystick axis that moves you sideways
+v	j_up	0			a	how much the joystick moves you up and down
+v	j_up_axis	4			a	joystick axis that moves you up and down
+v	j_yaw	-0.022			a	how much the joystick turns you
+v	j_yaw_axis	2			a	joystick axis that turns you
+v	journal	0			i	records or plays back a journal of input
+v	joy_threshold	0.15			a	dead zone of the joystick axes
+c	kick					removes a player by name\nusage: kick <player>
+c	kill					kills you
+c	killserver					shuts the server down without leaving the game
+c	levelshot					takes the picture the menus show of the map, with cheats on
+c	listaccess					prints the accounts that have access (referee)\nusage: listaccess [page]
+c	listcmds					lists and filters all commands\nSame as cmdlist.
+c	listcvars					lists and filters all cvars\nSame as cvarlist.
+c	ListInputDevices					prints the game controllers SDL can see
+c	loaddeferred					loads the player models that were left for later
+c	loadhud					reads the HUD in cg_hudFiles again
+c	localservers					looks for servers on this network
+c	lock					stops players joining a team (referee)\nusage: lock [team], and with nothing it locks both
+v	logfile	0				writes the console to qconsole.log; 2 writes each line at once
+v	m_cpi	0			a	counts per inch of the mouse; with it the speed is in cm/s and m_yaw and m_pitch are degrees per cm
+v	m_filter	0			a	frames of view angles averaged to smooth the mouse; 0 is off, up to 31
+v	m_forward	0.25			a	speed of forward movement with the mouse
+v	m_pitch	0.022			a	vertical mouse speed factor; negative inverts the mouse
+v	m_side	0.25			a	speed of sideways movement with the mouse
+v	m_yaw	0.022			a	horizontal mouse speed factor
+c	man					displays the help of a cvar or command\nUsage: man <cvar|command>
+c	map					loads a map and starts a match\nusage: map <map> <factory>\nthe factory is required, as it is in retail; map with no factory prints the list
+c	map_restart					restarts the current match
+v	mapname				sr	set by the game: the map the match is on
+c	meminfo					prints how the hunk and the zone are being used
+v	mercylimit	0			s	score lead that ends the match early; 0 for none
+c	messagemode					chat with everyone
+c	messagemode2					chat with teammates
+c	minimize					minimises the window
+v	model	sarge			ua	your player model, as model/skin
+c	modelist					prints the video modes r_mode can name
+c	modellist					prints the loaded models
+c	music					plays background music\nusage: music <file> [looping file]
+c	mute					stops a player from chatting (referee)\nusage: mute <player>
+v	name					your player name
+v	net_dropsim					drops this percentage of packets
+v	net_enabled	3			la	network protocols; add the values\n    1 = IPv4\n    2 = IPv6\n    4 = Prefers IPv6\n    8 = No multicast
+v	net_ip	localhost			l	IPv4 address to use
+v	net_ip6	::			l	IPv6 address to use
+v	net_mcast6addr				la	IPv6 multicast address local servers are looked for on; read when the network starts
+v	net_mcast6iface	0			la	network interface used for the IPv6 multicast; 0 picks it by itself
+v	net_noudp	0			l	turns the network off; read when the network starts
+v	net_port					IPv4 port to use
+v	net_port6					IPv6 port to use
+v	net_qport					number that tells connections from the same address apart
+c	net_restart					restarts the network, picking up changed net settings
+v	net_socksEnabled	0			la	connects through a SOCKS proxy
+v	net_socksPassword				la	password for the SOCKS proxy
+v	net_socksPort	1080			la	port of the SOCKS proxy
+v	net_socksServer				la	address of the SOCKS proxy
+v	net_socksUsername				la	user name for the SOCKS proxy
+v	net_strict	0				the game quits when it cannot take the address and the port it was given
+v	nextmap					command run when the map ends
+v	nextmaps					set by the game: the maps offered in the vote at the end of the match
+c	nextOrder					moves on to the next order in the team menu
+c	nextTeamMember					picks the next teammate in the team menu
+c	noclip					you walk through the map, with cheats on
+c	notarget					the bots stop going for you, with cheats on
+c	openhudfolder					opens the folder where your HUDs are saved, to add or take out HUD files
+c	openupdate					opens the download page of the newer version found at startup, if there is one
+c	opsay					says something to everyone as the server (referee)\nusage: opsay <message>
+v	password				u	password for the server you join
+c	path					prints the search path: the folders and pk3s, in the order they are read
+c	pause					pauses the match for as long as it takes (referee)
+c	play					plays a sound file\nusage: play <file>
+c	players					prints who is on the server and what they are up to
+v	pmove_AirAccel	1.0f				acceleration in the air
+v	pmove_AirControl	0				players can steer in the air
+v	pmove_AirStepFriction	0.03f				speed lost when stepping up in the air
+v	pmove_AirSteps	1				players can step up stairs in the air
+v	pmove_AirStopAccel	1.0f				deceleration in the air
+v	pmove_AutoHop	1				holding jump keeps jumping
+v	pmove_BunnyHop	1				hopping forward keeps accelerating past the running speed
+v	pmove_ChainJump	1				jumps chained on landing get faster
+v	pmove_ChainJumpVelocity	110.0f				upward speed added by a chained jump
+v	pmove_CircleStrafeFriction	6.0f				friction while running forward and strafing at once
+v	pmove_CrouchSlide	0				crouching at speed slides
+v	pmove_CrouchSlideFriction	0.5				friction while crouch sliding
+v	pmove_CrouchSlideTime	2000				milliseconds a crouch slide lasts
+v	pmove_CrouchStepJump	1				jumping right after a crouched step up goes higher
+v	pmove_DoubleJump	0				a jump soon after landing goes higher
+v	pmove_JumpTimeDeltaMin	100.0f				milliseconds that have to pass before another jump counts
+v	pmove_JumpVelocity	275.0f				upward speed of a jump
+v	pmove_JumpVelocityMax	700.0f				highest upward speed a jump off a ramp reaches
+v	pmove_JumpVelocityScaleAdd	0.4f				how much a chained jump scales the jump speed up by
+v	pmove_JumpVelocityTimeThreshold	500.0f				milliseconds after a jump in which the next one counts as chained
+v	pmove_JumpVelocityTimeThresholdOffset	0.6f				part of that time in which a chained jump still gets the whole boost
+v	pmove_noPlayerClip	0				players pass through each other
+v	pmove_RampJump	0				jumps off ramps keep their upward speed
+v	pmove_RampJumpScale	1.0f				how much of that upward speed is kept
+v	pmove_StepHeight	22.0f				highest step a player walks up
+v	pmove_StepJump	1				jumping right after a step up goes higher
+v	pmove_StepJumpVelocity	48.0f				upward speed added by a step jump
+v	pmove_StrafeAccel	1.0f				acceleration while strafing in the air
+v	pmove_velocity_gh	800				speed at which the grappling hook pulls
+v	pmove_WalkAccel	10.0f				acceleration on the ground
+v	pmove_WalkFriction	6.0f				friction on the ground
+v	pmove_WaterSwimScale	0.6f				speed factor while swimming
+v	pmove_WaterWadeScale	0.8f				speed factor while wading
+v	pmove_WeaponDropTime	200				milliseconds to put a weapon away
+v	pmove_WeaponRaiseTime	200				milliseconds to bring a weapon up
+v	pmove_WishSpeed	400.0f				top speed a pure strafe asks for in the air
+c	postprocess_restart					reloads the post-processing shaders
+v	practiceflags	0				the practice settings the server runs with, sent to everyone playing
+c	prevTeamMember					picks the teammate before that one
+c	print					prints what it is given on your own console\nusage: print <text>
+v	protocol					set by the game: the protocol this build speaks
+c	put					moves a player to a team (referee)\nusage: put <player> <r|b|s|f>
+c	quit					leaves the game
+v	qz				ur	set by the game: the Quake Zero version, sent to the server you join
+v	qz_build				r	set by the game in test builds: when it was compiled
+v	qz_ingame	0			s	set by the server: how many players are in the game, not spectating, so the launcher knows when the arena is full
+v	r_allowExtensions	1			al	Use all of the OpenGL extensions your card is capable of.
+v	r_allowSoftwareGL	0			l	lets the game run on a driver that draws without a card
+v	r_ambientScale	10	1	100		ambient light on models
+v	r_anaglyphMode	0				Enable rendering of anaglyph images. Valid options for 3D glasses types:\n 0: Disabled\n 1: Red-cyan\n 2: Red-blue\n 3: Red-green\n 4: Green-magenta
+v	r_arb_seamless_cube_map					
+v	r_arb_vertex_array_object					
+v	r_aspectRatio	0			al	shape of the screen the video mode gives, for the menus\n    0 = 4:3\n    1 = 16:9\n    2 = 16:10\n    3 = 5:4
+v	r_autoExposure					adjusts the exposure to the scene
+v	r_availableModes				r	set by the game: the screen modes the card and the screen take
+v	r_aviMotionJpegQuality	90				quality of motion JPEG video capture
+v	r_baseGloss					
+v	r_baseNormalX					
+v	r_baseNormalY					
+v	r_baseParallax					
+v	r_baseSpecular					
+v	r_bloom	0			l	Enables bloom post-processing effect. Requires \\r_fbo 1.
+v	r_bloom_blend_base	1				0-based, topmost downsampled framebuffer to use for final image, high values can be used for stronger haze effect, results in overall weaker intensity.
+v	r_bloom_filter_size	6				Filter size of Gaussian Blur effect for each pass, bigger filter size means stronger and wider blur, lower values are faster, default is 6.
+v	r_bloom_intensity	0.5				Final bloom blend factor, default is 0.5.
+v	r_bloom_modulate	0				Modulate extracted color:\n 0: off (color = color, i.e. no changes)\n 1: by itself (color = color * color)\n 2: by intensity (color = color * luma(color))
+v	r_bloom_passes	5			l	Count of downsampled passes (framebuffers) to blend on final bloom image, default is 5.
+v	r_bloom_reflection	0				Bloom lens reflection effect, value is an intensity factor of the effect, negative value means blend only reflection and skip main bloom texture.
+v	r_bloom_threshold	0.6				Color level to extract to bloom texture, default is 0.6.
+v	r_bloom_threshold_mode	0				Color extraction mode:\n 0: (r|g|b) >= threshold\n 1: (r + g + b ) / 3 >= threshold\n 2: luma(r, g, b) >= threshold
+v	r_bloomActive	0			r	whether the bloom is running
+v	r_bloomBlurFalloff	0.0	0.75	1	a	not used
+v	r_bloomBlurRadius	5	1	12	a	not used
+v	r_bloomBlurScale	0.0	1	2	a	not used
+v	r_bloomBrightThreshold	0.25	0	1	a	brightness a spot needs to bloom
+v	r_bloomFusion	1				
+v	r_bloomIntensity	0.5	0	10	a	strength of the bloom
+v	r_bloomPasses	1	1	2	al	1 blurs the bloom at half size; 2 blurs it again at a quarter, wider
+v	r_bloomSaturation	0.8	0	10	a	colour of the bloom: 0 is grey, 1 as it is
+v	r_bloomSceneIntensity	1.0	0	10	a	brightness of the picture under the bloom
+v	r_bloomSceneSaturation	1.0	0	10	a	colour of the picture under the bloom: 0 is grey, 1 as it is
+v	r_cameraExposure					
+v	r_centerWindow	0			al	centres the window on the screen
+v	r_clear	0			c	Forces screen buffer clearing every frame, removing any hall of mirrors effect in void.\n Use \\r_clearColor to set color.
+v	r_colorbits	32			al	colour bits of the screen; 0 for the default
+v	r_colorBlind	0	0	3	a	recolours the whole screen to help with a colour vision deficiency\n    0 = Off\n    1 = Protanopia (red)\n    2 = Deuteranopia (green)\n    3 = Tritanopia (blue)
+v	r_colorBlindStrength	100	0	100	a	how strongly r_colorBlind is applied, from 0 to 100
+v	r_colorCorrectActive	0			r	whether the colour correction is running
+v	r_colorMipLevels	0			l	Debugging tool to artificially color different mipmap levels so that they are more apparent.
+v	r_contrast	1.0			a	contrast: 0 is flat grey, 1 unchanged, more is stronger
+v	r_cubeMapping					cube map reflections
+v	r_cubemapSize					
+v	r_customHeight	1024			al	screen height for r_mode -1
+v	r_customPixelAspect	1			al	shape of the pixel for r_mode -1; 1 is square
+v	r_customWidth	1600			al	screen width for r_mode -1
+v	r_debuglight	0				Debugging tool to print ambient and directed lighting information.
+v	r_debugSort	0			c	Debugging tool to filter out shaders with depth sorting order values higher than the set value.
+v	r_debugSurface	0			c	Backend visual debugging tool for bezier mesh surfaces.
+v	r_debugSurfaceUpdate	1				
+v	r_defaultImage				l	Replace default (missing) image texture by either exact file or solid #rgb|#rrggbb background color.
+v	r_deluxeMapping					deluxe maps
+v	r_deluxeSpecular					
+v	r_depthbits	0			al	depth buffer bits; 0 for the default
+v	r_depthPrepass					
+v	r_detailtextures	1			al	detail textures
+v	r_device	-1			la	Select physical device to render:\n
+v	r_directedScale	1			c	directed light on models
+v	r_displayRefresh	0			al	refresh rate in fullscreen, in hertz; 0 for the default
+v	r_dither	0				Set dithering mode:\n 0 - disabled\n 1 - ordered\nRequires 
+v	r_dlightBacks	1				Whether or not dynamic lights should light up back-face culled geometry, affects only VQ3 dynamic lights.
+v	r_dlightIntensity	1.0				Adjusts dynamic light intensity but not radius.
+v	r_dlightMode	0			a	Dynamic light mode:\n 0: VQ3 'fake' dynamic lights\n 1: High-quality per-pixel dynamic lights, slightly faster than VQ3's on modern hardware\n 2: Same as 1 but applies to all MD3 models too
+v	r_dlightSaturation	1				colour of the dynamic lights; 1 is the full colour and 0 is grey
+v	r_dlightScale	0.5				Scales dynamic light radius.
+v	r_dlightSpecColor	-0.25				Color base for specular component:\n <= 0: use current texture and modulate by abs(r_dlightSpecColor)\n > 0: use constant color with RGB components set to \\r_dlightSpecColor
+v	r_dlightSpecPower	8				Factors specularity effect from dynamic lights on surfaces.
+v	r_drawBuffer	GL_BACK			c	Sets which frame buffer to draw into.
+v	r_drawentities	1			c	draws entities
+v	r_drawSkyFloor	1			a	draws the cloud layer under the sky too
+v	r_drawSun	0			a	Draw sun shader in skies.
+v	r_drawSunRays					
+v	r_drawworld	1			c	draws the world
+v	r_dynamicLight	1	0	2	a	Enables dynamic lighting.
+v	r_enableBloom	1			al	bloom: light spilling around bright spots
+v	r_enableColorCorrect	1			al	colour correction: gamma, overbright and contrast done on the picture, also in a window
+v	r_enablePostProcess	1			al	post effects: the colour correction and the bloom
+v	r_ext_alpha_to_coverage	0			l	Enables alpha-to-coverage multisampling, requires \\r_fbo 1.
+v	r_ext_compiled_vertex_array	1			al	Enables hardware-compiled vertex array rendering method.
+v	r_ext_compressed_textures	0			al	compresses textures in video memory
+v	r_ext_direct_state_access					
+v	r_ext_framebuffer_multisample					
+v	r_ext_framebuffer_object					
+v	r_ext_max_anisotropy	8			l	level of anisotropic filtering
+v	r_ext_multisample	0			al	antialiasing samples; 0 for none
+v	r_ext_multitexture	1			al	Enables hardware multi-texturing (0: off, 1: on).
+v	r_ext_supersample	0			l	Super-sample anti-aliasing, requires \\r_fbo 1.
+v	r_ext_texture_env_add	1			al	Enables additive blending in multitexturing. Requires \\r_ext_multitexture 1.
+v	r_ext_texture_filter_anisotropic	1			l	anisotropic texture filtering
+v	r_ext_texture_float					
+v	r_externalGLSL					
+v	r_facePlaneCull	1			a	Enables culling of planar surfaces with back side test.
+v	r_fastSky	0			a	Draw flat colored skies.
+v	r_fastSkyColor	0x000000			a	colour of r_fastSky, as 0xRRGGBB
+v	r_fbo	1			l	Use framebuffer objects, enables gamma correction in windowed mode and allows arbitrary video size and screenshot/video capture.\n Required for bloom, HDR rendering, anti-aliasing and greyscale effects.\n OpenGL 3.0+ required.
+v	r_finish	0			a	waits for the video card to finish each frame
+v	r_flareCoeff	150			c	Coefficient for the light flare intensity falloff function. Requires \\r_flares 1.
+v	r_flareFade	7			c	Distance to fade out light flares. Requires \\r_flares 1.
+v	r_flares	0			a	light flares
+v	r_flareSize	40			c	Radius of light flares. Requires \\r_flares 1.
+v	r_floatingPointFBOs	0			al	16 bits a channel for the post effects' frame buffers
+v	r_floatLightmap					
+v	r_forceAutoExposure					
+v	r_forceAutoExposureMax					
+v	r_forceAutoExposureMin					
+v	r_forceSun					
+v	r_forceSunAmbientScale					
+v	r_forceSunLightScale					
+v	r_forceToneMap					
+v	r_forceToneMapAvg					
+v	r_forceToneMapMax					
+v	r_forceToneMapMin					
+v	r_fullbright	0			al	draws everything without lighting
+v	r_fullscreen	1			al	fullscreen; a window uses r_windowedMode instead of r_mode
+v	r_gamma	1			a	brightness
+v	r_genNormalMaps					
+v	r_gl_renderer	None			r	set by the game: the graphics card the game draws with
+v	r_gl_reserved	0			r	set by the game: reserved by retail; always 0
+v	r_gl_vendor	None			r	set by the game: who made the graphics card
+v	r_glossType					
+v	r_greyscale	0				takes the colour out of the picture: 0 is colour, 1 grey
+v	r_hdr	0			al	high dynamic range rendering
+v	r_ignore					
+v	r_ignoreDstAlpha					
+v	r_ignoreGLErrors	1			a	Ignore OpenGL errors.
+v	r_ignorehwgamma	0			la	doesn't use the video card's gamma
+v	r_imageUpsample					
+v	r_imageUpsampleMaxSize					
+v	r_imageUpsampleType					
+v	r_inGameVideo	0			a	plays videos inside maps
+v	r_intensity	1			al	brightness factor of textures
+v	r_latencyReport				r	
+v	r_latencyStats	0				Show the latency the driver measures (NVIDIA Reflex) at the top of the screen.
+v	r_lightmap	0				shows only the lightmaps
+v	r_lockpvs	0			c	freezes the visible set where you stand
+v	r_lodbias	-2				model detail: lower is more detailed
+v	r_lodCurveError	250			c	Level of detail error on curved surface grids. Higher values result in better quality at a distance.
+v	r_lodScale	10	1	50		distance at which models lose detail: more keeps it longer
+v	r_logFile					
+v	r_lowLatency	1				Low latency mode:\n
+v	r_mapGreyScale	0			l	Desaturate world map textures only, works independently from \\r_greyscale, negative values only desaturate lightmaps.
+v	r_mapOverBrightBits	2			al	brightness of the maps' lighting
+v	r_mapOverBrightCap	255	0	255	al	brightest the map's lighting is allowed to get
+v	r_marksOnTriangleMeshes	0				Enables impact marks on triangle mesh surfaces (ie: MD3 models.) Requires impact marks to be enabled in the game code.
+v	r_maxpolys					Maximum number of polygons to draw in a scene.
+v	r_maxpolyverts					Maximum number of polygon vertices to draw in a scene.
+v	r_maxQueuedFrames	0			a	frames the card may have queued; 0 leaves it to the driver, as retail does
+v	r_measureOverdraw	0			c	measures overdraw
+v	r_mergeLightmaps	1			l	Merge built-in small lightmaps into bigger lightmaps (atlases).
+v	r_mode	-2			al	screen mode\n    -2 = The desktop's resolution\n    -1 = r_customwidth by r_customheight\n0 and up are the modes modelist prints.
+v	r_neatsky	0			al	Disables texture mipping for skies.
+v	r_nobind	0			c	Backend debugging tool: Disables texture binding.
+v	r_noborder	0			al	a window without borders
+v	r_nocull	0			c	doesn't cull anything
+v	r_nocurves	0			c	Set to 1 to disable drawing world bezier curves. Set to 0 to enable.
+v	r_noFastRestart	0			a	the window changing size restarts the whole video instead of taking the new size where the renderer can
+v	r_nomip	0			al	Apply picmip only on worldspawn textures.
+v	r_noportals	0			c	Disables in-game portals, valid values: 0: Portals enabled\n 1: Portals disabled\n 2: Portals and mirrors disabled
+v	r_norefresh	0			c	Bypasses refreshing of the rendered scene.
+v	r_normalMapping					normal maps
+v	r_novis	0			c	ignores the map's visibility data
+v	r_offsetfactor	-1			c	Offset factor for shaders with polygonOffset stages.
+v	r_offsetunits	-2			cl	Offset units for shaders with polygonOffset stages.
+v	r_overBrightBits	1			al	overbright bits of the screen; more is brighter
+v	r_parallaxMapOffset					
+v	r_parallaxMapping					parallax mapping
+v	r_parallaxMapShadows					
+v	r_pbr					
+v	r_picmip	0			al	texture detail: 0 is full, each step halves the textures
+v	r_picmipExplosions	0			al	the rocket and grenade explosions take r_picmip, as they did in Quake 3; with a high r_picmip they show as blurred blocks
+v	r_portalOnly	0			c	Set to 1 to render only first mirror/portal view if it is present on the scene.
+v	r_postProcess					post processing of the picture
+v	r_postProcessActive	0			r	whether the post effects are running
+v	r_preferOpenGLES	-1			al	uses OpenGL ES\n    -1 = Only where the system has no other\n    0 = Never\n    1 = Whenever it can
+v	r_prefetchTextures	1			a	the map's textures are decoded on the workers ahead of time; 0 loads them one by one
+v	r_presentBits	24			l	Select color bits used for presentation surfaces\nRequires 
+v	r_printShaders	0				Debugging tool to print on console of the number of shaders used.
+v	r_pshadowDist					
+v	r_railCoreWidth	6			a	width of the rail trail's core
+v	r_railSegmentLength	32			a	length of the rail trail's segments
+v	r_railWidth	16			a	width of the rail trail's spiral
+v	r_renderHeight	600			l	Video height to render to when \\r_renderScale > 0.
+v	r_renderScale	0			l	Scaling mode to be used with custom render resolution:\n 0 - disabled\n 1 - nearest filtering, stretch to full size\n 2 - nearest filtering, preserve aspect ratio (black bars on sides)\n 3 - linear filtering, stretch to full size\n 4 - linear filtering, preserve aspect ratio (black bars on sides)\n
+v	r_renderWidth	800			l	Video width to render to when \\r_renderScale > 0.
+v	r_roundImagesDown	1			al	When images are scaled, round images down instead of up.
+v	r_saveFontData	0				writes the font data the game builds to disk (no effect in this build)
+v	r_screenshotJpegQuality	90				quality of JPEG screenshots
+v	r_sdlDriver				r	set by the game: the driver SDL opened the window with
+v	r_shadowBlur					
+v	r_shadowCascadeZBias					
+v	r_shadowCascadeZFar					
+v	r_shadowCascadeZNear					
+v	r_shadowFilter					
+v	r_shadowMapSize					size of the shadow maps
+v	r_showcluster	0			c	Shows current cluster index.
+v	r_showImages	0				Draw all images currently loaded into memory:\n 0: Disabled\n 1: Show images set to uniform size\n 2: Show images with scaled relative to largest image
+v	r_shownormals	0			c	draws the normals
+v	r_showsky	0			c	Forces sky in front of all surfaces.
+v	r_showSmp	0			c	with the renderer thread on, prints R each frame the game waited for it and a dot when it did not
+v	r_showtris	0			c	draws the outlines of triangles
+v	r_simpleMipMaps	1			al	Whether or not to use a simple mipmapping algorithm or a more correct one:\n 0: off (proper linear filter)\n 1: on (for slower machines)
+v	r_singleShader	0			cl	Debugging tool that only uses the default shader for all rendering.
+v	r_skipBackEnd	0			c	Skips loading rendering backend.
+v	r_smp	0			al	multithreaded rendering: the previous frame is drawn on its own thread while the next one is prepared. Adds one frame of latency. Requires vid_restart.
+v	r_specularMapping					specular maps
+v	r_speeds	0			c	prints renderer counts each frame
+v	r_ssao					screen space ambient occlusion
+v	r_stencilbits	0			al	stencil buffer bits
+v	r_stereoEnabled	0			al	asks the driver for a stereo window
+v	r_stereoSeparation	64				Control eye separation. Resulting separation is \\r_zproj divided by this value in standard units.
+v	r_subdivisions	4			r	detail of curved surfaces: lower is smoother
+v	r_sunlightMode					
+v	r_sunShadows					shadows from the sun
+v	r_swapInterval	0			a	waits for vertical sync
+v	r_teleporterFlash	1			a	flashes the screen while teleporting; 0 leaves it black
+v	r_texturebits	0			l	texture colour depth: 0 for the default, 16 or 32
+v	r_textureMode	GL_LINEAR_MIPMAP_LINEAR			a	texture filtering\n    GL_NEAREST_MIPMAP_NEAREST = None\n    GL_LINEAR_MIPMAP_NEAREST = Bilinear\n    GL_LINEAR_MIPMAP_LINEAR = Trilinear
+v	r_toneMap					tone mapping
+v	r_uifullscreen	0				set by the game: 1 while the menus own the whole screen
+v	r_vbo	0			la	Use Vertex Buffer Objects to cache static map geometry, may improve FPS on modern GPUs, increases hunk memory usage by 15-30MB (map-dependent).
+v	r_verbose	0			c	prints more renderer messages
+v	r_vertexLight	0			al	lights the world by its vertices instead of lightmaps
+v	r_vkNoExclusive	1			al	Vulkan on Windows: keeps the driver from taking exclusive control of the screen, so Alt+Tab is faster; may lower FPS without a cap / 0: driver default / 1: borderless only / 2: borderless and fullscreen; applies on vid_restart
+v	r_windowedHeight	1024			al	window height for r_windowedMode -1
+v	r_windowedMode	12			al	mode of the window, like r_mode; -1 is r_windowedWidth by r_windowedHeight
+v	r_windowedWidth	1600			al	window width for r_windowedMode -1
+v	r_znear	1			c	Viewport distance from view origin (how close objects can be to the player before they're clipped out of the scene).
+v	r_zproj	64				Projected viewport frustum.
+c	ragequit					leaves the server there and then
+v	rate	25000	8000	25000	ua	most bytes per second the server may send you
+c	rcon					runs a command on the server as its administrator\nusage: rcon <command>\nthe password comes from rconpassword, and retail takes rcon over ZeroMQ
+v	rconAddress					server rcon commands are sent to; empty for the one you are on
+v	rconPassword					password for remote console commands
+c	readyup					readies you up during warmup
+c	reconnect					rejoins the last server
+c	record					starts recording a demo\nusage: record [name]\nwithout a name it numbers one
+c	reload_access					reads the access file again and applies it to everyone playing
+c	reload_arenas					rereads the arena definitions
+c	reload_factories					rereads scripts/factories.txt
+c	reload_mappool					rereads the map pool files
+c	replay					saves the last cl_replaySeconds of play as a video, while connected to a server with cl_streamerMode on
+c	reset					resets a cvar to its default value\nUsage: reset <cvar>
+c	rewind					jumps back in the demo, 10 seconds unless told\nusage: rewind [seconds]
+v	roundlimit	10			s	rounds that win the match
+v	roundtimelimit	180			s	seconds each round lasts
+c	s					lists the cvars and commands whose name or help contain a text\nSame as searchhelp.
+v	s_ambient	1			al	the sounds the map makes by itself, like machinery and wind
+v	s_announcerVolume	1	0	2	a	volume of the announcer
+v	s_asyncLoad	1			a	sounds are decoded on the workers while the map loads
+v	s_device				a	Audio output device name. Leave empty to use the system default. Use /s_deviceList to list available devices.
+c	s_deviceList					List available audio output devices for /s_device.
+v	s_doppler	0			a	moving sounds change their pitch
+v	s_hrtf	0	0	1	a	3D sound for headphones of any kind; turn it off for speakers, and turn off a headset's virtual surround while it's on
+c	s_info					prints the sound device's format and buffer
+v	s_initsound	1				turns sound on
+v	s_killBeepVolume	1	0	4	a	volume of cg_killBeep
+c	s_list					prints the loaded sounds
+v	s_mixahead	0.140			a	seconds of sound mixed ahead
+v	s_mixPreStep	0.02			a	extra sound mixed ahead each frame, in seconds
+v	s_musicvolume	0.5	0	2	a	volume of the music
+v	s_muteBackground	1			a	the game goes quiet at once while another window is in front or it is minimized
+v	s_muted	0			r	set by the game: 1 while the game is quiet
+v	s_playSoundVolume	1	0	2	a	volume of the sounds a server plays on its own, like a plugin's; 0 turns them off
+v	s_pvs	0	0	1	a	only plays the sounds of what you could see from where you stand
+v	s_sdlBits	16			a	sound sample bits
+v	s_sdlChannels	2			a	sound channels
+v	s_sdlDevSamps	0			a	size of the sound device's buffer, in samples; 0 for the default
+v	s_sdlMixSamps	0			a	size of the mixing buffer, in samples; 0 for the default
+v	s_sdlSpeed	0			a	sound sample rate; 0 for the default
+v	s_show	0			c	prints the sounds that play
+c	s_stop					stops every sound that is playing
+v	s_testsound	0			c	plays a test tone
+v	s_voiceStep	0.02			a	extra time incoming voice waits before it plays, in seconds
+v	s_voiceVolume	1.0	0	2	a	volume of voice chat
+v	s_volume	0.8	0	2	a	volume of sound effects
+c	say					says something to everyone\nusage: say <text>
+c	say_team					says something to your team\nusage: say_team <message>
+c	sayto					says something to one player\nusage: sayto <player> <text>
+v	scorelimit	150			s	score that wins a round-based match; 0 for no limit
+c	screenshot					saves a screenshot as TGA
+c	screenshotJPEG					saves a screenshot as JPEG
+c	screenshotnc					saves a screenshot as TGA with the console hidden
+c	screenshotncJPEG					saves a screenshot as JPEG with the console hidden
+c	screenshotncPNG					saves a screenshot as PNG with the console hidden
+c	screenshotPNG					saves a screenshot as PNG, with no quality loss
+c	search					lists the cvars and commands whose name or help contain a text\nSame as searchhelp.
+c	searchconsole					begins a new console search\nPress ctrl-F when the console is down to bring up the command.\nPress (shift-)F3 to find the next match going up or down.\nThe star character (*) will match 0, 1 or more characters.\n\n         Argument   Matches\nExample: init       lines starting with 'init'\nExample: *init      lines containing 'init'\nExample: >*net      lines starting with '>' AND containing 'net'
+c	searchhelp					lists the cvars and commands whose name or help contain a text\nUsage: searchhelp <text>
+c	sectorlist					prints how the world is divided for collision, and what is in each part
+c	seekdemo					jumps to a time counted from the start of the demo\nusage: seekdemo <seconds> or <m:ss>
+v	sensitivity	4			a	mouse sensitivity
+v	server#					address of a server kept in the favourites (no effect in this build)
+c	serverinfo					prints the server's own settings
+v	session#					set by the game: what a player keeps across a map change, one per client slot
+c	set					sets a cvar, creating it when it doesn't exist\nUsage: set <cvar> <value>
+c	seta					sets a cvar and saves it in the config\nUsage: seta <cvar> <value>
+c	setempty					sets a cvar to an empty string\nUsage: setempty <cvar>
+c	setenemycolor					sets the colour your enemies are drawn in\nusage: setenemycolor <colour>
+c	setenv					sets an environment variable for this process\nusage: setenv <name> [value], and with no value it clears it
+c	setmatchtime					sets how long the match has been going (referee)\nusage: setmatchtime <seconds>
+c	setteamcolor					sets the colour your teammates are drawn in\nusage: setteamcolor <colour>
+c	setviewpos					puts you somewhere else, with cheats on\nusage: setviewpos <x> <y> <z> <yaw>
+v	sex	male			ua	kept from Quake 3, where it picked your player's voice (no effect in this build)
+c	shaderlist					prints the loaded shaders
+v	showdrop	0				prints dropped packets
+c	showip					prints this machine's network addresses
+v	showpackets	0				prints packets
+c	sizedown					makes the view smaller
+c	sizeup					makes the view bigger
+c	skinlist					prints the loaded skins
+c	snd_restart					restarts the sound system, reloading every sound
+c	soundload					prints where the time went while loading this map's sounds
+c	spec					watches the next player that matches\nusage: spec [stats|red|blue|powerup], and with nothing it watches the next one
+c	split					splits the screen to watch a second player on the right, while spectating or watching a demo\nusage: split [client number]; without a number it picks one, and again turns it off
+c	splitnext					moves the right side of the split screen to the next player, turning it on if it is off
+c	startOrbit					swings the camera around you, with developer on
+c	startRandomMap					starts a map taken from the server's map pool
+c	status					prints who is on the server, with their score and ping
+c	steam_downloadugc					downloads a Workshop item by id\nusage: steam_downloadugc <item id>
+c	steam_subscribeugc					subscribes to a Workshop item\nusage: steam_subscribeugc <item id>
+c	steam_unsubscribeugc					unsubscribes from a Workshop item\nusage: steam_unsubscribeugc <item id>
+c	steamservers					prints the state of the server list request
+c	steamstatus					prints what Steam is doing: the library, the session, VAC and the public IP
+c	stoprecord					stops recording
+c	stopvideo					stops the video being recorded
+v	sv_allowDownload	0				players may download missing files from the server
+v	sv_altEntDir					reads the level's entities from "<dir>/<map>.ent" instead of taking the map's own
+v	sv_banFile	serverbans.dat			a	file the server's bans are kept in
+v	sv_cheats				r	allows cheat commands and cheat protected cvars
+v	sv_cylinderScale	1.1f				factor on the radius of the cylinder shots are checked against on players; 1.1 is Quake Live's
+v	sv_dlRate	100			a	download speed for each player, in kilobytes per second
+v	sv_dlURL				sa	web address players download missing files from
+v	sv_dumpEntities	0				writes the map's entities to "ents/<map>.ent" as the level loads
+v	sv_errorExit	1				a dedicated server shuts itself down when it hits an error (no effect in this build)
+v	sv_floodProtect	10			a	limits how many commands a player may send each second
+v	sv_fps	40			r	server frames per second
+v	sv_gtid				sr	set by the game: the identifier this match has on the service (no effect in this build)
+v	sv_hostname	noname			sa	name of the server
+v	sv_idleExit	120				seconds a dedicated server waits with no map before shutting itself down; 0 to stay up
+v	sv_idleRestart	1				kept from Quake Live (no effect in this build)
+v	sv_includeCurrentMapInVote	0				the end-of-match vote may offer the current map
+v	sv_keywords				s	keywords for the server browser
+v	sv_killserver	0				shuts down the server running here; the menus use it\n    0 = Keeps it running\n    1 = Shuts it down\n    2 = Shuts it down without dropping the player here
+v	sv_lanForceRate	1			a	players on the local network get the highest rate
+v	sv_mapChecksum				r	set by the game: the checksum of the map being played
+v	sv_mapname				rs	set by the game: the map being played
+v	sv_mapPoolFile	mappool.txt			a	file with the maps offered in the end-of-match vote
+v	sv_master	1			a	the server answers queries and shows up in the server browser, the local network one included
+v	sv_maxclients	8			lsa	most players on the server
+v	sv_maxPing	0			a	players with a higher ping can't connect; 0 for no limit
+v	sv_maxRate	0			a	highest rate the server lets players use; 0 for no limit
+v	sv_minPing	0			a	players with a lower ping can't connect; 0 for no limit
+v	sv_minRate	0			a	lowest rate the server lets players use; 0 for no limit
+v	sv_p2p	0			a	lets players join your local game through Steam with connect steam:<your id>, no ports to open: 0 off (default), 1 Steam friends only, 2 anyone
+v	sv_packetdelay	0			c	delays the server's packets by this many milliseconds
+v	sv_padPackets	0				adds this many empty bytes to every message sent, to measure the rate
+v	sv_pakNames				r	set by the game: the names of the paks a pure server allows
+v	sv_paks				r	set by the game: the checksums of the paks a pure server allows
+v	sv_paused	0			r	set by the game: 1 while the server is paused
+v	sv_privateClients	0			s	slots kept for players with sv_privatePassword
+v	sv_privatePassword					password for the private slots
+v	sv_pure	1				players may only load files from the server's paks
+v	sv_quitOnEmpty	0				a dedicated server shuts itself down once the last player leaves
+v	sv_quitOnExitLevel	0				quits the server when the map ends
+v	sv_reconnectlimit	3				seconds before a player may connect again
+v	sv_referencedPakNames				r	set by the game: the names of the paks the map being played needs
+v	sv_referencedPaks				r	set by the game: the checksums of the paks the map being played needs
+v	sv_referencedSteamworks				r	set by the game: the Workshop items the match uses
+v	sv_running	0			r	set by the game: 1 while a server runs here
+v	sv_serverid	0			r	set by the game: the number that tells this map load apart from the last
+v	sv_serverType	0			a	how far the server reaches\n    0 = Anyone\n    1 = Local network only
+v	sv_setSteamAccount				a	the Steam game server account the server logs in with; empty to log in anonymously
+v	sv_showloss	0				prints the moves lost between a client and the server (no effect in this build)
+v	sv_tags				a	tags the server shows in the Steam server browser, separated by commas
+v	sv_timeout	40				seconds without packets before a player is dropped
+v	sv_vac	1			i	the server runs with VAC; read when the game starts
+v	sv_warmupReadyPercentage	0.51			la	fraction of the players that must be ready for the match to start
+v	sv_workshopFile					file that lists the Workshop items the server downloads before it starts, one id per line
+v	sv_zombietime	2				seconds a dropped player's slot stays reserved
+c	taskCamp					tells your team you are holding a spot
+c	taskDefense					tells your team you are defending
+c	taskEscort					tells your team you are escorting the carrier
+c	taskFollow					tells your team you are following them
+c	taskOffense					tells your team you are going for the attack
+c	taskOwnFlag					tells the player under your crosshair to get your own flag back
+c	taskPatrol					tells your team you are on patrol
+c	taskRetrieve					tells your team you are going for the flag
+c	taskSuicide					tells the player under your crosshair to kill themselves
+c	tauntDeathInsult					insults whoever just killed you
+c	tauntGauntlet					crows about a gauntlet frag
+c	tauntKillInsult					insults whoever you just killed
+c	tauntPraise					praises your team
+c	tauntTaunt					taunts
+c	tcmd					orders the player under your crosshair about\nusage: tcmd <order>
+c	team					joins a team\nusage: team <r|b|f|s|a>, and with nothing it prints the one you are on
+v	teamsize	0			s	most players on each team; 0 for no limit
+v	teamtask	0			u	the job you took in the team orders menu, sent to the server
+c	tell					says something to one player\nusage: tell <player> <message>
+c	tell_attacker					says something to whoever hit you last\nusage: tell_attacker <message>
+c	tell_target					says something to the player under your crosshair\nusage: tell_target <message>
+c	tempban					throws a player out for the rest of the match (referee)\nusage: tempban <player>
+v	timedemo	0			c	plays demos as fast as possible and prints the frame rate
+v	timegraph	0			c	the debugging graph shows how long each frame takes
+c	timein					calls the time back in, with a countdown of five seconds
+v	timelimit	0			s	minutes the match lasts; 0 for no limit
+c	timeout					calls a time out, which pauses the match
+v	timescale	1	0.1	10	c	game speed factor
+c	toggle					toggles a cvar between 0 and 1, or cycles through a list of values\nUsage: toggle <cvar> [value1 value2 ...]
+c	togglechathistory					shows the chat history, or hides it
+c	toggleconsole					toggles console display
+c	touchFile					opens and closes a file, to see which pk3 answers for it\nusage: touchFile <file>
+v	ui_actualNetGametype	3			a	game type the server browser filters by, as the game's number for it
+v	ui_announcer	1			a	set by the game: the announcer voice picked in the menu, after its sample plays
+v	ui_background				a	your own image for the menu background, in place of the retail art: a 16:9 jpg, png or tga (1920x1080) from the baseqz folder of your files, e.g. fondos/mio.jpg; empty = the retail art, also on the connecting screen
+v	ui_bgcolor					
+v	ui_bigFont	0.4			ra	size of the menus' big text
+v	ui_bloomPreset	Default			a	the options menu's bloom preset
+v	ui_blueteam	Stroggs			a	team picked to play blue on a server started from the menu
+v	ui_browserFilters				a	
+v	ui_browserGameType	0			a	game type the server browser shows
+v	ui_browserMaster	0			a	master server the server browser asks
+v	ui_browserShowEmpty	1			a	the server browser lists empty servers
+v	ui_browserShowFull	1			a	the server browser lists full servers
+v	ui_browserSortKey	4			a	column the server browser sorts by
+v	ui_captureLimit	5				capture limit of a server started from the menu
+v	ui_currentMap	0			a	map selected for a server started from the menu
+v	ui_currentNetMap	0			a	map selected in the server browser
+v	ui_cvGameType	-1				game type chosen in the call vote menu; -1 for none
+v	ui_dedicated	0			a	how a server started from the menu runs\n    0 = Played here\n    1 = Dedicated, local network\n    2 = Dedicated, internet
+v	ui_doWarmup	0			a	a server started from the menu has a warmup
+v	ui_drawTimer					
+v	ui_endMapVotingDisabled	0			r	set by the game: 1 when there is no map vote at the end of a match
+v	ui_enemyHeadColor	27			a	the head colour picked for enemies in the menu
+v	ui_enemyLowerColor	27			a	the legs colour picked for enemies in the menu
+v	ui_enemyUpperColor	27			a	the upper body colour picked for enemies in the menu
+v	ui_favoriteAddress				a	address of the server the menu is adding to the favorites
+v	ui_favoriteName				a	name of the server the menu is adding to the favorites
+v	ui_findPlayer	Sarge			a	name the find player search looks for
+v	ui_forceEnemyModel					the enemy model picked in the options menu
+v	ui_forceEnemyModelBright	0			r	set by the game: 1 when the enemy model picked is a bright one
+v	ui_forceEnemySkin					the enemy skin picked in the options menu
+v	ui_forceTeamModel					the teammate model picked in the options menu
+v	ui_forceTeamModelBright	0			r	set by the game: 1 when the teammate model picked is a bright one
+v	ui_forceTeamSkin					the teammate skin picked in the options menu
+v	ui_fragLimit	10				frag limit of a server started from the menu
+v	ui_friendlyFire	1			a	friendly fire on a server started from the menu
+v	ui_gametype	3			a	game type chosen for a server started from the menu
+v	ui_gameTypeVotingDisabled	0			r	set by the game: 1 when the server does not allow voting for a game type
+v	ui_glCustom					
+v	ui_intermission	0			r	set by the game: 1 while a match is over and shows its scores
+v	ui_joinGametype	0			a	game type chosen in the join menu
+v	ui_joyavail					
+v	ui_lastServerRefresh_0					when the local network list was last refreshed
+v	ui_lastServerRefresh_1					when the second server list was last refreshed
+v	ui_lastServerRefresh_2					when the internet list was last refreshed
+v	ui_lastServerRefresh_3					when the favorites list was last refreshed
+v	ui_mainmenu	1			r	set by the game: 1 while the main menu is up
+v	ui_mapIndex	0			a	place of the selected map in the start server menu
+v	ui_mapVotingDisabled	0			r	set by the game: 1 when the server does not allow voting for a map
+v	ui_matchStartTime	0			r	set by the game: when the single player match started
+v	ui_maxClients					
+v	ui_menuFiles	ui/menus.txt			a	file that lists the menus to load
+v	ui_mousePitch	0			a	the menu's invert mouse option
+v	ui_Name					
+v	ui_netGametype	3			a	game type the server browser filters by, as its place in the menu
+v	ui_netSource	0			a	server list the browser shows\n    0 = Local network\n    2 = Internet\n    3 = Favorites
+v	ui_new					kept from Quake 3 (no effect in this build)
+v	ui_opponentModel	sarge			a	the opponent's model in the single player menus
+v	ui_opponentName	Stroggs			a	the opposing team in the single player menus
+v	ui_priv					set by the game: your privileges on the server, which decide the admin options the menus show
+v	ui_pure	1			a	a server started from the menu only allows files the server has
+v	ui_recordSPDemo	0			a	records a demo of every single player match
+v	ui_recordSPDemoName					set by the game: the name of the single player demo being recorded
+v	ui_redteam	Pagans			a	team picked to play red on a server started from the menu
+v	ui_saveCaptureLimit	5			a	set by the game: the capture limit to put back after a single player match
+v	ui_saveFragLimit	10			a	set by the game: the frag limit to put back after a single player match
+v	ui_scoreAccuracy	0			a	set by the game: on the single player score sheet, your accuracy
+v	ui_scoreAccuracy2	0			a	set by the game: on the single player score sheet, the second player's accuracy
+v	ui_scoreAssists	0			a	set by the game: on the single player score sheet, your assist medals
+v	ui_scoreAssists2	0			a	set by the game: on the single player score sheet, the second player's assist medals
+v	ui_scoreBase	0			a	set by the game: on the single player score sheet, the base score
+v	ui_scoreBase2	0			a	set by the game: on the single player score sheet, the second player's base score
+v	ui_scoreCaptures	0			a	set by the game: on the single player score sheet, your captures
+v	ui_scoreCaptures2	0			a	set by the game: on the single player score sheet, the second player's captures
+v	ui_scoreDefends	0			a	set by the game: on the single player score sheet, your defence medals
+v	ui_scoreDefends2	0			a	set by the game: on the single player score sheet, the second player's defence medals
+v	ui_scoreExcellents	0			a	set by the game: on the single player score sheet, your excellent medals
+v	ui_scoreExcellents2	0			a	set by the game: on the single player score sheet, the second player's excellent medals
+v	ui_scoreGauntlets	0			a	set by the game: on the single player score sheet, your gauntlet frags
+v	ui_scoreGauntlets2	0			a	set by the game: on the single player score sheet, the second player's gauntlet frags
+v	ui_scoreImpressives	0			a	set by the game: on the single player score sheet, your impressive medals
+v	ui_scoreImpressives2	0			a	set by the game: on the single player score sheet, the second player's impressive medals
+v	ui_scoreMap					
+v	ui_scorePerfect	0			a	set by the game: on the single player score sheet, your perfect medals
+v	ui_scorePerfect2	0			a	set by the game: on the single player score sheet, the second player's perfect medals
+v	ui_scoreScore	0			a	set by the game: on the single player score sheet, your score
+v	ui_scoreScore2	0			a	set by the game: on the single player score sheet, the second player's score
+v	ui_scoreShutoutBonus	0			a	set by the game: on the single player score sheet, the shutout bonus
+v	ui_scoreShutoutBonus2	0			a	set by the game: on the single player score sheet, the second player's shutout bonus
+v	ui_scoreSkillBonus	0			a	set by the game: on the single player score sheet, the skill bonus
+v	ui_scoreSkillBonus2	0			a	set by the game: on the single player score sheet, the second player's skill bonus
+v	ui_scoreTeam	0 to 0			a	set by the game: on the single player score sheet, the team score
+v	ui_scoreTeam2	0 to 0			a	set by the game: on the single player score sheet, the second player's team score
+v	ui_scoreTime	00:00			a	set by the game: on the single player score sheet, the time played
+v	ui_scoreTime2	00:00			a	set by the game: on the single player score sheet, the second player's time played
+v	ui_scoreTimeBonus	0			a	set by the game: on the single player score sheet, the time bonus
+v	ui_scoreTimeBonus2	0			a	set by the game: on the single player score sheet, the second player's time bonus
+v	ui_screenDamage	0			a	the options menu's screen damage setting
+v	ui_screenDamage_Team	0			a	the options menu's screen damage from teammates setting
+v	ui_serverStatusTimeOut	7000			a	milliseconds a server has to answer the status request before it counts as down
+v	ui_singlePlayerActive	0			u	set by the game: 1 while you play a server started here
+v	ui_smallFont	0.25			ra	size of the menus' small text
+v	ui_spSelection					set by the game: the single player match picked
+v	ui_teamHeadColor	96			a	the head colour picked for teammates in the menu
+v	ui_teamLowerColor	96			a	the legs colour picked for teammates in the menu
+v	ui_teamName					your team in the single player menus
+v	ui_teamUpperColor	96			a	the upper body colour picked for teammates in the menu
+v	ui_updateNotesSeen					
+v	ui_version	1069 win-x86 May 25 2016 15:18:22			r	set by the game: the version of the menus module
+v	ui_videomode					set by the game: the screen size the game runs at
+v	ui_voicePlayerVolume					voice volume, in percent, of the player chosen in the Admin tab of the in-game menu
+v	ui_voicePlayerVolumeText					set by the game: what the Admin tab shows under the voice volume of the chosen player
+v	ui_voteactive	0			r	set by the game: 1 while a vote is going on
+v	ui_votestring				c	set by the game: what the vote going on is about
+v	ui_warmup	0			ra	seconds of warmup on a server started from the menu
+c	unalias					forgets one alias\nusage: unalias <name>
+c	unaliasall					forgets every alias
+c	unban					takes an account off the ban list (referee)\nusage: unban <account>
+c	unbind					clears a key's binding\nusage: unbind <key>
+c	unbindall					clears every key binding
+c	unlock					lets players join a team again (referee)\nusage: unlock [team], and with nothing it opens both
+c	unmute					lets a muted player chat again (referee)\nusage: unmute <player>
+c	unpause					puts the match back on (referee)
+c	unset					removes a user-created cvar\nUsage: unset <cvar>
+c	updatedownload					downloads the newer version found at startup and installs it when the game restarts; if it can't, it opens the download page
+c	updatenotice					
+c	updaterestart					restarts the game to install a downloaded update
+c	userinfo					prints what this client tells the server about itself
+v	username					set by the game: the user the game runs as
+v	version				rs	set by the game: this build of the game
+c	vid_restart					restarts the renderer, applying video settings
+v	vid_xpos	0			a	horizontal position of the window, saved when you move it; with vid_ypos at 0 too, the system places the window
+v	vid_ypos	0			a	vertical position of the window, saved when you move it
+c	video					records the demo being played as a video; .mp4 with ffmpeg next to the game, a large .avi without\nusage: video [name]
+c	videofetch					
+c	viewpos					prints where you stand and where you look
+c	vkinfo					prints what the Vulkan renderer runs on
+c	vote					votes on the vote going on\nusage: vote <yes|no>
+c	vstr					executes the value of a cvar as commands\nUsage: vstr <cvar>
+c	vtell_attacker					plays a voice line for whoever hit you last\nusage: vtell_attacker <line>
+c	vtell_target					plays a voice line for the player under your crosshair\nusage: vtell_target <line>
+c	wait					delays the following commands by N frames\nUsage: wait [frames], 1 frame when omitted
+c	waitms					holds the commands that follow for a number of milliseconds\nusage: waitms <milliseconds>
+c	weapnext					takes the next weapon you carry
+c	weapon					takes a weapon by its number\nusage: weapon <1-15>, and several numbers pick the first you have
+v	weapon_gravity_bfg	0				gravity pulling BFG shots down; 0 for none
+v	weapon_gravity_ng	0				gravity pulling nails down; 0 for none
+v	weapon_gravity_pg	0				gravity pulling plasma bolts down; 0 for none
+v	weapon_gravity_rl	0				gravity pulling rockets down; 0 for none
+v	weapon_reload_bfg	300				milliseconds between BFG shots
+v	weapon_reload_cg	50				milliseconds between chaingun shots
+v	weapon_reload_gauntlet	400				milliseconds between gauntlet hits
+v	weapon_reload_gh	100				milliseconds between grappling hook shots
+v	weapon_reload_gl	800				milliseconds between grenades
+v	weapon_reload_hmg	75				milliseconds between heavy machinegun shots
+v	weapon_reload_hook	100				milliseconds between grappling hook shots
+v	weapon_reload_lg	50				milliseconds between lightning gun shots
+v	weapon_reload_mg	100				milliseconds between machinegun shots
+v	weapon_reload_ng	1000				milliseconds between nailgun shots
+v	weapon_reload_pg	100				milliseconds between plasma bolts
+v	weapon_reload_prox	800				milliseconds between proximity mines
+v	weapon_reload_rg	1500				milliseconds between railgun shots
+v	weapon_reload_rl	800				milliseconds between rockets
+v	weapon_reload_sg	1000				milliseconds between shotgun shots
+c	weapprev					takes the weapon before the one you carry
+v	web_browserActive	0			r	set by the game: 1 while the in-game web page is open
+c	web_changeHash					moves the embedded browser to another page\nusage: web_changeHash <path>, and only while in a match
+c	web_hideBrowser					closes the embedded browser
+v	winkey_disable	0				the Windows key does nothing while the game window has focus; Alt+Tab still works
+c	writeClientConfig					writes the client's own settings to a config file\nusage: writeClientConfig <name>
+c	writeconfig					writes the settings to a config file\nusage: writeconfig <name>
+v	xh				ur	crosshair code sent to the server (set by the game; empty when cl_crosshairShare is 0)
+v	zmq_rcon_enable	0			i	the server takes rcon over ZeroMQ; read when the server starts
+v	zmq_rcon_ip	0.0.0.0			i	address the ZeroMQ rcon listens on; read when the server starts
+v	zmq_rcon_password				a	password the ZeroMQ rcon asks for
+v	zmq_rcon_port	28960			i	port the ZeroMQ rcon listens on; read when the server starts
+v	zmq_stats_enable	0			i	the server publishes its statistics over ZeroMQ; read when the server starts
+v	zmq_stats_ip				i	address the statistics are published on; read when the server starts
+v	zmq_stats_password				a	password asked of whoever reads the statistics
+v	zmq_stats_port				i	port the statistics are published on; read when the server starts
+c	zonelog					writes the zone's blocks to a log

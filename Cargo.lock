@@ -5355,9 +5355,11 @@ dependencies = [
 name = "qz_launcher"
 version = "0.1.0-dev"
 dependencies = [
+ "anyhow",
  "env_logger",
  "gpui-kit",
  "log",
+ "lsp-types",
  "png",
  "serde",
  "serde_json",

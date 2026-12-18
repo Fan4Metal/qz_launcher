@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, WindowExt, h_flex, v_flex};
@@ -25,7 +25,7 @@ use gpui_kit::*;
 
 use crate::a2s;
 use crate::about::AboutView;
-use crate::files::Entry;
+use crate::files::{ConfigText, Entry};
 use crate::game::{self, Install};
 use crate::i18n::{Lang, LangChoice};
 use crate::releases::{self, Release};
@@ -35,7 +35,7 @@ use crate::settings_view::SettingsView;
 use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::Progress;
-use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh};
+use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh, SaveConfig};
 
 /// A result of background work.
 pub enum Msg {
@@ -51,7 +51,7 @@ pub enum Msg {
     Update(Progress),
     Demos(Vec<Entry>),
     Configs(Vec<Entry>),
-    ConfigText(PathBuf, String),
+    ConfigText(PathBuf, Result<ConfigText, String>),
 }
 
 /// Something loaded in the background.
@@ -126,8 +126,13 @@ pub struct QzApp {
     pub selected_demo: Option<PathBuf>,
     pub configs: Vec<Entry>,
     pub selected_config: Option<PathBuf>,
-    pub config_text: Option<(PathBuf, Arc<Vec<String>>)>,
-    pub config_scroll: UniformListScrollHandle,
+    pub config_editor: Entity<EditorState>,
+    /// The selected config as read, once it is.
+    pub config_doc: Option<(PathBuf, Result<ConfigText, String>)>,
+    /// Text read but not yet put into the editor (that needs the window).
+    pub config_pending: Option<String>,
+    /// The editor's text differs from the file's.
+    pub config_dirty: bool,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -181,16 +186,44 @@ impl QzApp {
             }
         }));
 
-        // The settings are saved as the window closes, its place with them.
+        let config_editor = crate::config_editor::new(window, cx);
+        subscriptions.push(cx.subscribe_in(
+            &config_editor,
+            window,
+            |this, editor, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let dirty = match &this.config_doc {
+                        Some((_, Ok(file))) => {
+                            file.locked.is_none()
+                                && editor.read(cx).value().as_ref() != file.text.as_str()
+                        }
+                        _ => false,
+                    };
+                    if dirty != this.config_dirty {
+                        this.config_dirty = dirty;
+                        cx.notify();
+                    }
+                }
+            },
+        ));
+
+        // The settings are saved as the window closes, its place with them;
+        // an edited config is asked about first.
         let weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let placement = placement(window);
-            weak.update(cx, |app, _| {
-                app.prefs.window = Some(placement);
-                app.prefs.save();
-            })
-            .ok();
-            true
+            let dirty = weak
+                .update(cx, |app, _| {
+                    app.prefs.window = Some(placement);
+                    app.prefs.save();
+                    app.config_dirty
+                })
+                .unwrap_or(false);
+            if dirty {
+                let weak = weak.clone();
+                QzApp::ask_save_config(weak, window, cx, |window, _| window.remove_window());
+            }
+            !dirty
         });
 
         // The saved folder is checked at once; looking for one on every drive
@@ -270,8 +303,10 @@ impl QzApp {
             selected_demo: None,
             configs: Vec::new(),
             selected_config: None,
-            config_text: None,
-            config_scroll: UniformListScrollHandle::new(),
+            config_editor,
+            config_doc: None,
+            config_pending: None,
+            config_dirty: false,
             _subscriptions: subscriptions,
         };
 
@@ -364,8 +399,12 @@ impl QzApp {
                 }
                 Msg::ConfigText(path, text) => {
                     if self.selected_config.as_ref() == Some(&path) {
-                        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
-                        self.config_text = Some((path, Arc::new(lines)));
+                        self.config_pending = Some(match &text {
+                            Ok(file) => file.text.clone(),
+                            Err(_) => String::new(),
+                        });
+                        self.config_doc = Some((path, text));
+                        self.config_dirty = false;
                     }
                 }
             }
@@ -970,7 +1009,7 @@ impl Render for QzApp {
             Page::Servers => self.render_servers(&palette, window, cx).into_any_element(),
             Page::Updates => self.render_updates(&palette, cx).into_any_element(),
             Page::Demos => self.render_demos(&palette, cx).into_any_element(),
-            Page::Configs => self.render_configs(&palette, cx).into_any_element(),
+            Page::Configs => self.render_configs(&palette, window, cx).into_any_element(),
         };
 
         v_flex()
@@ -986,6 +1025,11 @@ impl Render for QzApp {
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
+            .on_action(cx.listener(|this, _: &SaveConfig, _, cx| {
+                if this.prefs.page == Page::Configs {
+                    this.save_config(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &GoServers, _, cx| this.set_page(Page::Servers, cx)))
             .on_action(cx.listener(|this, _: &GoUpdates, _, cx| this.set_page(Page::Updates, cx)))
             .on_action(cx.listener(|this, _: &GoDemos, _, cx| this.set_page(Page::Demos, cx)))

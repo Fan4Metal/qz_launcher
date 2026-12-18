@@ -11,6 +11,8 @@ mod i18n;
 mod a2s;
 mod about;
 mod app;
+mod config_editor;
+mod cvars;
 mod files;
 mod files_pages;
 mod flags;
@@ -45,7 +47,8 @@ actions!(
         GoServers,
         GoUpdates,
         GoDemos,
-        GoConfigs
+        GoConfigs,
+        SaveConfig
     ]
 );
 
@@ -57,6 +60,13 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f1", About, Some(CONTEXT)),
         KeyBinding::new("ctrl-,", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("f5", Refresh, Some(CONTEXT)),
+        KeyBinding::new("ctrl-s", SaveConfig, Some(CONTEXT)),
+        // The editor has no key of its own for its completion menu.
+        KeyBinding::new(
+            "ctrl-space",
+            gpui_kit::component::input::ShowCompletions,
+            Some("Input"),
+        ),
         KeyBinding::new("ctrl-1", GoServers, Some(CONTEXT)),
         KeyBinding::new("ctrl-2", GoUpdates, Some(CONTEXT)),
         KeyBinding::new("ctrl-3", GoDemos, Some(CONTEXT)),

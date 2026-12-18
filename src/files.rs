@@ -97,13 +97,82 @@ pub fn config_role(name: &str) -> ConfigRole {
 
 /// A config's text, at most `limit` bytes of it; Quake's files are Latin-1
 /// at worst, so invalid UTF-8 is shown replaced rather than refused.
-pub fn read_text(path: &Path, limit: usize) -> std::io::Result<String> {
+/// A config's text as the editor takes it: line breaks as `\n`, without the
+/// byte order mark; how the file had them is kept to write it back the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigText {
+    pub text: String,
+    pub crlf: bool,
+    pub bom: bool,
+    /// Why it cannot be edited here, if so: it is shown, not written back.
+    pub locked: Option<Locked>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Locked {
+    /// Larger than the editor takes; only its start is shown.
+    TooLarge,
+    /// Not UTF-8 (an old code page): saving would change its letters.
+    NotUtf8,
+}
+
+pub fn read_config(path: &Path, limit: usize) -> std::io::Result<ConfigText> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
-        .take(limit as u64)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let mut locked = None;
+    if bytes.len() > limit {
+        bytes.truncate(limit);
+        locked = Some(Locked::TooLarge);
+    }
+    let bom = bytes.starts_with(b"\xEF\xBB\xBF");
+    let body = if bom { &bytes[3..] } else { &bytes[..] };
+    let text = match std::str::from_utf8(body) {
+        Ok(text) => text.to_owned(),
+        // A cut in the middle of a letter is not a wrong encoding.
+        Err(e) if locked.is_some() && e.error_len().is_none() => {
+            String::from_utf8_lossy(&body[..e.valid_up_to()]).into_owned()
+        }
+        Err(_) => {
+            locked = locked.or(Some(Locked::NotUtf8));
+            String::from_utf8_lossy(body).into_owned()
+        }
+    };
+    let crlf = text.contains("\r\n");
+    Ok(ConfigText {
+        text: if crlf {
+            text.replace("\r\n", "\n")
+        } else {
+            text
+        },
+        crlf,
+        bom,
+        locked,
+    })
+}
+
+/// Writes `text` (with `\n` line breaks) as the config `path`, with the line
+/// breaks and byte order mark `like` had; through a temporary file, so a
+/// failed write leaves the old one.
+pub fn write_config(path: &Path, text: &str, like: &ConfigText) -> std::io::Result<()> {
+    let mut bytes = Vec::with_capacity(text.len() + 64);
+    if like.bom {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    if like.crlf {
+        bytes.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
+    } else {
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".qznew");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, &bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// A free name for a copy of `entry`: `name (2).cfg`, `name (3).cfg`…
@@ -193,6 +262,36 @@ pub fn local_time(time: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_a_config_back_as_it_was() {
+        let dir = std::env::temp_dir().join(format!("qz_launcher_cfg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.cfg");
+        std::fs::write(&path, b"\xEF\xBB\xBFseta a 1\r\nseta b 2\r\n").unwrap();
+        let read = read_config(&path, 1024).unwrap();
+        assert_eq!(read.text, "seta a 1\nseta b 2\n");
+        assert!(read.crlf && read.bom && read.locked.is_none());
+        write_config(&path, "seta a 3\nseta b 2\n", &read).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"\xEF\xBB\xBFseta a 3\r\nseta b 2\r\n"
+        );
+        std::fs::write(&path, b"say \xcf\xf0\xe8\xe2\xe5\xf2\n").unwrap();
+        assert_eq!(
+            read_config(&path, 1024).unwrap().locked,
+            Some(Locked::NotUtf8)
+        );
+        std::fs::write(&path, "say Привет\n").unwrap();
+        // Five bytes end in the middle of the "П".
+        let cut = read_config(&path, 5).unwrap();
+        assert_eq!(
+            (cut.text.as_str(), cut.locked),
+            ("say ", Some(Locked::TooLarge))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn lists_demos_and_configs() {
