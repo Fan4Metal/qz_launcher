@@ -528,66 +528,56 @@ impl QzApp {
             .selected_config
             .as_ref()
             .and_then(|p| self.configs.iter().find(|c| &c.path == p).cloned());
-        let rows: Vec<AnyElement> = self
-            .configs
-            .iter()
-            .enumerate()
-            .map(|(i, entry)| {
-                let is_selected = self.selected_config.as_ref() == Some(&entry.path);
-                let path = entry.path.clone();
-                let role = files::config_role(&entry.name);
-                h_flex()
-                    .id(("config", i))
-                    .relative()
-                    .h(sc(46.))
-                    .px_3()
-                    .gap_2p5()
-                    .rounded(px(7.))
+        let groups = files::ConfigGroups::of(&self.configs);
+        let open = self.prefs.game_configs_open;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        match &groups.autoexec {
+            Some(entry) => rows.push(self.config_row(0, entry, true, palette, cx)),
+            None if self.install.is_some() => rows.push(Self::create_autoexec_row(palette, cx)),
+            None => {}
+        }
+        if !groups.own.is_empty() {
+            rows.push(Self::config_heading(
+                tr!(
+                    format!("MY CONFIGS · {}", groups.own.len()),
+                    format!("МОИ КОНФИГИ · {}", groups.own.len())
+                ),
+                None,
+                palette,
+            ));
+            for (i, entry) in groups.own.iter().enumerate() {
+                rows.push(self.config_row(1 + i, entry, false, palette, cx));
+            }
+        }
+        if !groups.game.is_empty() {
+            rows.push(
+                div()
+                    .id("game-configs")
+                    .rounded(px(6.))
                     .cursor_pointer()
-                    .when(is_selected, |d| d.bg(palette.layer_strong))
-                    .when(!is_selected, |d| d.hover(|d| d.bg(palette.hover)))
-                    .when(is_selected, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top(px(14.))
-                                .w(px(3.))
-                                .h(px(18.))
-                                .rounded_full()
-                                .bg(palette.accent),
-                        )
-                    })
-                    .child(Icon::new(IconName::FileCode).size(px(16.)).text_color(
-                        if role == ConfigRole::Own {
-                            palette.accent
-                        } else {
-                            palette.ink3
-                        },
+                    .hover(|d| d.bg(palette.hover))
+                    .child(Self::config_heading(
+                        tr!(
+                            format!("WRITTEN BY THE GAME · {}", groups.game.len()),
+                            format!("ЗАПИСЫВАЕТ ИГРА · {}", groups.game.len())
+                        ),
+                        Some(open),
+                        palette,
                     ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .truncate()
-                                    .child(entry.name.clone()),
-                            )
-                            .child(div().text_xs().text_color(palette.ink3).child(format!(
-                                "{} · {}",
-                                files::human_size(entry.size),
-                                files::local_time(entry.modified)
-                            ))),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose_config(path.clone(), window, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.prefs.game_configs_open = !this.prefs.game_configs_open;
+                        this.prefs.save();
+                        cx.notify();
                     }))
-                    .into_any_element()
-            })
-            .collect();
+                    .into_any_element(),
+            );
+            if open {
+                let base = 1 + groups.own.len();
+                for (i, entry) in groups.game.iter().enumerate() {
+                    rows.push(self.config_row(base + i, entry, false, palette, cx));
+                }
+            }
+        }
 
         let list = v_flex()
             .w(sc(290.))
@@ -648,6 +638,155 @@ impl QzApp {
             .gap_3()
             .child(list)
             .child(self.render_config_preview(selected, palette, cx))
+    }
+
+    /// A config in the list; `pinned` is autoexec.cfg on top.
+    fn config_row(
+        &self,
+        id: usize,
+        entry: &Entry,
+        pinned: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_selected = self.selected_config.as_ref() == Some(&entry.path);
+        let path = entry.path.clone();
+        let role = files::config_role(&entry.name);
+        let (icon, colour) = match role {
+            ConfigRole::Autoexec => (IconName::Pin, palette.good),
+            ConfigRole::Written => (IconName::FileCode, palette.ink3),
+            ConfigRole::Mode | ConfigRole::Own => (IconName::FileCode, palette.accent),
+        };
+        let details = format!(
+            "{} · {}",
+            files::human_size(entry.size),
+            files::local_time(entry.modified)
+        );
+        h_flex()
+            .id(("config", id))
+            .relative()
+            .h(sc(46.))
+            .px_3()
+            .gap_2p5()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .when(is_selected, |d| d.bg(palette.layer_strong))
+            .when(!is_selected, |d| d.hover(|d| d.bg(palette.hover)))
+            .when(is_selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(14.))
+                        .w(px(3.))
+                        .h(px(18.))
+                        .rounded_full()
+                        .bg(palette.accent),
+                )
+            })
+            .child(Icon::new(icon).size(px(16.)).text_color(colour))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(entry.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(palette.ink3)
+                            .truncate()
+                            .child(if pinned {
+                                tr!(
+                                    format!("Runs at start · {details}"),
+                                    format!("Выполняется при запуске · {details}")
+                                )
+                            } else {
+                                details
+                            }),
+                    ),
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.choose_config(path.clone(), window, cx)
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// The pinned row's place when there is no autoexec.cfg: makes one.
+    fn create_autoexec_row(palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .id("create-autoexec")
+            .h(sc(46.))
+            .px_3()
+            .gap_2p5()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_color(palette.ink3)
+            .hover(|d| d.bg(palette.hover).text_color(palette.ink2))
+            .child(Icon::new(IconName::Plus).size(px(16.)))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(tr!("Create autoexec.cfg", "Создать autoexec.cfg")),
+                    )
+                    .child(div().text_xs().truncate().child(tr!(
+                        "The game runs it at start: the place for your settings",
+                        "Игра выполняет его при запуске: место для своих настроек"
+                    ))),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                let Some(install) = this.install.clone() else {
+                    return;
+                };
+                match files::create_autoexec(&install.base()) {
+                    Ok(path) => {
+                        this.scan_files();
+                        this.choose_config(path, window, cx);
+                    }
+                    Err(e) => this.notify_error(tr!(
+                        format!("autoexec.cfg could not be created: {e}"),
+                        format!("Не удалось создать autoexec.cfg: {e}")
+                    )),
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// A heading of the list; `open` adds the arrow of a group that folds.
+    fn config_heading(text: String, open: Option<bool>, palette: &Palette) -> AnyElement {
+        h_flex()
+            .h(sc(30.))
+            .px_3()
+            .pt_2()
+            .gap_1()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(palette.ink3)
+            .child(text)
+            .when_some(open, |d, open| {
+                d.child(div().flex_1()).child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(14.)),
+                )
+            })
+            .into_any_element()
     }
 
     fn render_config_preview(

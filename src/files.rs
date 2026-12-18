@@ -95,8 +95,53 @@ pub fn config_role(name: &str) -> ConfigRole {
     }
 }
 
-/// A config's text, at most `limit` bytes of it; Quake's files are Latin-1
-/// at worst, so invalid UTF-8 is shown replaced rather than refused.
+/// The configs as the Configs page lists them: `autoexec.cfg` pinned on
+/// top, the player's own (the mode configs among them), then the ones the
+/// game writes itself; each list keeps the newest first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConfigGroups {
+    pub autoexec: Option<Entry>,
+    pub own: Vec<Entry>,
+    pub game: Vec<Entry>,
+}
+
+impl ConfigGroups {
+    pub fn of(list: &[Entry]) -> Self {
+        let mut groups = Self::default();
+        for entry in list {
+            match config_role(&entry.name) {
+                ConfigRole::Autoexec => groups.autoexec = Some(entry.clone()),
+                ConfigRole::Written => groups.game.push(entry.clone()),
+                ConfigRole::Mode | ConfigRole::Own => groups.own.push(entry.clone()),
+            }
+        }
+        groups
+    }
+
+    /// The config chosen when none is: autoexec, else the newest own one.
+    pub fn first(&self) -> Option<&Entry> {
+        self.autoexec
+            .as_ref()
+            .or(self.own.first())
+            .or(self.game.first())
+    }
+}
+
+/// Makes an `autoexec.cfg` in `base` (the game runs it at start), unless
+/// there is one.
+pub fn create_autoexec(base: &Path) -> std::io::Result<PathBuf> {
+    let path = base.join("autoexec.cfg");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(b"// Run by the game at start: settings of your own go here.\n")
+        })?;
+    Ok(path)
+}
+
 /// A config's text as the editor takes it: line breaks as `\n`, without the
 /// byte order mark; how the file had them is kept to write it back the same.
 #[derive(Clone, Debug, PartialEq)]
@@ -312,6 +357,42 @@ mod tests {
             .find(|e| e.name == "e.cfg")
             .unwrap();
         assert_eq!(copy_name(&entry).file_name().unwrap(), "e (2).cfg");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn groups_the_configs() {
+        let entry = |name: &str| Entry {
+            path: PathBuf::from(name),
+            name: name.to_owned(),
+            size: 1,
+            modified: SystemTime::UNIX_EPOCH,
+        };
+        let list: Vec<Entry> = [
+            "qzconfig.cfg",
+            "metal.cfg",
+            "ca.cfg",
+            "AutoExec.cfg",
+            "repconfig.cfg",
+        ]
+        .into_iter()
+        .map(entry)
+        .collect();
+        let groups = ConfigGroups::of(&list);
+        let names = |l: &[Entry]| l.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+        assert_eq!(groups.autoexec.as_ref().unwrap().name, "AutoExec.cfg");
+        assert_eq!(names(&groups.own), ["metal.cfg", "ca.cfg"]);
+        assert_eq!(names(&groups.game), ["qzconfig.cfg", "repconfig.cfg"]);
+        assert_eq!(groups.first().unwrap().name, "AutoExec.cfg");
+        let groups = ConfigGroups::of(&list[..1]);
+        assert_eq!(groups.first().unwrap().name, "qzconfig.cfg");
+
+        let dir = std::env::temp_dir().join(format!("qz_launcher_autoexec_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = create_autoexec(&dir).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().starts_with("//"));
+        assert!(create_autoexec(&dir).is_err(), "an existing one is kept");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

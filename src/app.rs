@@ -390,7 +390,9 @@ impl QzApp {
                         .as_ref()
                         .is_some_and(|p| self.configs.iter().any(|c| &c.path == p));
                     if !keep {
-                        let first = self.configs.first().map(|c| c.path.clone());
+                        let first = crate::files::ConfigGroups::of(&self.configs)
+                            .first()
+                            .map(|c| c.path.clone());
                         self.selected_config = None;
                         if let Some(first) = first {
                             self.select_config(first, cx);
