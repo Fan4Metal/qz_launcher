@@ -1,4 +1,4 @@
-//! The look: warm greys with an ember accent, light and dark. GPUI Kit's
+//! The look: warm greys with Quake Live's red, light and dark. GPUI Kit's
 //! own colours come from `assets/theme.json`; what its theme has no field
 //! for (card layers, strokes, the status and mode colours, Quake's colour
 //! codes) is here, picked by the theme's mode.
@@ -166,8 +166,8 @@ impl Palette {
             layer_strong: hexa(0xffffffe0),
             stroke: hexa(0x00000014),
             hover: hexa(0x0000000b),
-            accent: hex(0xc2410c),
-            accent2: hex(0xe8590c),
+            accent: hex(0xc0201a),
+            accent2: hex(0xe23b2e),
             good: hex(0x0f7b3a),
             warn: hex(0xb26b00),
             bad: hex(0xc42b1c),
@@ -186,8 +186,8 @@ impl Palette {
             layer_strong: hexa(0xffffff10),
             stroke: hexa(0xffffff12),
             hover: hexa(0xffffff0b),
-            accent: hex(0xff7a3d),
-            accent2: hex(0xffa040),
+            accent: hex(0xf0463a),
+            accent2: hex(0xff6b4a),
             good: hex(0x4fd18b),
             warn: hex(0xf4b446),
             bad: hex(0xff6a5c),
@@ -288,24 +288,24 @@ pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
     Some(hex(c))
 }
 
-/// The favourite mark: the Q of the app's icon (a ring and a tail cut free
-/// of it), bold for a favourite and thin for the others.
+/// The favourite mark: the Qz of the app's icon (a ring heavier at the bottom
+/// and a lightning z for its tail, cut free of it), bold for a favourite and thin for the others.
 pub fn q_mark(bold: bool) -> gpui_kit::component::Icon {
-    // A letter, not a magnifier: an oval taller than wide, and a tail that
-    // starts deep inside it and leaves through its lower right.
+    // The icon's Q scaled into 24 px: a ring between two ovals, the hole set
+    // higher, and for its tail a bolt of lightning drawn as a z: "Qz". The mask cuts the gap: the tail's
+    // outline, stroked wider.
     const BOLD: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M14.4 12.5 L23 19.8 L19.4 24 L10.8 16.7 Z" fill="#000"/></mask></defs>
-<ellipse cx="11.5" cy="11" rx="7.6" ry="8.4" fill="none" stroke="#000" stroke-width="3.2" mask="url(#m)"/>
-<path d="M13.7 13.3 L21.7 20.1 L19.5 22.7 L11.5 15.9 Z" fill="#000"/>
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></mask></defs>
+<path fill-rule="evenodd" mask="url(#m)" d="M4.3 9.3 a7.7 8.3 0 1 0 15.4 0 a7.7 8.3 0 1 0 -15.4 0 Z M6.9 8.4 a5.1 5.7 0 1 0 10.2 0 a5.1 5.7 0 1 0 -10.2 0 Z"/>
+<path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000"/>
 </svg>"##;
     const THIN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M14 12.9 L22.6 20.2 L19.8 23.6 L11.2 16.3 Z" fill="#000"/></mask></defs>
-<ellipse cx="11.5" cy="11" rx="7.6" ry="8.4" fill="none" stroke="#000" stroke-width="2.2" mask="url(#m)"/>
-<path d="M13.4 13.65 L21.4 20.45 L19.8 22.35 L11.8 15.55 Z" fill="#000"/>
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></mask></defs>
+<path fill-rule="evenodd" mask="url(#m)" d="M4.6 9.3 a7.4 8 0 1 0 14.8 0 a7.4 8 0 1 0 -14.8 0 Z M6.2 8.7 a5.8 6.5 0 1 0 11.6 0 a5.8 6.5 0 1 0 -11.6 0 Z"/>
+<path d="M8.3 11 L16.2 11 L11.5 16.6 L15.4 16.1 L7.4 23.6 L11.2 17.5 L7.8 17.9 L12.2 12.9 L8.3 12.9 Z" fill="#000"/>
 </svg>"##;
     gpui_kit::component::Icon::default().data(if bold { BOLD } else { THIN })
 }
-
 /// `text` in runs of one colour each, Quake's codes read: the text without
 /// the codes, and `(byte range, colour)` for each coloured run.
 pub fn quake_runs(text: &str, palette: &Palette) -> (String, Vec<(std::ops::Range<usize>, Hsla)>) {

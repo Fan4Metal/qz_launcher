@@ -24,7 +24,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 ## Features
 
 - **Server list** from the Steam client: name with Quake colours, mode, country with its flag, map, players with bots apart, ping. Search, filters by mode and by country, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
-- **Favourites**, marked with an orange Q in the list and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
+- **Favourites**, marked in the list with the red Qz of the icon and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
 - **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
@@ -54,7 +54,7 @@ The country row shows the ten countries with the most servers that have players;
 - Favourites, and the players of the chosen server: the A2S queries (`A2S_INFO`, `A2S_PLAYER`) sent to the server itself over UDP.
 - The country: from the server's IP address, in the table of [DB-IP](https://db-ip.com) built into the program (IP to Country Lite, CC BY 4.0); no request is made for it. `tools/geoip.py` rebuilds the table from DB-IP's current month.
 - The flags: PNG images of [flagcdn](https://flagcdn.com), also built into the program (`tools/flags.py`); flags of countries are in the public domain.
-- A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the Q at the start of a row.
+- A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the Qz at the start of a row.
 
 </details>
 

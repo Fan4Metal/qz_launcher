@@ -1,5 +1,5 @@
-//! Procedurally drawn application icon: a dark rounded plate with a Q of
-//! fire, a glowing ring and a bright tail. Dependency-free so that `build.rs` can
+//! Procedurally drawn application icon: a round red badge with a white Qz,
+//! in the manner of Quake Live's. Dependency-free so that `build.rs` can
 //! include this file (`#[path = "src/icon.rs"]`) to produce the `.ico`
 //! embedded in the executable and the PNG the app shows (title bar, About),
 //! so that nothing is rasterised at start-up.
@@ -64,81 +64,131 @@ fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-/// Signed distance to the bar from `a` to `b` with flat ends cut square to
-/// it and `half` of its width on each side (negative inside).
-fn bar(x: f32, y: f32, a: (f32, f32), b: (f32, f32), half: f32) -> f32 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = (dx * dx + dy * dy).sqrt();
-    let (ux, uy) = (dx / len, dy / len);
-    let (px, py) = (x - (a.0 + b.0) / 2.0, y - (a.1 + b.1) / 2.0);
-    let along = (px * ux + py * uy).abs() - len / 2.0;
-    let across = (px * uy - py * ux).abs() - half;
-    let outside = (along.max(0.0).powi(2) + across.max(0.0).powi(2)).sqrt();
-    outside + along.max(across).min(0.0)
+/// Signed distance to a convex or concave polygon (negative inside).
+fn polygon(x: f32, y: f32, v: &[(f32, f32)]) -> f32 {
+    let mut d = f32::MAX;
+    let mut inside = false;
+    let mut j = v.len() - 1;
+    for i in 0..v.len() {
+        d = d.min(segment(x, y, v[j], v[i]));
+        let (a, b) = (v[i], v[j]);
+        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+        j = i;
+    }
+    if inside { -d } else { d }
+}
+
+/// The badge's red at height `y`: bright at the top, deep at the bottom.
+fn badge_colour(y: f32) -> Rgba {
+    mix(hex(0xd8352a), hex(0x6e0d09), smoothstep(0.1, 0.92, y))
 }
 
 /// The colour of the icon at `(x, y)`, both in 0..1 of the icon's side;
 /// `px` is the size of a pixel of the layer drawn, in the same units.
 ///
-/// A dark plate lit from above, on it a Q of fire: a ring (the zero of
-/// Quake Zero) and a bright bar through its lower right, parted from the
-/// ring by a gap of the plate's colour. A soft shadow under the plate.
-/// Layers of 24 px and less draw the strokes thicker, so they still read
-/// at 16.
+/// A round red badge in the manner of Quake Live's: lit from above, with a
+/// light rim and a gloss over its upper half. On it a white Qz: a ring
+/// heavier at the bottom (the Q, and the zero of Quake Zero) and for its
+/// tail a bolt of lightning drawn as a z, parted from the ring by a gap of
+/// the badge's red. A soft shadow under the badge and under the Q. Layers of 24 px and
+/// less draw the strokes thicker and leave out the gloss, so they still
+/// read at 16.
 fn sample(x: f32, y: f32, px: f32) -> Rgba {
     // A pixel-wide edge: crisp in every layer.
     let cover = |d: f32| (0.5 - d / px).clamp(0.0, 1.0);
     let small = px >= 1.0 / 24.0;
-    let (lo, hi) = (0.06, 0.94);
-    let radius = 0.21;
+    let (bx, by, br) = (0.5, 0.5, 0.45);
     let mut c = [0.0; 4];
 
     // The shadow, soft and below.
-    let shadow = rounded_box(x, y, (lo + 0.02, lo + 0.04), (hi - 0.02, hi + 0.03), radius);
+    let shadow = ((x - bx).powi(2) + (y - by - 0.025).powi(2)).sqrt() - br;
     c = over(
         c,
-        with_alpha(hex(0x000000), 0.30 * smoothstep(0.05, -0.03, shadow)),
+        with_alpha(hex(0x000000), 0.32 * smoothstep(0.05, -0.03, shadow)),
     );
 
-    // The plate: a lit rim, warm charcoal lighter at the top.
-    let plate = rounded_box(x, y, (lo, lo), (hi, hi), radius);
-    c = over(c, with_alpha(hex(0x5a524b), cover(plate)));
-    let inner = rounded_box(x, y, (lo + px, lo + px), (hi - px, hi - px), radius - px);
-    let t = (y - lo) / (hi - lo);
-    let plate_colour = mix(hex(0x3b3530), hex(0x16120f), t);
-    c = over(c, with_alpha(plate_colour, cover(inner)));
-
-    // The ring, a little up and left to leave room for the tail.
-    let (cx, cy) = (0.465, 0.455);
-    let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+    // The badge: a rim lighter at the top, the red inside it.
+    let disc = ((x - bx).powi(2) + (y - by).powi(2)).sqrt() - br;
+    let rim = if small { px } else { 0.022 };
+    c = over(
+        c,
+        with_alpha(mix(hex(0xff7a5c), hex(0x4a0705), y), cover(disc)),
+    );
+    let inner = disc + rim;
+    let red = badge_colour(y);
+    c = over(c, with_alpha(red, cover(inner)));
     if !small {
-        let glow = 0.14 * smoothstep(0.40, 0.2, d);
-        c = over(c, with_alpha(hex(0xff6a1a), glow * cover(inner).min(1.0)));
+        // The gloss: a pale lens over the upper half, fading downwards.
+        let lens = (((x - bx) / 0.36).powi(2) + ((y - 0.30) / 0.24).powi(2)).sqrt() - 1.0;
+        let fade = smoothstep(0.55, 0.12, y);
+        c = over(
+            c,
+            with_alpha(
+                hex(0xffffff),
+                0.17 * fade * smoothstep(0.05, -0.4, lens) * cover(inner),
+            ),
+        );
     }
-    let (ring_r, ring_half) = if small { (0.255, 0.085) } else { (0.245, 0.06) };
-    let ring = (d - ring_r).abs() - ring_half;
-    // Amber at the top left to red at the bottom right.
-    let along = ((x - 0.2) + (y - 0.2)) / 1.1;
+
+    // The Q's geometry: the ring a little up to leave room for the tail,
+    // which runs straight down from inside it through its bottom. The ring
+    // is the space between two ovals, the inner one set higher: thin at the
+    // top and heavier at the bottom, like a crescent closed at the top.
+    let oval = |x: f32, y: f32, cy: f32, rx: f32, ry: f32| {
+        ((((x - 0.5) / rx).powi(2) + ((y - cy) / ry).powi(2)).sqrt() - 1.0) * rx.min(ry)
+    };
+    let ring_at = |x: f32, y: f32| {
+        let (outer, hole) = if small {
+            (oval(x, y, 0.44, 0.27, 0.29), oval(x, y, 0.42, 0.135, 0.15))
+        } else {
+            (oval(x, y, 0.44, 0.25, 0.27), oval(x, y, 0.41, 0.165, 0.185))
+        };
+        outer.max(-hole)
+    };
+    // The tail is a bolt of lightning drawn as a z, so that the mark reads
+    // "Qz": the z's top stroke inside the ring, its diagonal across the
+    // ring's bottom to a jag, and from the jag a spike to a point below.
+    let tail_shape = |x: f32, y: f32| {
+        let bolt = polygon(
+            x,
+            y,
+            &[
+                (0.38, 0.495),
+                (0.635, 0.495),
+                (0.485, 0.675),
+                (0.61, 0.66),
+                (0.35, 0.905),
+                (0.475, 0.705),
+                (0.365, 0.72),
+                (0.505, 0.555),
+                (0.38, 0.555),
+            ],
+        );
+        if small { bolt - 0.014 } else { bolt }
+    };
+
+    // Their shadow, a little down: depth on the red.
+    let (dx, dy) = (x, y - 0.018);
+    let q_shadow = ring_at(dx, dy).min(tail_shape(dx, dy));
     c = over(
         c,
-        with_alpha(mix(hex(0xffb347), hex(0xe8402a), along), cover(ring)),
+        with_alpha(
+            hex(0x2a0402),
+            0.45 * smoothstep(0.02, -0.01, q_shadow) * cover(inner),
+        ),
     );
 
-    // The tail: from inside the ring out across its lower right, cut free
-    // of the ring by a gap, brighter than the ring.
-    let (a, b) = ((0.56, 0.585), (0.815, 0.835));
-    let half = if small { 0.08 } else { 0.058 };
-    let tail = bar(x, y, a, b, half);
-    let gap = if small { px } else { 0.03 };
-    c = over(
-        c,
-        with_alpha(plate_colour, cover(tail - gap).min(cover(inner))),
-    );
-    let k = ((x - a.0) + (y - a.1)) / ((b.0 - a.0) + (b.1 - a.1));
-    c = over(
-        c,
-        with_alpha(mix(hex(0xffc15a), hex(0xff4a22), k), cover(tail)),
-    );
+    // White to a cool grey downwards, like polished metal.
+    let white = mix(hex(0xffffff), hex(0xd3cdca), smoothstep(0.2, 0.85, y));
+    c = over(c, with_alpha(white, cover(ring_at(x, y))));
+
+    // The gap in the badge's red, then the tail over it.
+    let tail = tail_shape(x, y);
+    let gap = if small { px } else { 0.026 };
+    c = over(c, with_alpha(red, cover(tail - gap).min(cover(inner))));
+    c = over(c, with_alpha(white, cover(tail)));
     c
 }
 /// Straight (non-premultiplied) RGBA pixels, `size * size * 4` bytes, row
