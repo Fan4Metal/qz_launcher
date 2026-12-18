@@ -329,6 +329,23 @@ impl QzApp {
                     )
                 })
                 .into_any_element(),
+            // Nothing to offer to a folder without the game: no release
+            // passes the filter (there is no stable 4.x yet).
+            (None, true) if installed.is_none() && !self.releases.is_empty() => div()
+                .text_sm()
+                .text_color(palette.ink2)
+                .child(if self.prefs.experimental {
+                    tr!(
+                        "No version can be installed from here yet",
+                        "Пока нет версии, которую можно установить отсюда"
+                    )
+                } else {
+                    tr!(
+                        "There is no stable version to install yet: turn on experimental versions, or choose one in the list",
+                        "Стабильной версии для установки пока нет: включите экспериментальные версии или выберите версию в списке"
+                    )
+                })
+                .into_any_element(),
             (None, true) => h_flex()
                 .gap_2()
                 .text_sm()
