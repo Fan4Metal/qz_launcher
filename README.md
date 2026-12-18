@@ -23,8 +23,8 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 ## Features
 
-- **Server list** from the Steam client: name with Quake colours, mode, map, players with bots apart, ping. Search, mode filters, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
-- **Favourites**, asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
+- **Server list** from the Steam client: name with Quake colours, mode, country, map, players with bots apart, ping. Search, filters by mode and by country, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
+- **Favourites**, marked with an orange Q in the list and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
 - **Server card** with the players' names, scores and time on the server, the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
@@ -43,13 +43,16 @@ At the first start the launcher looks for the game where it is usually installed
 
 The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come.
 
-Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode filters count the servers with real players.
+Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode and country filters count the servers with real players.
+
+The country row shows the ten countries with the most servers that have players; **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once; the choice is kept between runs. The search also finds a country by its name.
 
 <details><summary>Where the data comes from</summary>
 
 - The list: `ISteamMatchmakingServers::RequestInternetServerList` of `steamclient64.dll` from the Steam folder, for Quake Live's app id 282440.
 - Favourites, and the players of the chosen server: the A2S queries (`A2S_INFO`, `A2S_PLAYER`) sent to the server itself over UDP.
-- A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the star of a row.
+- The country: from the server's IP address, in the table of [DB-IP](https://db-ip.com) built into the program (IP to Country Lite, CC BY 4.0); no request is made for it. `tools/geoip.py` rebuilds the table from DB-IP's current month.
+- A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the Q at the start of a row.
 
 </details>
 
@@ -88,7 +91,7 @@ The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launch
 
 ## Network and privacy
 
-The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
+The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players. The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
 
 ## Building
 
@@ -104,7 +107,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 
 - `main.rs` — start, key bindings, the command line modes.
 - `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About.
-- `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting.
+- `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
 - `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs.
 - `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
 
@@ -117,6 +120,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - [serde](https://serde.rs/) — settings and the GitHub answers.
 - [smol](https://crates.io/crates/smol) — the channel from the background threads.
 - [windows-sys](https://crates.io/crates/windows-sys) — WinHTTP, the Recycle Bin, Explorer and other Windows calls.
+- [DB-IP](https://db-ip.com) — IP Geolocation by DB-IP: the countries of the servers (IP to Country Lite, CC BY 4.0).
 
 QZ Launcher is not affiliated with the Quake Zero project, Quake Club, id Software or Bethesda.
 

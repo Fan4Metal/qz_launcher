@@ -258,6 +258,24 @@ pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
     Some(hex(c))
 }
 
+/// The favourite mark: the Q of the app's icon (a ring and a tail cut free
+/// of it), bold for a favourite and thin for the others.
+pub fn q_mark(bold: bool) -> gpui_kit::component::Icon {
+    // A letter, not a magnifier: an oval taller than wide, and a tail that
+    // starts deep inside it and leaves through its lower right.
+    const BOLD: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M14.4 12.5 L23 19.8 L19.4 24 L10.8 16.7 Z" fill="#000"/></mask></defs>
+<ellipse cx="11.5" cy="11" rx="7.6" ry="8.4" fill="none" stroke="#000" stroke-width="3.2" mask="url(#m)"/>
+<path d="M13.7 13.3 L21.7 20.1 L19.5 22.7 L11.5 15.9 Z" fill="#000"/>
+</svg>"##;
+    const THIN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<defs><mask id="m"><rect width="24" height="24" fill="#fff"/><path d="M14 12.9 L22.6 20.2 L19.8 23.6 L11.2 16.3 Z" fill="#000"/></mask></defs>
+<ellipse cx="11.5" cy="11" rx="7.6" ry="8.4" fill="none" stroke="#000" stroke-width="2.2" mask="url(#m)"/>
+<path d="M13.4 13.65 L21.4 20.45 L19.8 22.35 L11.8 15.55 Z" fill="#000"/>
+</svg>"##;
+    gpui_kit::component::Icon::default().data(if bold { BOLD } else { THIN })
+}
+
 /// `text` in runs of one colour each, Quake's codes read: the text without
 /// the codes, and `(byte range, colour)` for each coloured run.
 pub fn quake_runs(text: &str, palette: &Palette) -> (String, Vec<(std::ops::Range<usize>, Hsla)>) {

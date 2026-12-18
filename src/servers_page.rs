@@ -15,9 +15,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, ServerTab};
+use crate::geo::Country;
 use crate::servers::{self, Mode, Server, SortKey, Source};
 use crate::steam;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, q_mark};
 
 const ROW_HEIGHT: f32 = 38.;
 
@@ -183,6 +184,28 @@ impl QzApp {
         cx.notify();
     }
 
+    /// Adds `country` to the filter or takes it out; `None` clears it.
+    fn toggle_country(&mut self, country: Option<Country>, cx: &mut Context<Self>) {
+        match country {
+            None => self.filter.countries.clear(),
+            Some(c) => match self.filter.countries.iter().position(|x| *x == c) {
+                Some(at) => {
+                    self.filter.countries.remove(at);
+                }
+                None => self.filter.countries.push(c),
+            },
+        }
+        self.prefs.countries = self
+            .filter
+            .countries
+            .iter()
+            .map(|c| c.code().to_owned())
+            .collect();
+        self.prefs.save();
+        self.rebuild_servers();
+        cx.notify();
+    }
+
     fn set_flags(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
         f(&mut self.filter);
         self.prefs.hide_empty = self.filter.hide_empty;
@@ -335,6 +358,8 @@ impl QzApp {
             })
             .collect();
 
+        let country_row = self.render_country_row(palette, cx);
+
         let filter = self.filter.clone();
         let weak = cx.entity().downgrade();
         let flags = Button::new("filters")
@@ -436,6 +461,7 @@ impl QzApp {
             )
             .when(tab == ServerTab::All, |d| {
                 d.child(h_flex().gap_1p5().flex_wrap().children(chips))
+                    .child(country_row)
             });
 
         let header = self.render_header_row(palette, cx);
@@ -517,6 +543,136 @@ impl QzApp {
             )
     }
 
+    /// The country chips: the countries with the most servers that have
+    /// players, the ones chosen, and a menu with all the countries listed.
+    fn render_country_row(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        const CHIPS: usize = 10;
+        // (servers with players, all servers) of each country.
+        let mut counts: std::collections::HashMap<Country, (u32, u32)> = Default::default();
+        for s in &self.servers {
+            if let Some(c) = s.country() {
+                let e = counts.entry(c).or_default();
+                e.1 += 1;
+                if s.humans() > 0 {
+                    e.0 += 1;
+                }
+            }
+        }
+        let mut ranked: Vec<(Country, (u32, u32))> = counts.iter().map(|(c, n)| (*c, *n)).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let chosen = self.filter.countries.clone();
+        let mut shown: Vec<Country> = ranked.iter().take(CHIPS).map(|(c, _)| *c).collect();
+        for c in &chosen {
+            if !shown.contains(c) {
+                shown.push(*c);
+            }
+        }
+
+        let chips: Vec<AnyElement> = shown
+            .into_iter()
+            .map(|country| {
+                let on = chosen.contains(&country);
+                let active = counts.get(&country).map_or(0, |n| n.0);
+                let name = country.name();
+                h_flex()
+                    .id(SharedString::from(format!("country-{}", country.code())))
+                    .h(px(26.))
+                    .px_2p5()
+                    .gap_1p5()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .border_1()
+                    .when(on, |d| {
+                        d.bg(palette.tint(palette.accent))
+                            .border_color(palette.accent)
+                            .text_color(palette.accent)
+                    })
+                    .when(!on, |d| {
+                        d.border_color(palette.stroke)
+                            .text_color(palette.ink2)
+                            .hover(|d| d.bg(palette.hover))
+                    })
+                    .child(country.code().to_owned())
+                    .when(active > 0, |d| {
+                        d.child(div().text_color(palette.ink3).child(active.to_string()))
+                    })
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_country(Some(country), cx)),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        // Every country of the list, by name, in a menu.
+        let mut all: Vec<(Country, String, (u32, u32))> =
+            ranked.iter().map(|(c, n)| (*c, c.name(), *n)).collect();
+        all.sort_by(|a, b| a.1.cmp(&b.1));
+        let more = all.len().saturating_sub(CHIPS);
+        let weak = cx.entity().downgrade();
+        let menu_chosen = chosen.clone();
+        let menu = Button::new("countries-more")
+            .small()
+            .ghost()
+            .label(if more > 0 {
+                tr!(format!("More ({more})"), format!("Ещё ({more})"))
+            } else {
+                tr!("All countries", "Все страны").to_owned()
+            })
+            .dropdown_menu(move |mut menu, _, _| {
+                for (country, name, (active, total)) in &all {
+                    let w = weak.clone();
+                    let country = *country;
+                    let label = if *active > 0 {
+                        format!("{name}  ·  {total} ({active})")
+                    } else {
+                        format!("{name}  ·  {total}")
+                    };
+                    menu = menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(menu_chosen.contains(&country))
+                            .on_click(move |_, _, cx| {
+                                w.update(cx, |this, cx| this.toggle_country(Some(country), cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                menu.scrollable(true).max_h(px(420.))
+            });
+
+        h_flex()
+            .gap_1p5()
+            .flex_wrap()
+            .child(
+                div()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .text_color(palette.ink3)
+                    .child(Icon::new(IconName::Globe).size(px(14.))),
+            )
+            .children(chips)
+            .when(!counts.is_empty(), |d| d.child(menu))
+            .when(!chosen.is_empty(), |d| {
+                d.child(
+                    Button::new("countries-clear")
+                        .small()
+                        .ghost()
+                        .icon(IconName::X)
+                        .tooltip(tr!("Show all countries", "Показать все страны"))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_country(None, cx))),
+                )
+            })
+    }
+
     fn render_header_row(
         &mut self,
         palette: &Palette,
@@ -558,7 +714,13 @@ impl QzApp {
                 SortKey::Mode,
                 cx,
             )))
-            .child(div().w(px(130.)).flex_none().child(cell(
+            .child(div().w(px(52.)).flex_none().child(cell(
+                "h-country",
+                tr!("Country", "Страна"),
+                SortKey::Country,
+                cx,
+            )))
+            .child(div().w(px(118.)).flex_none().child(cell(
                 "h-map",
                 tr!("Map", "Карта"),
                 SortKey::Map,
@@ -592,6 +754,7 @@ impl QzApp {
         let favorite = self.favorites.contains(&addr);
         let mode = server.mode();
         let mode_color = palette.mode(mode);
+        let country = server.country();
         let humans = server.humans();
         let fill = if server.max_players > 0 {
             (server.players as f32 / server.max_players as f32).min(1.0)
@@ -631,15 +794,14 @@ impl QzApp {
                     .flex_none()
                     .flex()
                     .justify_center()
-                    .child(
-                        Icon::new(IconName::Star)
-                            .size(px(15.))
-                            .text_color(if favorite {
-                                palette.warn
-                            } else {
-                                palette.ink3.opacity(0.5)
-                            }),
-                    )
+                    .cursor_pointer()
+                    .text_color(if favorite {
+                        palette.accent
+                    } else {
+                        palette.ink3.opacity(0.55)
+                    })
+                    .when(!favorite, |d| d.hover(|d| d.text_color(palette.accent)))
+                    .child(q_mark(favorite).size(px(17.)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.toggle_favorite(addr, cx);
@@ -685,7 +847,16 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(130.))
+                    .w(px(52.))
+                    .flex_none()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.ink3)
+                    .child(country.map(|c| c.code().to_owned()).unwrap_or_default()),
+            )
+            .child(
+                div()
+                    .w(px(118.))
                     .flex_none()
                     .truncate()
                     .text_color(palette.ink2)
@@ -860,6 +1031,7 @@ impl QzApp {
         let favorite = self.favorites.contains(&addr);
         let mode = server.mode();
         let mode_color = palette.mode(mode);
+        let country = server.country();
         let loading = self.players_loading.contains(&addr);
         let players = self.players.get(&addr).cloned();
 
@@ -998,6 +1170,16 @@ impl QzApp {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(mode.label()),
                             )
+                            .when_some(country, |d, c| {
+                                d.child(
+                                    h_flex()
+                                        .gap_1()
+                                        .text_xs()
+                                        .text_color(palette.ink2)
+                                        .child(Icon::new(IconName::Globe).size(px(12.)))
+                                        .child(c.name()),
+                                )
+                            })
                             .when(server.password, |d| {
                                 d.child(
                                     h_flex()
@@ -1089,13 +1271,13 @@ impl QzApp {
                             .child(
                                 Button::new("favorite")
                                     .outline()
-                                    .icon(IconName::Star)
+                                    .icon(q_mark(favorite))
                                     .tooltip(if favorite {
                                         tr!("Remove from the favourites", "Убрать из избранного")
                                     } else {
                                         tr!("Add to the favourites", "Добавить в избранное")
                                     })
-                                    .when(favorite, |b| b.text_color(palette.warn))
+                                    .when(favorite, |b| b.text_color(palette.accent))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_favorite(addr, cx)
                                     })),

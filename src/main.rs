@@ -14,6 +14,7 @@ mod app;
 mod files;
 mod files_pages;
 mod game;
+mod geo;
 mod icon;
 mod releases;
 mod servers;

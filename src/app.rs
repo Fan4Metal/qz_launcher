@@ -208,6 +208,11 @@ impl QzApp {
                 .iter()
                 .filter_map(|m| Mode::FILTER.iter().copied().find(|f| f.short() == m))
                 .collect(),
+            countries: prefs
+                .countries
+                .iter()
+                .filter_map(|c| crate::geo::Country::parse(c))
+                .collect(),
             hide_empty: prefs.hide_empty,
             hide_full: prefs.hide_full,
             hide_password: prefs.hide_password,

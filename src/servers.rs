@@ -3,6 +3,8 @@
 
 use std::net::SocketAddrV4;
 
+use crate::geo::Country;
+
 /// Where the server came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -53,6 +55,11 @@ impl Server {
     /// A server known only by its address, until it answers.
     pub fn placeholder(addr: SocketAddrV4) -> Self {
         Self::new(addr, Source::Direct)
+    }
+
+    /// The country of the server's address, from the built-in table.
+    pub fn country(&self) -> Option<Country> {
+        crate::geo::country(*self.addr.ip())
     }
 
     pub fn query_addr(&self) -> std::net::SocketAddr {
@@ -251,6 +258,7 @@ pub fn parse_addr(text: &str) -> Option<SocketAddrV4> {
 pub enum SortKey {
     Name,
     Mode,
+    Country,
     Map,
     Players,
     Ping,
@@ -267,6 +275,7 @@ pub fn sort(servers: &mut [Server], key: SortKey, reverse: bool) {
                 .to_lowercase()
                 .cmp(&b.plain_name().to_lowercase()),
             SortKey::Mode => a.mode().cmp(&b.mode()),
+            SortKey::Country => country_key(a).cmp(&country_key(b)),
             SortKey::Map => a.map.cmp(&b.map),
             SortKey::Players => b.humans().cmp(&a.humans()).then(b.players.cmp(&a.players)),
             SortKey::Ping => a.ping.unwrap_or(unknown).cmp(&b.ping.unwrap_or(unknown)),
@@ -279,13 +288,21 @@ pub fn sort(servers: &mut [Server], key: SortKey, reverse: bool) {
     });
 }
 
+/// Servers of no known country after the others.
+fn country_key(server: &Server) -> (bool, Option<Country>) {
+    let country = server.country();
+    (country.is_none(), country)
+}
+
 /// What the list shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filter {
-    /// Words looked for in the name, the map and the address.
+    /// Words looked for in the name, the map, the address and the country.
     pub search: String,
     /// The modes shown; empty shows all.
     pub modes: Vec<Mode>,
+    /// The countries shown; empty shows all.
+    pub countries: Vec<Country>,
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
@@ -305,16 +322,27 @@ impl Filter {
         if !self.modes.is_empty() && !self.modes.contains(&server.mode().group()) {
             return false;
         }
+        if !self.countries.is_empty()
+            && !server
+                .country()
+                .is_some_and(|c| self.countries.contains(&c))
+        {
+            return false;
+        }
         let search = self.search.trim().to_lowercase();
         if search.is_empty() {
             return true;
         }
         let hay = format!(
-            "{} {} {} {}",
+            "{} {} {} {} {}",
             server.plain_name().to_lowercase(),
             server.map,
             server.addr,
-            server.mode().short().to_lowercase()
+            server.mode().short().to_lowercase(),
+            server
+                .country()
+                .map(|c| c.name().to_lowercase())
+                .unwrap_or_default()
         );
         search.split_whitespace().all(|word| hay.contains(word))
     }
@@ -397,5 +425,18 @@ mod tests {
         s.players = 0;
         f.hide_empty = true;
         assert!(!f.accepts(&s));
+    }
+
+    #[test]
+    fn filters_by_country() {
+        let us = Server::new("8.8.8.8:27960".parse().unwrap(), Source::Steam);
+        let ru = Server::new("77.88.8.8:27960".parse().unwrap(), Source::Steam);
+        let mut f = Filter::default();
+        assert!(f.accepts(&us) && f.accepts(&ru));
+        f.countries = vec![Country::parse("RU").unwrap()];
+        assert!(!f.accepts(&us));
+        assert!(f.accepts(&ru));
+        f.countries.push(Country::parse("US").unwrap());
+        assert!(f.accepts(&us));
     }
 }

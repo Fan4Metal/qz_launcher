@@ -112,6 +112,8 @@ pub struct Prefs {
     pub hide_password: bool,
     /// The modes of the server filter, by short name; empty shows all.
     pub modes: Vec<String>,
+    /// The countries of the server filter, by ISO code; empty shows all.
+    pub countries: Vec<String>,
     pub window: Option<Placement>,
 }
 
@@ -131,6 +133,7 @@ impl Default for Prefs {
             hide_full: false,
             hide_password: false,
             modes: Vec::new(),
+            countries: Vec::new(),
             window: None,
         }
     }

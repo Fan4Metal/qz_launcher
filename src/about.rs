@@ -119,6 +119,17 @@ impl Render for AboutView {
                                         cx.open_url("https://github.com/foressssst/quakezero")
                                     }),
                             ),
+                    )
+                    // DB-IP's licence (CC BY 4.0) asks for this credit.
+                    .child(
+                        Button::new("dbip")
+                            .link()
+                            .xsmall()
+                            .label(tr!(
+                                "Server countries: IP Geolocation by DB-IP (CC BY 4.0)",
+                                "Страны серверов: IP Geolocation by DB-IP (CC BY 4.0)"
+                            ))
+                            .on_click(|_, _, cx| cx.open_url("https://db-ip.com")),
                     ),
             )
             .child(div().w_full().h(px(1.)).bg(palette.stroke))
