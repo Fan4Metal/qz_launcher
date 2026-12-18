@@ -87,6 +87,10 @@ pub struct QzApp {
     pub icon: Arc<Image>,
     notices: Vec<Notification>,
     title: String,
+    /// The window's own focus, so that its keys work before anything is
+    /// clicked; taken in the first frame.
+    focus: FocusHandle,
+    focus_first: bool,
 
     // Servers.
     pub servers: Vec<Server>,
@@ -228,6 +232,8 @@ impl QzApp {
             )),
             notices: Vec::new(),
             title: String::new(),
+            focus: cx.focus_handle(),
+            focus_first: true,
             servers: Vec::new(),
             shown: Vec::new(),
             sort: (SortKey::Players, false),
@@ -503,7 +509,7 @@ impl QzApp {
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(tr!("About", "О программе"))
-                .width(px(420.))
+                .width(px(500.))
                 .child(view.clone())
         });
     }
@@ -910,6 +916,9 @@ impl Render for QzApp {
             window.push_notification(note, cx);
         }
         self.update_title(window);
+        if std::mem::take(&mut self.focus_first) {
+            window.focus(&self.focus, cx);
+        }
         let font_family = cx.theme().font_family.clone();
 
         let page: AnyElement = match self.prefs.page {
@@ -921,6 +930,7 @@ impl Render for QzApp {
 
         v_flex()
             .id("qz-root")
+            .track_focus(&self.focus)
             .key_context(crate::CONTEXT)
             .size_full()
             .bg(cx.theme().background)

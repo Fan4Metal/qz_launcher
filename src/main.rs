@@ -60,9 +60,10 @@ fn print_servers(list: steam::List) {
         let _ = match event {
             steam::Event::Server(s) => writeln!(
                 std::io::stdout(),
-                "{:>6} ms  {:21} {:2}/{:2} b{} {:12} {:20} [{}] {}",
+                "{:>6} ms  {:21} q{:5} {:2}/{:2} b{} {:12} {:20} [{}] {}",
                 t.elapsed().as_millis(),
                 s.addr.to_string(),
+                s.query_port,
                 s.players,
                 s.max_players,
                 s.bots,

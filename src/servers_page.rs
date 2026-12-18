@@ -545,35 +545,39 @@ impl QzApp {
             .font_weight(FontWeight::SEMIBOLD)
             .border_b_1()
             .border_color(palette.stroke)
-            .child(div().w(px(22.)))
+            .child(div().w(px(22.)).flex_none())
             .child(div().flex_1().min_w_0().child(cell(
                 "h-name",
                 tr!("Server", "Сервер"),
                 SortKey::Name,
                 cx,
             )))
-            .child(
-                div()
-                    .w(px(78.))
-                    .child(cell("h-mode", tr!("Mode", "Режим"), SortKey::Mode, cx)),
-            )
-            .child(
-                div()
-                    .w(px(130.))
-                    .child(cell("h-map", tr!("Map", "Карта"), SortKey::Map, cx)),
-            )
-            .child(div().w(px(84.)).child(cell(
+            .child(div().w(px(78.)).flex_none().child(cell(
+                "h-mode",
+                tr!("Mode", "Режим"),
+                SortKey::Mode,
+                cx,
+            )))
+            .child(div().w(px(130.)).flex_none().child(cell(
+                "h-map",
+                tr!("Map", "Карта"),
+                SortKey::Map,
+                cx,
+            )))
+            .child(div().w(px(84.)).flex_none().child(cell(
                 "h-players",
                 tr!("Players", "Игроки"),
                 SortKey::Players,
                 cx,
             )))
-            .child(div().w(px(52.)).flex().justify_end().child(cell(
-                "h-ping",
-                tr!("Ping", "Пинг"),
-                SortKey::Ping,
-                cx,
-            )))
+            .child(
+                div()
+                    .w(px(52.))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .child(cell("h-ping", tr!("Ping", "Пинг"), SortKey::Ping, cx)),
+            )
     }
 
     fn render_server_row(
@@ -598,6 +602,7 @@ impl QzApp {
         h_flex()
             .id(("server", row))
             .relative()
+            .w_full()
             .h(px(ROW_HEIGHT))
             .px_3()
             .gap_3()
@@ -623,6 +628,7 @@ impl QzApp {
                 div()
                     .id(("star", row))
                     .w(px(22.))
+                    .flex_none()
                     .flex()
                     .justify_center()
                     .child(
@@ -664,7 +670,7 @@ impl QzApp {
                     ),
             )
             .child(
-                div().w(px(78.)).child(
+                div().w(px(78.)).flex_none().flex().child(
                     div()
                         .px_1p5()
                         .py_0p5()
@@ -680,6 +686,7 @@ impl QzApp {
             .child(
                 div()
                     .w(px(130.))
+                    .flex_none()
                     .truncate()
                     .text_color(palette.ink2)
                     .child(server.map.clone()),
@@ -687,6 +694,7 @@ impl QzApp {
             .child(
                 v_flex()
                     .w(px(84.))
+                    .flex_none()
                     .gap_1()
                     .child(
                         h_flex()
@@ -707,10 +715,15 @@ impl QzApp {
                                     .child(format!("/ {}", server.max_players)),
                             )
                             .when(server.bots > 0, |d| {
-                                d.child(div().text_xs().text_color(palette.ink3).child(tr!(
-                                    format!("+{}b", server.bots),
-                                    format!("+{}б", server.bots)
-                                )))
+                                d.child(
+                                    h_flex()
+                                        .ml_0p5()
+                                        .gap_0p5()
+                                        .text_xs()
+                                        .text_color(palette.ink3)
+                                        .child(Icon::new(IconName::Bot).size(px(12.)))
+                                        .child(server.bots.to_string()),
+                                )
                             }),
                     )
                     .child(
@@ -731,6 +744,7 @@ impl QzApp {
             .child(
                 div()
                     .w(px(52.))
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .font_weight(FontWeight::MEDIUM)

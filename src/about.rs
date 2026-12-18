@@ -83,7 +83,7 @@ impl Render for AboutView {
                         format!("Version {}", crate::VERSION),
                         format!("Версия {}", crate::VERSION)
                     )))
-                    .child(div().text_sm().text_color(palette.ink2).child(tr!(
+                    .child(div().text_sm().text_color(palette.ink2).text_center().child(tr!(
                         "A fast launcher for Quake Zero: servers, updates, demos and configs",
                         "Быстрый лаунчер Quake Zero: серверы, обновления, демки и конфиги"
                     ))),

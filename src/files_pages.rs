@@ -326,6 +326,7 @@ impl QzApp {
         h_flex()
             .id(("demo", row))
             .relative()
+            .w_full()
             .h(px(40.))
             .px_3()
             .gap_3()
@@ -362,6 +363,7 @@ impl QzApp {
             .child(
                 div()
                     .w(px(56.))
+                    .flex_none()
                     .text_xs()
                     .text_color(palette.ink3)
                     .child(entry.extension()),
@@ -369,12 +371,14 @@ impl QzApp {
             .child(
                 div()
                     .w(px(130.))
+                    .flex_none()
                     .text_color(palette.ink2)
                     .child(files::local_time(entry.modified)),
             )
             .child(
                 div()
                     .w(px(80.))
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .text_color(palette.ink3)
