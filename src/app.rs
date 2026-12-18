@@ -106,6 +106,8 @@ pub struct QzApp {
     pub steam_fresh: bool,
     pub steam_at: Option<Instant>,
     pub selected_server: Option<SocketAddrV4>,
+    /// The server list is too narrow for every column (set while drawing).
+    pub servers_compact: bool,
     pub players: HashMap<SocketAddrV4, Result<Vec<a2s::Player>, String>>,
     pub players_loading: HashSet<SocketAddrV4>,
     pub server_search: Entity<InputState>,
@@ -250,6 +252,7 @@ impl QzApp {
             steam_fresh: false,
             steam_at: None,
             selected_server: None,
+            servers_compact: false,
             players: HashMap::new(),
             players_loading: HashSet::new(),
             server_search,

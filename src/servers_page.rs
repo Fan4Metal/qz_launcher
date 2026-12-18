@@ -15,12 +15,15 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, ServerTab};
+use crate::flags;
 use crate::geo::Country;
 use crate::servers::{self, Mode, Server, SortKey, Source, play_time};
 use crate::steam;
 use crate::theme::{self, Palette, q_mark, sc};
 
 const ROW_HEIGHT: f32 = 38.;
+/// The server card's width, at 14 px (see `theme::sc`).
+const CARD_WIDTH: f32 = 330.;
 
 /// A name in Quake's colours, on one line.
 pub fn quake_text(text: &str, palette: &Palette) -> StyledText {
@@ -278,12 +281,20 @@ impl QzApp {
     pub fn render_servers(
         &mut self,
         palette: &Palette,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let selected = self
             .selected_server
             .and_then(|a| self.servers.iter().find(|s| s.addr == a).cloned());
+        // The list's width: the window less the side bar, the card and the
+        // margins. Too narrow for every column, it drops the map and shows
+        // the country by its flag alone, so the names keep their room.
+        let mut list = window.viewport_size().width - sc(232.) - px(40.);
+        if selected.is_some() {
+            list -= sc(CARD_WIDTH) + px(12.);
+        }
+        self.servers_compact = list < sc(720.);
         h_flex()
             .size_full()
             .gap_3()
@@ -580,7 +591,7 @@ impl QzApp {
                 let name = country.name();
                 h_flex()
                     .id(SharedString::from(format!("country-{}", country.code())))
-                    .h(px(26.))
+                    .h(sc(26.))
                     .px_2p5()
                     .gap_1p5()
                     .rounded_full()
@@ -598,6 +609,7 @@ impl QzApp {
                             .text_color(palette.ink2)
                             .hover(|d| d.bg(palette.hover))
                     })
+                    .children(flags::flag(country, 11.))
                     .child(country.code().to_owned())
                     .when(active > 0, |d| {
                         d.child(div().text_color(palette.ink3).child(active.to_string()))
@@ -619,6 +631,7 @@ impl QzApp {
         let more = all.len().saturating_sub(CHIPS);
         let weak = cx.entity().downgrade();
         let menu_chosen = chosen.clone();
+        let muted = palette.ink3;
         let menu = Button::new("countries-more")
             .small()
             .ghost()
@@ -631,18 +644,25 @@ impl QzApp {
                 for (country, name, (active, total)) in &all {
                     let w = weak.clone();
                     let country = *country;
-                    let label = if *active > 0 {
-                        format!("{name}  ·  {total} ({active})")
+                    let name = SharedString::from(name.clone());
+                    let count = if *active > 0 {
+                        format!("{total} ({active})")
                     } else {
-                        format!("{name}  ·  {total}")
+                        total.to_string()
                     };
                     menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(menu_chosen.contains(&country))
-                            .on_click(move |_, _, cx| {
-                                w.update(cx, |this, cx| this.toggle_country(Some(country), cx))
-                                    .ok();
-                            }),
+                        PopupMenuItem::element(move |_, _| {
+                            h_flex()
+                                .gap_2()
+                                .children(flags::flag(country, 12.))
+                                .child(name.clone())
+                                .child(div().text_color(muted).child(count.clone()))
+                        })
+                        .checked(menu_chosen.contains(&country))
+                        .on_click(move |_, _, cx| {
+                            w.update(cx, |this, cx| this.toggle_country(Some(country), cx))
+                                .ok();
+                        }),
                     );
                 }
                 menu.scrollable(true).max_h(px(420.))
@@ -679,6 +699,8 @@ impl QzApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (key, reverse) = self.sort;
+        let compact = self.servers_compact;
+        let country_width = if compact { sc(24.) } else { sc(64.) };
         let cell = |id: &'static str, label: &'static str, k: SortKey, cx: &mut Context<Self>| {
             let active = key == k;
             h_flex()
@@ -714,18 +736,24 @@ impl QzApp {
                 SortKey::Mode,
                 cx,
             )))
-            .child(div().w(sc(52.)).flex_none().child(cell(
+            .child(div().w(country_width).flex_none().child(cell(
                 "h-country",
-                tr!("Country", "Страна"),
+                if compact {
+                    ""
+                } else {
+                    tr!("Country", "Страна")
+                },
                 SortKey::Country,
                 cx,
             )))
-            .child(div().w(sc(118.)).flex_none().child(cell(
-                "h-map",
-                tr!("Map", "Карта"),
-                SortKey::Map,
-                cx,
-            )))
+            .when(!compact, |d| {
+                d.child(div().w(sc(118.)).flex_none().child(cell(
+                    "h-map",
+                    tr!("Map", "Карта"),
+                    SortKey::Map,
+                    cx,
+                )))
+            })
             .child(div().w(sc(84.)).flex_none().child(cell(
                 "h-players",
                 tr!("Players", "Игроки"),
@@ -762,6 +790,7 @@ impl QzApp {
             0.0
         };
         let unreachable = server.source == Source::Direct && server.ping.is_none();
+        let compact = self.servers_compact;
         h_flex()
             .id(("server", row))
             .relative()
@@ -779,9 +808,9 @@ impl QzApp {
                     div()
                         .absolute()
                         .left_0()
-                        .top(px(10.))
+                        .top((sc(ROW_HEIGHT) - sc(18.)) / 2.)
                         .w(px(3.))
-                        .h(px(18.))
+                        .h(sc(18.))
                         .rounded_full()
                         .bg(palette.accent),
                 )
@@ -846,22 +875,28 @@ impl QzApp {
                 ),
             )
             .child(
-                div()
-                    .w(sc(52.))
+                h_flex()
+                    .w(if compact { sc(24.) } else { sc(64.) })
                     .flex_none()
+                    .gap_1p5()
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(palette.ink3)
-                    .child(country.map(|c| c.code().to_owned()).unwrap_or_default()),
+                    .children(country.and_then(|c| flags::flag(c, 12.)))
+                    .when(!compact, |d| {
+                        d.child(country.map(|c| c.code().to_owned()).unwrap_or_default())
+                    }),
             )
-            .child(
-                div()
-                    .w(sc(118.))
-                    .flex_none()
-                    .truncate()
-                    .text_color(palette.ink2)
-                    .child(server.map.clone()),
-            )
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .w(sc(118.))
+                        .flex_none()
+                        .truncate()
+                        .text_color(palette.ink2)
+                        .child(server.map.clone()),
+                )
+            })
             .child(
                 v_flex()
                     .w(sc(84.))
@@ -1118,7 +1153,7 @@ impl QzApp {
 
         v_flex()
             .id("server-card")
-            .w(sc(330.))
+            .w(sc(CARD_WIDTH))
             .flex_none()
             .h_full()
             .rounded(px(10.))
@@ -1177,7 +1212,12 @@ impl QzApp {
                                         .gap_1()
                                         .text_xs()
                                         .text_color(palette.ink2)
-                                        .child(Icon::new(IconName::Globe).size(px(12.)))
+                                        .child(match flags::flag(c, 12.) {
+                                            Some(flag) => flag,
+                                            None => Icon::new(IconName::Globe)
+                                                .size(sc(12.))
+                                                .into_any_element(),
+                                        })
                                         .child(c.name()),
                                 )
                             })

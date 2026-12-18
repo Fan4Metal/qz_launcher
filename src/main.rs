@@ -13,6 +13,7 @@ mod about;
 mod app;
 mod files;
 mod files_pages;
+mod flags;
 mod game;
 mod geo;
 mod icon;

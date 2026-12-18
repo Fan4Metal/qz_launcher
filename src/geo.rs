@@ -75,6 +75,17 @@ pub fn country(ip: Ipv4Addr) -> Option<Country> {
     (code != *b"ZZ").then_some(Country(code))
 }
 
+/// Every country the table knows.
+#[cfg(test)]
+pub fn all() -> Vec<Country> {
+    let t = table().expect("the geoip table");
+    t.codes
+        .chunks(2)
+        .map(|c| Country([c[0], c[1]]))
+        .filter(|c| c.0 != *b"ZZ")
+        .collect()
+}
+
 /// ISO 3166 codes with the names in English and Russian, sorted by code.
 static NAMES: &[(&str, &str, &str)] = &[
     ("AD", "Andorra", "Андорра"),
