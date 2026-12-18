@@ -25,11 +25,12 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 - **Server list** from the Steam client: name with Quake colours, mode, country, map, players with bots apart, ping. Search, filters by mode and by country, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
 - **Favourites**, marked with an orange Q in the list and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
-- **Server card** with the players' names, scores and time on the server, the tags, the address to copy, and **Connect** (double-click a row does the same).
+- **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
 - **Configs**: preview with syntax colours, copy, edit in Notepad, start the game with a config (`+exec`).
 - **Play** with Vulkan or OpenGL.
+- **Settings** (`Ctrl+,`): the interface language, the font size (13–18, 15 by default; the whole window scales with it), the theme and an extra command line for the game.
 
 ## Installation
 
@@ -76,12 +77,13 @@ Installing downloads the Windows build (about 34 MB) into the game's folder, che
 |---|---|
 | `Ctrl+1` … `Ctrl+4` | Servers, Updates, Demos, Configs |
 | `F5` | Refresh the page |
+| `Ctrl+,` | Settings |
 | `F1` | About |
 | Double-click a server | Connect |
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the theme, the renderer, the favourites and the filters are changed in the window. Extra command line for the game is the `game_args` key of the settings file (for example `"+set r_mode -1"`).
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them. The language, the font size, the theme and an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|
@@ -106,7 +108,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 <details><summary>Source layout</summary>
 
 - `main.rs` — start, key bindings, the command line modes.
-- `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About.
+- `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About; `settings_view.rs` — Settings.
 - `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
 - `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs.
 - `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.

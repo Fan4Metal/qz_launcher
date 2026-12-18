@@ -20,6 +20,7 @@ mod releases;
 mod servers;
 mod servers_page;
 mod settings;
+mod settings_view;
 mod steam;
 mod theme;
 mod update;
@@ -36,7 +37,15 @@ pub const VERSION: &str = env!("APP_VERSION");
 
 actions!(
     qz,
-    [About, Refresh, GoServers, GoUpdates, GoDemos, GoConfigs]
+    [
+        About,
+        OpenSettings,
+        Refresh,
+        GoServers,
+        GoUpdates,
+        GoDemos,
+        GoConfigs
+    ]
 );
 
 /// The key context of the app's view.
@@ -45,6 +54,7 @@ pub const CONTEXT: &str = "QzLauncher";
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("f1", About, Some(CONTEXT)),
+        KeyBinding::new("ctrl-,", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("f5", Refresh, Some(CONTEXT)),
         KeyBinding::new("ctrl-1", GoServers, Some(CONTEXT)),
         KeyBinding::new("ctrl-2", GoUpdates, Some(CONTEXT)),
@@ -128,6 +138,7 @@ fn main() {
 
     let prefs = settings::Prefs::load();
     i18n::set_lang(prefs.lang().resolve());
+    theme::set_font_size(prefs.font_size);
     install_panic_hook();
 
     gpui_kit::application()

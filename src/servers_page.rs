@@ -16,9 +16,9 @@ use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, ServerTab};
 use crate::geo::Country;
-use crate::servers::{self, Mode, Server, SortKey, Source};
+use crate::servers::{self, Mode, Server, SortKey, Source, play_time};
 use crate::steam;
-use crate::theme::{self, Palette, q_mark};
+use crate::theme::{self, Palette, q_mark, sc};
 
 const ROW_HEIGHT: f32 = 38.;
 
@@ -423,7 +423,7 @@ impl QzApp {
                             )),
                     )
                     .child(
-                        div().flex_1().max_w(px(320.)).child(
+                        div().flex_1().max_w(sc(320.)).child(
                             Input::new(&self.server_search)
                                 .small()
                                 .prefix(
@@ -529,7 +529,7 @@ impl QzApp {
             .child(list)
             .child(
                 h_flex()
-                    .h(px(30.))
+                    .h(sc(30.))
                     .px_3()
                     .gap_2()
                     .border_t_1()
@@ -692,7 +692,7 @@ impl QzApp {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sort(k, cx)))
         };
         h_flex()
-            .h(px(32.))
+            .h(sc(32.))
             .mt_2()
             .mx_1p5()
             .px_3()
@@ -701,32 +701,32 @@ impl QzApp {
             .font_weight(FontWeight::SEMIBOLD)
             .border_b_1()
             .border_color(palette.stroke)
-            .child(div().w(px(22.)).flex_none())
+            .child(div().w(sc(22.)).flex_none())
             .child(div().flex_1().min_w_0().child(cell(
                 "h-name",
                 tr!("Server", "Сервер"),
                 SortKey::Name,
                 cx,
             )))
-            .child(div().w(px(78.)).flex_none().child(cell(
+            .child(div().w(sc(78.)).flex_none().child(cell(
                 "h-mode",
                 tr!("Mode", "Режим"),
                 SortKey::Mode,
                 cx,
             )))
-            .child(div().w(px(52.)).flex_none().child(cell(
+            .child(div().w(sc(52.)).flex_none().child(cell(
                 "h-country",
                 tr!("Country", "Страна"),
                 SortKey::Country,
                 cx,
             )))
-            .child(div().w(px(118.)).flex_none().child(cell(
+            .child(div().w(sc(118.)).flex_none().child(cell(
                 "h-map",
                 tr!("Map", "Карта"),
                 SortKey::Map,
                 cx,
             )))
-            .child(div().w(px(84.)).flex_none().child(cell(
+            .child(div().w(sc(84.)).flex_none().child(cell(
                 "h-players",
                 tr!("Players", "Игроки"),
                 SortKey::Players,
@@ -734,7 +734,7 @@ impl QzApp {
             )))
             .child(
                 div()
-                    .w(px(52.))
+                    .w(sc(52.))
                     .flex_none()
                     .flex()
                     .justify_end()
@@ -766,7 +766,7 @@ impl QzApp {
             .id(("server", row))
             .relative()
             .w_full()
-            .h(px(ROW_HEIGHT))
+            .h(sc(ROW_HEIGHT))
             .px_3()
             .gap_3()
             .rounded(px(7.))
@@ -790,7 +790,7 @@ impl QzApp {
             .child(
                 div()
                     .id(("star", row))
-                    .w(px(22.))
+                    .w(sc(22.))
                     .flex_none()
                     .flex()
                     .justify_center()
@@ -832,7 +832,7 @@ impl QzApp {
                     ),
             )
             .child(
-                div().w(px(78.)).flex_none().flex().child(
+                div().w(sc(78.)).flex_none().flex().child(
                     div()
                         .px_1p5()
                         .py_0p5()
@@ -847,7 +847,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(52.))
+                    .w(sc(52.))
                     .flex_none()
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
@@ -856,7 +856,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(118.))
+                    .w(sc(118.))
                     .flex_none()
                     .truncate()
                     .text_color(palette.ink2)
@@ -864,7 +864,7 @@ impl QzApp {
             )
             .child(
                 v_flex()
-                    .w(px(84.))
+                    .w(sc(84.))
                     .flex_none()
                     .gap_1()
                     .child(
@@ -914,7 +914,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(52.))
+                    .w(sc(52.))
                     .flex_none()
                     .flex()
                     .justify_end()
@@ -994,7 +994,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .max_w(px(460.))
+                    .max_w(sc(460.))
                     .text_sm()
                     .text_center()
                     .text_color(palette.ink3)
@@ -1060,9 +1060,8 @@ impl QzApp {
                 v_flex()
                     .gap_0p5()
                     .children(list.into_iter().map(|p| {
-                        let minutes = (p.time / 60.0) as u32;
                         h_flex()
-                            .h(px(24.))
+                            .h(sc(24.))
                             .gap_2()
                             .text_sm()
                             .child(div().flex_1().min_w_0().truncate().child(
@@ -1074,20 +1073,22 @@ impl QzApp {
                             ))
                             .child(
                                 div()
-                                    .w(px(40.))
+                                    .w(sc(40.))
                                     .flex()
                                     .justify_end()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(p.score.to_string()),
                             )
                             .child(
-                                div()
-                                    .w(px(44.))
-                                    .flex()
+                                h_flex()
+                                    .w(sc(84.))
+                                    .flex_none()
                                     .justify_end()
+                                    .gap_1()
                                     .text_xs()
                                     .text_color(palette.ink3)
-                                    .child(tr!(format!("{minutes} min"), format!("{minutes} мин"))),
+                                    .child(Icon::new(IconName::Clock).size(sc(12.)))
+                                    .child(play_time(p.time)),
                             )
                     }))
                     .into_any_element()
@@ -1117,7 +1118,7 @@ impl QzApp {
 
         v_flex()
             .id("server-card")
-            .w(px(330.))
+            .w(sc(330.))
             .flex_none()
             .h_full()
             .rounded(px(10.))

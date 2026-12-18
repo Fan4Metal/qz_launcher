@@ -14,7 +14,7 @@ use gpui_kit::*;
 
 use crate::app::{Msg, QzApp};
 use crate::files::{self, ConfigRole, Entry};
-use crate::theme::Palette;
+use crate::theme::{Palette, sc};
 
 /// The most of a config read for the preview.
 const PREVIEW_LIMIT: usize = 512 * 1024;
@@ -131,7 +131,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .max_w(px(480.))
+                    .max_w(sc(480.))
                     .text_sm()
                     .text_center()
                     .text_color(palette.ink3)
@@ -156,7 +156,7 @@ impl QzApp {
             .p_3()
             .gap_2()
             .child(
-                div().flex_1().max_w(px(360.)).child(
+                div().flex_1().max_w(sc(360.)).child(
                     Input::new(&self.demo_search)
                         .small()
                         .prefix(
@@ -252,7 +252,7 @@ impl QzApp {
         };
 
         let footer = h_flex()
-            .h(px(44.))
+            .h(sc(44.))
             .px_3()
             .gap_2()
             .border_t_1()
@@ -327,7 +327,7 @@ impl QzApp {
             .id(("demo", row))
             .relative()
             .w_full()
-            .h(px(40.))
+            .h(sc(40.))
             .px_3()
             .gap_3()
             .rounded(px(7.))
@@ -362,7 +362,7 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(56.))
+                    .w(sc(56.))
                     .flex_none()
                     .text_xs()
                     .text_color(palette.ink3)
@@ -370,14 +370,14 @@ impl QzApp {
             )
             .child(
                 div()
-                    .w(px(130.))
+                    .w(sc(130.))
                     .flex_none()
                     .text_color(palette.ink2)
                     .child(files::local_time(entry.modified)),
             )
             .child(
                 div()
-                    .w(px(80.))
+                    .w(sc(80.))
                     .flex_none()
                     .flex()
                     .justify_end()
@@ -415,7 +415,7 @@ impl QzApp {
                 h_flex()
                     .id(("config", i))
                     .relative()
-                    .h(px(46.))
+                    .h(sc(46.))
                     .px_3()
                     .gap_2p5()
                     .rounded(px(7.))
@@ -466,7 +466,7 @@ impl QzApp {
             .collect();
 
         let list = v_flex()
-            .w(px(290.))
+            .w(sc(290.))
             .flex_none()
             .h_full()
             .rounded(px(10.))

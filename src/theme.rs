@@ -4,9 +4,10 @@
 //! codes) is here, picked by the theme's mode.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use gpui_kit::component::theme::{Theme, ThemeMode, ThemeSet};
-use gpui_kit::{App, Hsla, Rgba, Window, WindowAppearance, rgb, rgba};
+use gpui_kit::{App, Hsla, Pixels, Rgba, Window, WindowAppearance, px, rgb, rgba};
 
 use crate::servers::Mode;
 
@@ -71,6 +72,29 @@ pub fn install(cx: &mut App) {
     });
 }
 
+/// The sizes the interface was drawn for; `sc` scales them to the font.
+const BASE_FONT: f32 = 14.0;
+/// The interface font size in points, chosen in the settings.
+pub const FONT_SIZES: [u32; 6] = [13, 14, 15, 16, 17, 18];
+pub const DEFAULT_FONT: u32 = 15;
+static FONT: AtomicU32 = AtomicU32::new(DEFAULT_FONT);
+
+pub fn font_size() -> u32 {
+    FONT.load(Relaxed)
+}
+
+/// Sets the font size; `apply` puts it into the theme.
+pub fn set_font_size(size: u32) {
+    let size = size.clamp(FONT_SIZES[0], FONT_SIZES[FONT_SIZES.len() - 1]);
+    FONT.store(size, Relaxed);
+}
+
+/// A length of the layout (a column, a row), drawn for the 14-point font,
+/// scaled to the font chosen.
+pub fn sc(v: f32) -> Pixels {
+    px(v * font_size() as f32 / BASE_FONT)
+}
+
 /// Applies `pref`; the system's choice is read from the window.
 pub fn apply(pref: ThemePref, window: &mut Window, cx: &mut App) {
     let mode = match pref {
@@ -83,6 +107,12 @@ pub fn apply(pref: ThemePref, window: &mut Window, cx: &mut App) {
     };
     // Always: it also loads the app's theme for a mode that is already set.
     Theme::change(mode, Some(window), cx);
+    // The theme's own size comes back with every change: the chosen one
+    // goes over it (Root makes it the window's rem).
+    let theme = Theme::global_mut(cx);
+    theme.font_size = px(font_size() as f32);
+    theme.mono_font_size = px(font_size() as f32 - 1.0);
+    window.refresh();
 }
 
 fn hex(c: u32) -> Hsla {

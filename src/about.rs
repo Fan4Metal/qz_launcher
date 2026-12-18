@@ -1,35 +1,27 @@
-//! About: the program, the author, where the settings are, the language and
-//! the game's extra command line.
+//! About: the program, the author, the credits and where the settings are.
+//! The language and the rest live in the settings dialog (`settings_view.rs`).
 
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Selectable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Sizable, h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::app::QzApp;
-use crate::i18n::LangChoice;
 use crate::theme::Palette;
 
 pub struct AboutView {
-    app: WeakEntity<QzApp>,
     icon: Arc<Image>,
 }
 
 impl AboutView {
-    pub fn new(app: WeakEntity<QzApp>, icon: Arc<Image>) -> Self {
-        Self { app, icon }
+    pub fn new(icon: Arc<Image>) -> Self {
+        Self { icon }
     }
 }
 
 impl Render for AboutView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::get(cx);
-        let current = self
-            .app
-            .upgrade()
-            .map(|a| a.read(cx).prefs.lang())
-            .unwrap_or_default();
         let location = crate::settings::location();
         let settings = location
             .file
@@ -47,22 +39,6 @@ impl Render for AboutView {
                 "Настройки хранятся в профиле пользователя"
             )
         };
-        let languages = LangChoice::ALL.map(|choice| {
-            let app = self.app.clone();
-            let b = Button::new(choice.name())
-                .small()
-                .selected(choice == current)
-                .label(choice.label());
-            let b = if choice == current {
-                b.primary()
-            } else {
-                b.outline()
-            };
-            b.on_click(cx.listener(move |_, _, _, cx| {
-                app.update(cx, |app, cx| app.set_language(choice, cx)).ok();
-                cx.notify();
-            }))
-        });
         let repo = env!("CARGO_PKG_REPOSITORY");
         v_flex()
             .gap_4()
@@ -146,18 +122,6 @@ impl Render for AboutView {
                             .text_center()
                             .child(settings),
                     ),
-            )
-            .child(
-                v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.ink3)
-                            .child(tr!("Interface language", "Язык интерфейса")),
-                    )
-                    .child(h_flex().gap_2().children(languages)),
             )
             .child(
                 div()

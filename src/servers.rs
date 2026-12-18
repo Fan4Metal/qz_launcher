@@ -348,10 +348,38 @@ impl Filter {
     }
 }
 
+/// How long a player has been on the server: "2 h 57 min", "45 min".
+pub fn play_time(seconds: f32) -> String {
+    play_time_in(crate::i18n::lang(), seconds)
+}
+
+fn play_time_in(lang: crate::i18n::Lang, seconds: f32) -> String {
+    let minutes = (seconds.max(0.0) / 60.0) as u32;
+    let (hours, minutes) = (minutes / 60, minutes % 60);
+    let (h, min) = match lang {
+        crate::i18n::Lang::En => ("h", "min"),
+        crate::i18n::Lang::Ru => ("ч", "мин"),
+    };
+    if hours > 0 {
+        format!("{hours} {h} {minutes} {min}")
+    } else {
+        format!("{minutes} {min}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn formats_the_play_time() {
+        use crate::i18n::Lang;
+        assert_eq!(play_time_in(Lang::En, 0.0), "0 min");
+        assert_eq!(play_time_in(Lang::En, 59.0 * 60.0 + 30.0), "59 min");
+        assert_eq!(play_time_in(Lang::En, 3600.0), "1 h 0 min");
+        assert_eq!(play_time_in(Lang::Ru, 177.0 * 60.0), "2 ч 57 мин");
+        assert_eq!(play_time_in(Lang::Ru, -5.0), "0 мин");
+    }
     fn server(name: &str, players: u32, ping: Option<u32>) -> Server {
         let mut s = Server::new("1.2.3.4:27960".parse().unwrap(), Source::Steam);
         s.name = name.into();

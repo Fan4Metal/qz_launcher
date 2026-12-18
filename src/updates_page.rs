@@ -17,7 +17,7 @@ use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, UpdateTask};
 use crate::releases::{self, Release};
-use crate::theme::Palette;
+use crate::theme::{Palette, sc};
 use crate::update::{self, Progress};
 
 impl QzApp {
@@ -358,7 +358,7 @@ impl QzApp {
                 h_flex()
                     .id(SharedString::from(format!("rel-{}", r.tag)))
                     .relative()
-                    .h(px(44.))
+                    .h(sc(44.))
                     .px_3()
                     .gap_2()
                     .rounded(px(7.))
@@ -417,7 +417,7 @@ impl QzApp {
         };
 
         v_flex()
-            .w(px(320.))
+            .w(sc(320.))
             .flex_none()
             .h_full()
             .rounded(px(10.))

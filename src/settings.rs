@@ -95,6 +95,8 @@ pub enum Renderer {
 pub struct Prefs {
     pub theme: String,
     pub language: String,
+    /// The interface font size in points (`theme::FONT_SIZES`).
+    pub font_size: u32,
     /// The game's folder (with `bin` and `baseqz`); empty until found or chosen.
     pub game_dir: String,
     pub renderer: Renderer,
@@ -122,6 +124,7 @@ impl Default for Prefs {
         Self {
             theme: "system".into(),
             language: "system".into(),
+            font_size: crate::theme::DEFAULT_FONT,
             game_dir: String::new(),
             renderer: Renderer::Vulkan,
             experimental: false,

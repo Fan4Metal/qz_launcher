@@ -31,10 +31,11 @@ use crate::i18n::{Lang, LangChoice};
 use crate::releases::{self, Release};
 use crate::servers::{Filter, Mode, Server, SortKey};
 use crate::settings::{Page, Placement, Prefs, Renderer};
+use crate::settings_view::SettingsView;
 use crate::steam;
-use crate::theme::{self, Palette, ThemePref};
+use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::Progress;
-use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, Refresh};
+use crate::{About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh};
 
 /// A result of background work.
 pub enum Msg {
@@ -508,9 +509,8 @@ impl QzApp {
     }
 
     fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let weak = cx.entity().downgrade();
         let icon = self.icon.clone();
-        let view = cx.new(|_| AboutView::new(weak, icon));
+        let view = cx.new(|_| AboutView::new(icon));
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(tr!("About", "О программе"))
@@ -531,7 +531,34 @@ impl QzApp {
         cx.notify();
     }
 
-    fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let args = self.prefs.game_args.clone();
+        let view = cx.new(|cx| SettingsView::new(weak, args, window, cx));
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title(tr!("Settings", "Настройки"))
+                .width(px(520.))
+                .child(view.clone())
+        });
+    }
+
+    pub fn set_font_size(&mut self, size: u32, window: &mut Window, cx: &mut Context<Self>) {
+        theme::set_font_size(size);
+        self.prefs.font_size = theme::font_size();
+        self.prefs.save();
+        theme::apply(self.prefs.theme(), window, cx);
+        cx.notify();
+    }
+
+    pub fn set_game_args(&mut self, args: String) {
+        if args != self.prefs.game_args {
+            self.prefs.game_args = args;
+            self.prefs.save();
+        }
+    }
+
+    pub fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
         self.prefs.theme = pref.name().into();
         self.prefs.save();
         theme::apply(pref, window, cx);
@@ -597,6 +624,16 @@ impl QzApp {
                                 })),
                         )
                         .child(
+                            Button::new("settings")
+                                .ghost()
+                                .small()
+                                .icon(IconName::Settings)
+                                .tooltip(tr!("Settings (Ctrl+,)", "Настройки (Ctrl+,)"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_settings(window, cx)
+                                })),
+                        )
+                        .child(
                             Button::new("about")
                                 .ghost()
                                 .small()
@@ -641,7 +678,7 @@ impl QzApp {
                 h_flex()
                     .id(SharedString::from(format!("nav-{label}")))
                     .relative()
-                    .h(px(40.))
+                    .h(sc(40.))
                     .px_3()
                     .gap_3()
                     .rounded(px(8.))
@@ -703,7 +740,7 @@ impl QzApp {
             .collect();
 
         v_flex()
-            .w(px(232.))
+            .w(sc(232.))
             .flex_none()
             .h_full()
             .gap_3()
@@ -796,7 +833,7 @@ impl QzApp {
         let play_enabled = has_game && self.update.is_none();
         let play = h_flex()
             .id("play")
-            .h(px(46.))
+            .h(sc(46.))
             .w_full()
             .justify_center()
             .gap_2()
@@ -942,6 +979,9 @@ impl Render for QzApp {
             .text_color(palette.ink)
             .font_family(font_family)
             .on_action(cx.listener(|this, _: &About, window, cx| this.open_about(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
             .on_action(cx.listener(|this, _: &GoServers, _, cx| this.set_page(Page::Servers, cx)))
             .on_action(cx.listener(|this, _: &GoUpdates, _, cx| this.set_page(Page::Updates, cx)))
