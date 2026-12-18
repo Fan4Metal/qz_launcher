@@ -963,6 +963,15 @@ impl QzApp {
         let history = self.config_history.is_some();
         let restore = self.render_restore_button(cx);
         let can_edit = matches!(&doc, Some(Ok(_))) && locked.is_none();
+        let separator_color = palette.ink3.opacity(0.35);
+        let separator = move || {
+            div()
+                .flex_none()
+                .w(px(1.))
+                .h(sc(18.))
+                .mx(px(4.))
+                .bg(separator_color)
+        };
         let notepad = entry.path.clone();
         let show = entry.path.clone();
         let duplicate = entry.clone();
@@ -1071,7 +1080,9 @@ impl QzApp {
                                             crate::win::open_in_notepad(&notepad);
                                         }),
                                 )
-                                .children(restore)
+                                // Three groups apart: the file, its history,
+                                // editing and starting.
+                                .child(separator())
                                 .when(!editing, |d| {
                                     d.child(
                                         Button::new("cfg-history")
@@ -1089,6 +1100,8 @@ impl QzApp {
                                                 this.toggle_config_history(cx)
                                             })),
                                     )
+                                    .children(restore)
+                                    .when(!history, |d| d.child(separator()))
                                 })
                                 .when(!editing && !history, |d| {
                                     d.child(
@@ -1138,7 +1151,10 @@ impl QzApp {
                                             })),
                                     )
                                 })
-                                .child(
+                                // Not over the history: there the versions
+                                // are looked at, and the title needs the room.
+                                .when(!history, |d| {
+                                    d.child(
                                     Button::new("cfg-exec")
                                         .primary()
                                         .small()
@@ -1173,7 +1189,8 @@ impl QzApp {
                                                 }
                                             }
                                         })),
-                                ),
+                                    )
+                                }),
                         ),
                 )
                 .when_some(role_text, |d, (text, color)| {
