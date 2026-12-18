@@ -66,6 +66,7 @@ impl SettingsPage {
 pub struct SettingsView {
     app: WeakEntity<QzApp>,
     args: Entity<InputState>,
+    demo_args: Entity<InputState>,
     /// The category list's focus: the dialog gives the focus to its first
     /// stop, which would otherwise be Reset, pressed by a stray Enter.
     focus: FocusHandle,
@@ -76,6 +77,7 @@ impl SettingsView {
     pub fn new(
         app: WeakEntity<QzApp>,
         args: String,
+        demo_args: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -84,11 +86,23 @@ impl SettingsView {
                 .placeholder("+set r_mode -1")
                 .default_value(args)
         });
+        let demo_args = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("+exec demo.cfg")
+                .default_value(demo_args)
+        });
         let weak = app.clone();
-        let subscription = cx.subscribe(&args, move |_, input, event: &InputEvent, cx| {
+        let game = cx.subscribe(&args, move |_, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = input.read(cx).value().to_string();
                 weak.update(cx, |app, _| app.set_game_args(value)).ok();
+            }
+        });
+        let weak = app.clone();
+        let demo = cx.subscribe(&demo_args, move |_, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let value = input.read(cx).value().to_string();
+                weak.update(cx, |app, _| app.set_demo_args(value)).ok();
             }
         });
         // Redrawn as the app changes (an update check answering).
@@ -98,18 +112,20 @@ impl SettingsView {
         Self {
             app,
             args,
+            demo_args,
             focus: cx.focus_handle().tab_stop(true),
-            _subscriptions: std::iter::once(subscription).chain(observe).collect(),
+            _subscriptions: [game, demo].into_iter().chain(observe).collect(),
         }
     }
 
-    /// Reset: the defaults back, the command line's field emptied too.
+    /// Reset: the defaults back, the command lines' fields emptied too.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.app
             .update(cx, |app, cx| app.reset_settings(window, cx))
             .ok();
-        self.args
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        for input in [&self.args, &self.demo_args] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
         cx.notify();
     }
 }
@@ -551,6 +567,40 @@ impl SettingsView {
             },
         );
 
+        const DEMO_RENDERERS: [Option<Renderer>; 3] =
+            [None, Some(Renderer::Vulkan), Some(Renderer::OpenGl)];
+        let demo_renderer = state.prefs.demo_renderer;
+        let demo_renderers = segmented(
+            palette,
+            DEMO_RENDERERS
+                .iter()
+                .map(|&r| Segment {
+                    id: SharedString::from(format!("demo-renderer-{r:?}")),
+                    label: match r {
+                        None => tr!("As the game", "Как у игры"),
+                        Some(Renderer::Vulkan) => "Vulkan",
+                        Some(Renderer::OpenGl) => "OpenGL",
+                    }
+                    .to_owned(),
+                    icon: None,
+                    on: r == demo_renderer,
+                })
+                .collect(),
+            {
+                let app = self.app.clone();
+                move |i, _, cx| {
+                    app.update(cx, |app, cx| app.set_demo_renderer(DEMO_RENDERERS[i], cx))
+                        .ok();
+                }
+            },
+        );
+        let app = self.app.clone();
+        let demo_window = Switch::new("demo-window")
+            .checked(state.prefs.demo_window)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_demo_window(*on, cx)).ok();
+            });
+
         vec![
             section(
                 palette,
@@ -591,6 +641,44 @@ impl SettingsView {
                         div().w(sc(280.)).child(Input::new(&self.args).small()),
                     ),
                 ],
+            ),
+            section(
+                palette,
+                tr!("Demos", "Демки"),
+                vec![
+                    row(
+                        palette,
+                        tr!("In a window", "В окне"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Demos play in a window rather than full screen",
+                                "Демки играют в окне, а не на весь экран"
+                            ),
+                        )),
+                        demo_window,
+                    ),
+                    row(palette, tr!("Renderer", "Рендерер"), None, demo_renderers),
+                    row(
+                        palette,
+                        tr!("Command line", "Командная строка"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Added after the game's, for demos only",
+                                "Добавляется после игровой, только для демок"
+                            ),
+                        )),
+                        div().w(sc(280.)).child(Input::new(&self.demo_args).small()),
+                    ),
+                ],
+            ),
+            note(
+                palette,
+                tr!(
+                    "With any of these, the launcher puts qzconfig.cfg and repconfig.cfg back after the demo, or the game would keep the demo's settings; what is changed in the game during the demo is not kept.",
+                    "С любым из этих параметров лаунчер после демки возвращает qzconfig.cfg и repconfig.cfg, иначе игра оставила бы настройки демки; изменённое в игре во время демки не сохраняется."
+                ),
             ),
         ]
     }

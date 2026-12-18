@@ -41,7 +41,7 @@ impl QzApp {
     pub fn play_demo(&mut self, entry: &Entry, cx: &mut Context<Self>) {
         // `+demo` takes the name under demos/, with the extension (the
         // protocol is in it).
-        self.play(vec!["+demo".into(), entry.name.clone()], cx);
+        self.play_demo_file(entry.name.clone(), cx);
     }
 
     fn ask_delete(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {

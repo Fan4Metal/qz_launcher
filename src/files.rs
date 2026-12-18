@@ -295,13 +295,73 @@ pub fn write_config(path: &Path, text: &str, like: &ConfigText) -> std::io::Resu
     } else {
         bytes.extend_from_slice(text.as_bytes());
     }
+    replace_file(path, &bytes)
+}
+
+/// Writes `bytes` as `path` through a temporary file beside it.
+fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".qznew");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, &bytes)?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+/// The configs the game writes on exit, as they were before a game that is
+/// to leave them alone: a demo with its own settings, whose `+set` values
+/// the game would otherwise save as the player's.
+pub struct Written {
+    base: PathBuf,
+    /// Every such config there was, read or not.
+    existed: Vec<PathBuf>,
+    kept: Vec<(PathBuf, Vec<u8>)>,
+}
+
+impl Written {
+    pub fn keep(base: &Path) -> Self {
+        let existed: Vec<PathBuf> = configs(base)
+            .into_iter()
+            .filter(|c| config_role(&c.name) == ConfigRole::Written)
+            .map(|c| c.path)
+            .collect();
+        let kept = existed
+            .iter()
+            .filter_map(|p| std::fs::read(p).ok().map(|b| (p.clone(), b)))
+            .collect();
+        Self {
+            base: base.to_owned(),
+            existed,
+            kept,
+        }
+    }
+
+    /// Puts back the configs the game changed and removes those it wrote
+    /// anew; how many it put back or removed.
+    pub fn restore(&self) -> usize {
+        let mut count = 0;
+        for (path, bytes) in &self.kept {
+            if std::fs::read(path).ok().as_deref() == Some(bytes.as_slice()) {
+                continue;
+            }
+            match replace_file(path, bytes) {
+                Ok(()) => count += 1,
+                Err(e) => log::warn!("restore {}: {e}", path.display()),
+            }
+        }
+        for entry in configs(&self.base) {
+            if config_role(&entry.name) == ConfigRole::Written
+                && !self.existed.contains(&entry.path)
+            {
+                match std::fs::remove_file(&entry.path) {
+                    Ok(()) => count += 1,
+                    Err(e) => log::warn!("remove {}: {e}", entry.path.display()),
+                }
+            }
+        }
+        count
+    }
 }
 
 /// A free name for a copy of `entry`: `name (2).cfg`, `name (3).cfg`…
@@ -454,6 +514,31 @@ mod tests {
             .find(|e| e.name == "e.cfg")
             .unwrap();
         assert_eq!(copy_name(&entry).file_name().unwrap(), "e (2).cfg");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn puts_the_written_configs_back() {
+        let dir = std::env::temp_dir().join(format!("qz_launcher_written_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("qzconfig.cfg"), b"seta r_fullscreen \"1\"\r\n").unwrap();
+        std::fs::write(dir.join("autoexec.cfg"), b"bind x kill").unwrap();
+        let written = Written::keep(&dir);
+        // What the game does with a demo's `+set r_fullscreen 0`.
+        std::fs::write(dir.join("qzconfig.cfg"), b"seta r_fullscreen \"0\"\r\n").unwrap();
+        std::fs::write(dir.join("repconfig.cfg"), b"seta r_mode \"-1\"").unwrap();
+        std::fs::write(dir.join("autoexec.cfg"), b"bind y kill").unwrap();
+        assert_eq!(written.restore(), 2);
+        let read = |name: &str| std::fs::read(dir.join(name)).ok();
+        assert_eq!(
+            read("qzconfig.cfg").unwrap(),
+            b"seta r_fullscreen \"1\"\r\n"
+        );
+        assert_eq!(read("repconfig.cfg"), None);
+        // The player's own configs are theirs to change.
+        assert_eq!(read("autoexec.cfg").unwrap(), b"bind y kill");
+        assert_eq!(written.restore(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

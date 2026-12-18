@@ -27,10 +27,10 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Favourites**, marked in the list with the red Qz of the icon and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
 - **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same).
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
-- **Demos**: watch, search, show in Explorer, move to the Recycle Bin.
+- **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
-- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme), **Game** (its folder, the renderer, an extra command line) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
+- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme), **Game** (its folder, the renderer, an extra command line; the demos' own options) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
 
 ## Installation
@@ -100,7 +100,7 @@ The help comes from the game's source code, the same text its console shows (in 
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands) and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|

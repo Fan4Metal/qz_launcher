@@ -597,6 +597,15 @@ impl QzApp {
 
     /// Starts the game with `args`.
     pub fn play(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
+        self.start_game(args, false, cx);
+    }
+
+    /// Plays the demo `name` with the demos' own options.
+    pub fn play_demo_file(&mut self, name: String, cx: &mut Context<Self>) {
+        self.start_game(vec!["+demo".into(), name], true, cx);
+    }
+
+    fn start_game(&mut self, args: Vec<String>, demo: bool, cx: &mut Context<Self>) {
         let Some(install) = self.install.clone() else {
             self.notify_error(tr!(
                 "Choose the game's folder first",
@@ -613,7 +622,13 @@ impl QzApp {
             cx.notify();
             return;
         }
-        match install.launch(self.prefs.renderer, &args, &self.prefs.game_args) {
+        let launch = self.prefs.launch(demo);
+        // Read before the game starts, so that nothing it writes is taken
+        // for the player's.
+        let written = launch
+            .keep_configs
+            .then(|| crate::files::Written::keep(&install.base()));
+        match install.launch(launch.renderer, &args, &launch.extra) {
             // The configs copied as they are before the game and again when
             // it quits, so that what it wrote itself shows in their history.
             Ok(mut game) => self.work(move |tx| {
@@ -626,6 +641,10 @@ impl QzApp {
                 };
                 snapshot(crate::history::Source::Outside);
                 let _ = game.wait();
+                if let Some(written) = written {
+                    let count = written.restore();
+                    log::info!("demo's options: {count} written configs put back");
+                }
                 snapshot(crate::history::Source::Game);
                 let _ = tx.send_blocking(Msg::GameExited);
             }),
@@ -726,7 +745,8 @@ impl QzApp {
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
         let args = self.prefs.game_args.clone();
-        let view = cx.new(|cx| SettingsView::new(weak, args, window, cx));
+        let demo_args = self.prefs.demo_args.clone();
+        let view = cx.new(|cx| SettingsView::new(weak, args, demo_args, window, cx));
         // One surface without the dialog's title and margins: the view draws
         // its category column flush with the edges, the cross stays.
         window.open_dialog(cx, move |dialog, _, _| {
@@ -756,6 +776,9 @@ impl QzApp {
         self.set_theme(ThemePref::from_name(&defaults.theme), window, cx);
         self.prefs.renderer = defaults.renderer;
         self.prefs.game_args = defaults.game_args;
+        self.prefs.demo_window = defaults.demo_window;
+        self.prefs.demo_renderer = defaults.demo_renderer;
+        self.prefs.demo_args = defaults.demo_args;
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();
@@ -775,6 +798,25 @@ impl QzApp {
             self.prefs.game_args = args;
             self.prefs.save();
         }
+    }
+
+    pub fn set_demo_args(&mut self, args: String) {
+        if args != self.prefs.demo_args {
+            self.prefs.demo_args = args;
+            self.prefs.save();
+        }
+    }
+
+    pub fn set_demo_window(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.demo_window = on;
+        self.prefs.save();
+        cx.notify();
+    }
+
+    pub fn set_demo_renderer(&mut self, renderer: Option<Renderer>, cx: &mut Context<Self>) {
+        self.prefs.demo_renderer = renderer;
+        self.prefs.save();
+        cx.notify();
     }
 
     pub fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {

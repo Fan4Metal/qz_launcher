@@ -135,6 +135,12 @@ pub struct Prefs {
     pub favorites_imported: bool,
     /// Extra command line for the game.
     pub game_args: String,
+    /// Demos play in a window (`+set r_fullscreen 0`).
+    pub demo_window: bool,
+    /// The renderer demos play with; `None`: the game's.
+    pub demo_renderer: Option<Renderer>,
+    /// Extra command line for demos, after the game's.
+    pub demo_args: String,
     pub page: Page,
     /// The category the Settings window shows.
     pub settings_page: SettingsPage,
@@ -172,6 +178,9 @@ impl Default for Prefs {
             favorites: Vec::new(),
             favorites_imported: false,
             game_args: String::new(),
+            demo_window: false,
+            demo_renderer: None,
+            demo_args: String::new(),
             page: Page::Servers,
             settings_page: SettingsPage::Interface,
             server_tab: ServerTab::All,
@@ -218,6 +227,53 @@ impl Prefs {
     pub fn lang(&self) -> LangChoice {
         LangChoice::from_name(&self.language)
     }
+
+    /// How the game starts: for a demo with its own options, else as set
+    /// for the game.
+    pub fn launch(&self, demo: bool) -> Launch {
+        let mut launch = Launch {
+            renderer: self.renderer,
+            extra: self.game_args.trim().to_owned(),
+            keep_configs: false,
+        };
+        if !demo {
+            return launch;
+        }
+        let mut own = String::new();
+        if self.demo_window {
+            own.push_str("+set r_fullscreen 0");
+        }
+        let args = self.demo_args.trim();
+        if !args.is_empty() {
+            if !own.is_empty() {
+                own.push(' ');
+            }
+            own.push_str(args);
+        }
+        let renderer = self.demo_renderer.unwrap_or(self.renderer);
+        // The game saves what `+set` changes, and a renderer of its own
+        // changes the video settings too: the player's game would start
+        // with the demo's settings unless its configs are put back.
+        launch.keep_configs = !own.is_empty() || renderer != self.renderer;
+        launch.renderer = renderer;
+        if !own.is_empty() {
+            if !launch.extra.is_empty() {
+                launch.extra.push(' ');
+            }
+            launch.extra.push_str(&own);
+        }
+        launch
+    }
+}
+
+/// What the game is started with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub renderer: Renderer,
+    /// The command line before the launcher's own arguments.
+    pub extra: String,
+    /// The configs the game writes are put back when it quits.
+    pub keep_configs: bool,
 }
 
 /// Writes `value` as JSON through a temporary file, so a crash leaves the
@@ -254,5 +310,36 @@ mod tests {
         };
         let text = serde_json::to_string(&prefs).unwrap();
         assert_eq!(serde_json::from_str::<Prefs>(&text).unwrap(), prefs);
+    }
+
+    #[test]
+    fn demos_start_with_their_own_options() {
+        let mut prefs = Prefs {
+            game_args: " +set cl_maxpackets 125 ".into(),
+            ..Prefs::default()
+        };
+        let game = Launch {
+            renderer: Renderer::Vulkan,
+            extra: "+set cl_maxpackets 125".into(),
+            keep_configs: false,
+        };
+        assert_eq!(prefs.launch(true), game);
+        prefs.demo_window = true;
+        prefs.demo_args = "+exec demo.cfg".into();
+        prefs.demo_renderer = Some(Renderer::OpenGl);
+        assert_eq!(prefs.launch(false), game);
+        assert_eq!(
+            prefs.launch(true),
+            Launch {
+                renderer: Renderer::OpenGl,
+                extra: "+set cl_maxpackets 125 +set r_fullscreen 0 +exec demo.cfg".into(),
+                keep_configs: true,
+            }
+        );
+        // The game's own renderer chosen again changes nothing.
+        prefs.demo_window = false;
+        prefs.demo_args.clear();
+        prefs.demo_renderer = Some(Renderer::Vulkan);
+        assert_eq!(prefs.launch(true), game);
     }
 }
