@@ -64,12 +64,7 @@ pub enum Load {
     Failed(String),
 }
 
-/// Which servers the list shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ServerTab {
-    All,
-    Favorites,
-}
+pub use crate::settings::ServerTab;
 
 /// An installation under way.
 pub struct UpdateTask {
@@ -229,6 +224,8 @@ impl QzApp {
             .collect();
         let releases = releases::load_cached_list();
         let selected_release = releases.first().map(|r| r.tag.clone());
+        let server_tab = prefs.server_tab;
+        let sort = (prefs.sort, prefs.sort_reverse);
 
         let mut app = Self {
             prefs,
@@ -246,9 +243,9 @@ impl QzApp {
             focus_first: true,
             servers: Vec::new(),
             shown: Vec::new(),
-            sort: (SortKey::Players, false),
+            sort,
             filter,
-            server_tab: ServerTab::All,
+            server_tab,
             steam: Load::Idle,
             steam_generation: 0,
             steam_fresh: false,

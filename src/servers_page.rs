@@ -160,12 +160,16 @@ impl QzApp {
         } else {
             (key, false)
         };
+        (self.prefs.sort, self.prefs.sort_reverse) = self.sort;
+        self.prefs.save();
         self.rebuild_servers();
         cx.notify();
     }
 
     fn set_tab(&mut self, tab: ServerTab, cx: &mut Context<Self>) {
         self.server_tab = tab;
+        self.prefs.server_tab = tab;
+        self.prefs.save();
         self.rebuild_servers();
         cx.notify();
     }
@@ -266,6 +270,8 @@ impl QzApp {
                     let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::info(addr.into())));
                 });
                 self.server_tab = ServerTab::Favorites;
+                self.prefs.server_tab = ServerTab::Favorites;
+                self.prefs.save();
                 self.rebuild_servers();
             }
             None => self.notify_error(tr!(

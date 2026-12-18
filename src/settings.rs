@@ -90,6 +90,15 @@ pub enum Renderer {
     OpenGl,
 }
 
+/// Which servers the list shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerTab {
+    #[default]
+    All,
+    Favorites,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -109,6 +118,11 @@ pub struct Prefs {
     /// Extra command line for the game.
     pub game_args: String,
     pub page: Page,
+    /// All servers or the favourites only.
+    pub server_tab: ServerTab,
+    /// The server list's sort column, and whether it is reversed.
+    pub sort: crate::servers::SortKey,
+    pub sort_reverse: bool,
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
@@ -132,6 +146,9 @@ impl Default for Prefs {
             favorites_imported: false,
             game_args: String::new(),
             page: Page::Servers,
+            server_tab: ServerTab::All,
+            sort: crate::servers::SortKey::Players,
+            sort_reverse: false,
             hide_empty: false,
             hide_full: false,
             hide_password: false,

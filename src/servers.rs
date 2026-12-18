@@ -254,12 +254,14 @@ pub fn parse_addr(text: &str) -> Option<SocketAddrV4> {
 }
 
 /// The columns the list sorts by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SortKey {
     Name,
     Mode,
     Country,
     Map,
+    #[default]
     Players,
     Ping,
 }

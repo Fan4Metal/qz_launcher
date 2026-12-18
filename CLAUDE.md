@@ -51,6 +51,7 @@ In the Bash tool `cargo` may not be on PATH: `export PATH="$HOME/.cargo/bin:$PAT
 ## Conventions
 
 - Every user-visible string goes through `tr!("English", "Русский")`; logs and technical errors stay English.
+- GPUI keeps nothing between runs by itself (no memory as in egui): a choice the user expects back (page, tab, sort, filters, theme, font, window) is a field of `Prefs` with a default, set and saved where it changes.
 - Version from `Cargo.toml`; a `-dev` version gets `git describe` appended by `build.rs`.
 - Commits end with a `Co-Authored-By:` trailer naming the Claude model doing the work.
 - The game is at `E:\Games\quakezero` on the user's machine, with hand-patched files (a Cyrillic font: `*.cyrfont`, `*.orig` beside `pak01.pk3`, `qzbin.pk3` and the renderer DLLs). Never run an update against it without the user's go-ahead: it overwrites those files.

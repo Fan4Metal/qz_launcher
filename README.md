@@ -46,7 +46,7 @@ The server list comes from the running Steam client: Valve's public master serve
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode and country filters count the servers with real players.
 
-The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once; the choice is kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
+The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers or favourites) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
 
 <details><summary>Where the data comes from</summary>
 
