@@ -69,19 +69,19 @@
         "editor.active_line_number": "#68625b",
         "syntax": {
           "keyword": {
-            "color": "#c0201a"
+            "color": "#8239b8"
           },
           "variable": {
-            "color": "#1f5fae"
+            "color": "#b35f00"
           },
           "constant": {
-            "color": "#a35a00"
+            "color": "#0e7490"
           },
           "string": {
-            "color": "#0f7b3a"
+            "color": "#3a7d2c"
           },
           "number": {
-            "color": "#7a3fb0"
+            "color": "#1d63c9"
           },
           "comment": {
             "color": "#928b84"
@@ -159,19 +159,19 @@
         "editor.active_line_number": "#ada69e",
         "syntax": {
           "keyword": {
-            "color": "#ff6b5e"
+            "color": "#c792ea"
           },
           "variable": {
-            "color": "#72b4ff"
+            "color": "#f0b35a"
           },
           "constant": {
-            "color": "#e8b04f"
+            "color": "#5fc4d6"
           },
           "string": {
-            "color": "#7fd29c"
+            "color": "#98c379"
           },
           "number": {
-            "color": "#c5a0f0"
+            "color": "#82aaff"
           },
           "comment": {
             "color": "#857e77"

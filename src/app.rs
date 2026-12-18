@@ -133,6 +133,8 @@ pub struct QzApp {
     pub config_pending: Option<String>,
     /// The editor's text differs from the file's.
     pub config_dirty: bool,
+    /// The config is being edited; it opens read-only.
+    pub config_editing: bool,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -212,16 +214,16 @@ impl QzApp {
         let weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let placement = placement(window);
-            let dirty = weak
+            let (dirty, name) = weak
                 .update(cx, |app, _| {
                     app.prefs.window = Some(placement);
                     app.prefs.save();
-                    app.config_dirty
+                    (app.config_dirty, app.config_name())
                 })
-                .unwrap_or(false);
+                .unwrap_or_default();
             if dirty {
                 let weak = weak.clone();
-                QzApp::ask_save_config(weak, window, cx, |window, _| window.remove_window());
+                QzApp::ask_save_config(weak, name, window, cx, |window, _| window.remove_window());
             }
             !dirty
         });
@@ -307,6 +309,7 @@ impl QzApp {
             config_doc: None,
             config_pending: None,
             config_dirty: false,
+            config_editing: false,
             _subscriptions: subscriptions,
         };
 
@@ -407,6 +410,7 @@ impl QzApp {
                         });
                         self.config_doc = Some((path, text));
                         self.config_dirty = false;
+                        self.config_editing = false;
                     }
                 }
             }

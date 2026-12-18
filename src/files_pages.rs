@@ -90,6 +90,7 @@ impl QzApp {
         self.config_doc = None;
         self.config_pending = Some(String::new());
         self.config_dirty = false;
+        self.config_editing = false;
         self.work(move |tx| {
             let text = files::read_config(&path, EDIT_LIMIT).map_err(|e| e.to_string());
             let _ = tx.send_blocking(Msg::ConfigText(path, text));
@@ -102,7 +103,8 @@ impl QzApp {
         if self.config_dirty && self.selected_config.as_ref() != Some(&path) {
             let weak = cx.entity().downgrade();
             let then = weak.clone();
-            Self::ask_save_config(weak, window, cx, move |_, cx| {
+            let name = self.config_name();
+            Self::ask_save_config(weak, name, window, cx, move |_, cx| {
                 then.update(cx, |app, cx| app.select_config(path.clone(), cx))
                     .ok();
             });
@@ -111,19 +113,38 @@ impl QzApp {
         }
     }
 
-    /// Asks whether to save the edited config, then runs `then` unless the
-    /// question is cancelled (Escape or Cancel keep the edits and stay).
+    /// Leaves editing, the text back as the file has it.
+    fn stop_editing_config(&mut self, cx: &mut Context<Self>) {
+        if self.config_dirty
+            && let Some((_, Ok(file))) = &self.config_doc
+        {
+            self.config_pending = Some(file.text.clone());
+        }
+        self.config_dirty = false;
+        self.config_editing = false;
+        cx.notify();
+    }
+
+    /// The file name of the config in the editor.
+    pub fn config_name(&self) -> String {
+        self.config_doc
+            .as_ref()
+            .and_then(|(p, _)| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// Asks whether to save the edited config `name`, then runs `then`
+    /// unless the question is cancelled (Escape or Cancel keep the edits and
+    /// stay). It is called from inside the app's own updates, so it must not
+    /// read the app: GPUI panics on reading an entity while it is updated.
     pub fn ask_save_config(
         weak: WeakEntity<Self>,
+        name: String,
         window: &mut Window,
         cx: &mut App,
         then: impl Fn(&mut Window, &mut App) + 'static,
     ) {
-        let name = weak
-            .upgrade()
-            .and_then(|app| app.read(cx).config_doc.as_ref().map(|(p, _)| p.clone()))
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_default();
         let then = Rc::new(then);
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (save, discard) = (weak.clone(), weak.clone());
@@ -809,8 +830,8 @@ impl QzApp {
                 IconName::FileCog,
                 tr!("Choose a config", "Выберите конфиг"),
                 tr!(
-                    "It opens here for editing, with the game's commands and variables suggested and explained",
-                    "Он откроется здесь для правки, с подсказками и описаниями команд и переменных игры"
+                    "It opens here; Edit lets you change it, with the game's commands and variables suggested and explained",
+                    "Он откроется здесь; «Изменить» позволит его править, с подсказками и описаниями команд и переменных игры"
                 )
                 .into(),
             ));
@@ -860,6 +881,8 @@ impl QzApp {
             ),
         });
         let dirty = self.config_dirty;
+        let editing = self.config_editing && locked.is_none();
+        let can_edit = matches!(&doc, Some(Ok(_))) && locked.is_none();
         let notepad = entry.path.clone();
         let show = entry.path.clone();
         let duplicate = entry.clone();
@@ -890,7 +913,7 @@ impl QzApp {
                     Editor::new(&self.config_editor)
                         .bordered(false)
                         .size_full()
-                        .readonly(locked.is_some()),
+                        .readonly(!editing),
                 )
                 .into_any_element(),
         };
@@ -967,18 +990,54 @@ impl QzApp {
                                             crate::win::open_in_notepad(&notepad);
                                         }),
                                 )
-                                .child(
-                                    Button::new("cfg-save")
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::Save)
-                                        .label(tr!("Save", "Сохранить"))
-                                        .tooltip(tr!("Save (Ctrl+S)", "Сохранить (Ctrl+S)"))
-                                        .disabled(!dirty)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.save_config(cx);
-                                        })),
-                                )
+                                .when(!editing, |d| {
+                                    d.child(
+                                        Button::new("cfg-edit")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::Pencil)
+                                            .label(tr!("Edit", "Изменить"))
+                                            .disabled(!can_edit)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.config_editing = true;
+                                                this.config_editor
+                                                    .update(cx, |e, cx| e.focus(window, cx));
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
+                                .when(editing, |d| {
+                                    d.child(
+                                        Button::new("cfg-cancel")
+                                            .ghost()
+                                            .small()
+                                            .label(tr!("Cancel", "Отмена"))
+                                            .tooltip(tr!(
+                                                "Drops the changes and stops editing",
+                                                "Отменяет правки и выходит из правки"
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.stop_editing_config(cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("cfg-save")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::Save)
+                                            .label(tr!("Save", "Сохранить"))
+                                            .tooltip(tr!(
+                                                "Saves and stops editing (Ctrl+S saves and goes on)",
+                                                "Сохраняет и выходит из правки (Ctrl+S сохраняет, не выходя)"
+                                            ))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if this.save_config(cx) {
+                                                    this.config_editing = false;
+                                                    cx.notify();
+                                                }
+                                            })),
+                                    )
+                                })
                                 .child(
                                     Button::new("cfg-exec")
                                         .primary()
