@@ -129,9 +129,14 @@ fn printable(text: &str) -> String {
 /// at the start of the next line; some lines (`broadcast`) also carry
 /// literal `\n` sequences the server never turned into line ends. Leading
 /// quotes, the `print "` (also after a `prefix: `), literal `\n` and `\r`,
-/// trailing quotes and spaces go.
+/// trailing quotes and spaces go, and the `broadcast: ` before a `print "`,
+/// the mark of what went to everyone.
 pub fn clean_output_line(text: &str) -> String {
     let mut s = text.trim_start_matches('"');
+    s = s
+        .strip_prefix("broadcast: ")
+        .filter(|s| s.starts_with("print \""))
+        .unwrap_or(s);
     s = s.strip_prefix("print \"").unwrap_or(s);
     let s = s
         .replace(": print \"", ": ")
@@ -301,7 +306,11 @@ mod tests {
         assert_eq!(clean_output_line("\"print \"next\\n"), "next");
         assert_eq!(
             clean_output_line("broadcast: print \"^1RAMBO - Slamsex - 38 kill streak\\n\"\\n\\n\""),
-            "broadcast: ^1RAMBO - Slamsex - 38 kill streak"
+            "^1RAMBO - Slamsex - 38 kill streak"
+        );
+        assert_eq!(
+            clean_output_line("say: broadcast: hi"),
+            "say: broadcast: hi"
         );
         assert_eq!(clean_output_line("\""), "");
         assert_eq!(clean_output_line("plain text  "), "plain text");
