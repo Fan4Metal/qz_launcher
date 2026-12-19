@@ -239,6 +239,8 @@ impl QzApp {
         cx.notify();
     }
 
+    /// Shows the server's card and asks it for its players and its details,
+    /// which its row in the list takes too.
     pub fn select_server(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
         self.selected_server = Some(addr);
         if !self.players_loading.contains(&addr) {
@@ -251,6 +253,13 @@ impl QzApp {
                 .unwrap_or(addr.into());
             self.work(move |tx| {
                 let _ = tx.send_blocking(Msg::Players(addr, crate::a2s::players(query)));
+            });
+            self.work(move |tx| match crate::a2s::info(query) {
+                Ok((info, ping)) => {
+                    let _ = tx.send_blocking(Msg::Info(addr, info, ping));
+                }
+                // The row keeps what was known of the server.
+                Err(e) => log::debug!("{addr}: {e}"),
             });
         }
         cx.notify();

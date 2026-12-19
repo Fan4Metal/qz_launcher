@@ -50,6 +50,8 @@ pub enum Msg {
     Steam(u64, steam::Event),
     /// A favourite queried directly.
     Direct(SocketAddrV4, Result<(a2s::Info, u32), String>),
+    /// The chosen server's own details, asked along with its players.
+    Info(SocketAddrV4, a2s::Info, u32),
     Players(SocketAddrV4, Result<Vec<a2s::Player>, String>),
     Releases(Result<Vec<Release>, String>),
     /// The version `launcher.toml` of the game in that folder records now.
@@ -443,6 +445,14 @@ impl QzApp {
                 }
                 Msg::Direct(addr, result) => {
                     servers_changed |= self.take_direct(addr, result);
+                }
+                Msg::Info(addr, info, ping) => {
+                    // In place, the rows not sorted again: the click that
+                    // asked may be the first of a double one, and the row
+                    // must not move from under the pointer.
+                    if let Some(s) = self.servers.iter_mut().find(|s| s.addr == addr) {
+                        s.apply_info(&info, ping);
+                    }
                 }
                 Msg::Players(addr, result) => {
                     self.players_loading.remove(&addr);
