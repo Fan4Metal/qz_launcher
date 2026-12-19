@@ -402,7 +402,11 @@ impl QzApp {
             app.game_found(cx);
         }
         if scans_servers_by_itself() {
-            app.refresh_servers(cx);
+            if app.prefs.scan_at_start {
+                app.refresh_servers(cx);
+            } else {
+                app.query_favorites();
+            }
         }
         app.refresh_releases(cx);
         if app.prefs.check_updates
@@ -812,6 +816,7 @@ impl QzApp {
         self.prefs.demo_window = defaults.demo_window;
         self.prefs.demo_renderer = defaults.demo_renderer;
         self.prefs.demo_args = defaults.demo_args;
+        self.prefs.scan_at_start = defaults.scan_at_start;
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();
@@ -838,6 +843,12 @@ impl QzApp {
             self.prefs.demo_args = args;
             self.prefs.save();
         }
+    }
+
+    pub fn set_scan_at_start(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.scan_at_start = on;
+        self.prefs.save();
+        cx.notify();
     }
 
     pub fn set_demo_window(&mut self, on: bool, cx: &mut Context<Self>) {

@@ -30,7 +30,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
-- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme), **Game** (its folder, the renderer, an extra command line; the demos' own options) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
+- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme; loading all servers at start), **Game** (its folder, the renderer, an extra command line; the demos' own options) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
 
 ## Installation
@@ -45,7 +45,7 @@ At the first start the launcher looks for the game where it is usually installed
 
 ## Servers
 
-The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come.
+The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come. With **Settings** → **Interface** → **Load all servers at start** off, only the favourites are asked at start, and the full list is loaded by a refresh (`F5`).
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode and country filters count the servers with real players.
 
@@ -100,7 +100,7 @@ The help comes from the game's source code, the same text its console shows (in 
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, loading all servers at start, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|

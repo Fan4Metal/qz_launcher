@@ -144,6 +144,9 @@ pub struct Prefs {
     pub page: Page,
     /// The category the Settings window shows.
     pub settings_page: SettingsPage,
+    /// Ask Steam for all the servers at start; off, only the favourites
+    /// are asked until a refresh.
+    pub scan_at_start: bool,
     /// All servers or the favourites only.
     pub server_tab: ServerTab,
     /// The server list's sort column, and whether it is reversed.
@@ -183,6 +186,7 @@ impl Default for Prefs {
             demo_args: String::new(),
             page: Page::Servers,
             settings_page: SettingsPage::Interface,
+            scan_at_start: true,
             server_tab: ServerTab::All,
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,

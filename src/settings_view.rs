@@ -40,8 +40,8 @@ impl SettingsPage {
     fn summary(self) -> &'static str {
         match self {
             SettingsPage::Interface => tr!(
-                "The language of the launcher, the size of its text and its colours.",
-                "Язык лаунчера, размер текста и цвета."
+                "The language of the launcher, the size of its text, its colours and the server list.",
+                "Язык лаунчера, размер текста, цвета и список серверов."
             ),
             SettingsPage::Game => tr!(
                 "Where Quake Zero is and how the launcher starts it.",
@@ -447,6 +447,14 @@ impl SettingsView {
             },
         );
 
+        let app = self.app.clone();
+        let scan_at_start = Switch::new("scan-at-start")
+            .checked(state.prefs.scan_at_start)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_scan_at_start(*on, cx))
+                    .ok();
+            });
+
         vec![
             section(
                 palette,
@@ -498,6 +506,25 @@ impl SettingsView {
                         ),
                     )),
                     themes,
+                )],
+            ),
+            section(
+                palette,
+                tr!("Servers", "Серверы"),
+                vec![row(
+                    palette,
+                    tr!(
+                        "Load all servers at start",
+                        "Загружать все серверы при запуске"
+                    ),
+                    Some(hint(
+                        palette,
+                        tr!(
+                            "When off, only the favourites are asked until you refresh the list (F5)",
+                            "Если выключено, до обновления списка (F5) опрашивается только избранное"
+                        ),
+                    )),
+                    scan_at_start,
                 )],
             ),
         ]

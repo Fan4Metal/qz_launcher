@@ -532,7 +532,11 @@ impl QzApp {
                 format!("Steam's list is unavailable: {e}"),
                 format!("Список Steam недоступен: {e}")
             ),
-            _ => tr!(
+            Load::Idle => tr!(
+                format!("Steam was not asked yet, F5 loads every server · {count} shown"),
+                format!("Steam ещё не опрошен, F5 загрузит все серверы · показано {count}")
+            ),
+            Load::Ready => tr!(
                 format!("{all} servers · {players} players · {count} shown"),
                 format!(
                     "{all} {} · {players} {} · показано {count}",
@@ -1019,8 +1023,8 @@ impl QzApp {
             (Load::Idle, _) => (
                 tr!("The servers were not asked", "Серверы не опрошены"),
                 tr!(
-                    "A test run does not ask them by itself: press F5",
-                    "Тестовый запуск сам их не опрашивает: нажмите F5"
+                    "Refresh the list (F5) to ask Steam for them",
+                    "Обновите список (F5), чтобы запросить их у Steam"
                 )
                 .into(),
             ),
@@ -1048,7 +1052,9 @@ impl QzApp {
                 .into(),
             ),
         };
-        let failed = matches!(self.steam, Load::Failed(_)) && self.server_tab == ServerTab::All;
+        let all = self.server_tab == ServerTab::All;
+        let failed = matches!(self.steam, Load::Failed(_)) && all;
+        let idle = self.steam == Load::Idle && all;
         v_flex()
             .flex_1()
             .items_center()
@@ -1085,7 +1091,9 @@ impl QzApp {
                             crate::win::shell_open("steam://open/main");
                         }),
                 )
-                .child(
+            })
+            .when(failed || idle, |d| {
+                d.child(
                     Button::new("retry-steam")
                         .small()
                         .ghost()
