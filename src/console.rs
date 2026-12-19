@@ -22,6 +22,7 @@ use gpui_kit::component::input::{
     Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp,
 };
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -35,6 +36,7 @@ use crate::rcon::{self, Link, OutputOptions, Scrollback, Session};
 use crate::server_form::{Saved, ServerForm};
 use crate::servers::{Server, strip_colors};
 use crate::servers_page::quake_text;
+use crate::settings::Page;
 use crate::theme::{self, Palette, sc};
 
 /// The height of the card's console, at 14 px (see `theme::sc`).
@@ -42,6 +44,10 @@ const MINI_HEIGHT: f32 = 190.;
 /// Its text against the large console's: the card is narrow, and smaller
 /// text wraps less.
 const MINI_FONT: f32 = 0.8;
+/// A row of the consoles under the navigation, and how many show before
+/// they scroll; the half one tells that there are more.
+const SIDE_ROW: f32 = 32.;
+const SIDE_ROWS: f32 = 5.5;
 
 /// An own server with its connection and console.
 pub struct Mine {
@@ -1140,6 +1146,108 @@ impl QzApp {
         )
     }
 
+    /// The card under the navigation with the consoles that are connected
+    /// or trying to be, to come back to from any page; none, no card.
+    pub fn render_side_consoles(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let shown = (self.prefs.page == Page::Servers && self.console.full)
+            .then_some(self.selected_server)
+            .flatten();
+        let rows: Vec<AnyElement> = self
+            .console
+            .mine
+            .iter()
+            .filter(|m| m.session.link.is_active())
+            .enumerate()
+            .map(|(i, mine)| {
+                let addr = mine.config.addr;
+                let link = &mine.session.link;
+                let group = SharedString::from(format!("side-console-{i}"));
+                let tip = SharedString::from(format!("{addr} · {}", link_text(link)));
+                h_flex()
+                    .id(("side-console", i))
+                    .group(group.clone())
+                    .flex_none()
+                    .h(sc(SIDE_ROW))
+                    .pl_3()
+                    .pr_1()
+                    .gap_2()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_sm()
+                    .when(shown == Some(addr), |d| d.bg(palette.layer_strong))
+                    .hover(|d| d.bg(palette.hover))
+                    .child(link_dot(("side-dot", i), link, palette))
+                    .child(div().flex_1().min_w_0().truncate().child(
+                        if mine.config.name.is_empty() {
+                            StyledText::new(addr.to_string())
+                        } else {
+                            quake_text(&mine.config.name, palette)
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex_none()
+                            .invisible()
+                            .group_hover(group, |d| d.visible())
+                            .child(
+                                Button::new(("side-disconnect", i))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::X)
+                                    .tooltip(tr!("Disconnect the console", "Отключить консоль"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.rcon_disconnect(addr, cx);
+                                    })),
+                            ),
+                    )
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_page(Page::Servers, cx);
+                        this.open_console(addr, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(
+            v_flex()
+                .min_h_0()
+                .p_1p5()
+                .gap_0p5()
+                .rounded(px(10.))
+                .bg(palette.layer)
+                .border_1()
+                .border_color(palette.stroke)
+                .child(
+                    div()
+                        .flex_none()
+                        .px_3()
+                        .pt_1()
+                        .pb_0p5()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink2)
+                        .child(tr!("CONSOLES", "КОНСОЛИ")),
+                )
+                .child(
+                    v_flex()
+                        .id("side-consoles")
+                        .min_h_0()
+                        .max_h(sc(SIDE_ROW * SIDE_ROWS))
+                        .overflow_y_scroll()
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
     // The two consoles.
 
     /// The mark of an own server in its row, with the state of its
@@ -1410,16 +1518,13 @@ impl QzApp {
                             .hover(|d| d.bg(palette.hover))
                     })
                     .child(link_dot(("chip-dot", i), &mine.session.link, palette))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(if mine.config.name.is_empty() {
-                                StyledText::new(addr.to_string())
-                            } else {
-                                quake_text(&mine.config.name, palette)
-                            }),
-                    )
+                    .child(div().min_w_0().truncate().child(
+                        if mine.config.name.is_empty() {
+                            StyledText::new(addr.to_string())
+                        } else {
+                            quake_text(&mine.config.name, palette)
+                        },
+                    ))
                     .when(mine.session.unseen && !on, |d| {
                         d.child(div().size(px(6.)).rounded_full().bg(palette.accent))
                     })

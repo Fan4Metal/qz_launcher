@@ -1231,6 +1231,7 @@ impl QzApp {
             .gap_3()
             .child(
                 v_flex()
+                    .flex_none()
                     .p_1p5()
                     .gap_0p5()
                     .rounded(px(10.))
@@ -1239,7 +1240,13 @@ impl QzApp {
                     .border_color(palette.stroke)
                     .children(items),
             )
-            .child(div().flex_1())
+            // What room is left is theirs; they scroll in less.
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .children(self.render_side_consoles(palette, cx)),
+            )
             .child(self.render_game_card(palette, cx))
     }
 
