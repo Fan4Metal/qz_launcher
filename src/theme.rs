@@ -326,8 +326,9 @@ pub fn console_bg() -> Hsla {
     hex(0x171513)
 }
 
+/// A neutral grey: the text over it keeps Quake's colours, the red among them.
 pub fn console_selection() -> Hsla {
-    hex(0x6a2b25)
+    hex(0x3d3934)
 }
 
 /// The colour of a console's text, on `console_bg`.
