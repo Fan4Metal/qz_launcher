@@ -1502,7 +1502,8 @@ impl QzApp {
                 h_flex()
                     .id(("console-chip", i))
                     .h(sc(26.))
-                    .max_w(sc(240.))
+                    // No wider than its line in a narrow window.
+                    .max_w_full()
                     .px_2p5()
                     .gap_1p5()
                     .rounded_full()
@@ -1518,7 +1519,7 @@ impl QzApp {
                             .hover(|d| d.bg(palette.hover))
                     })
                     .child(link_dot(("chip-dot", i), &mine.session.link, palette))
-                    .child(div().min_w_0().truncate().child(
+                    .child(div().min_w_0().max_w(sc(200.)).truncate().child(
                         if mine.config.name.is_empty() {
                             StyledText::new(addr.to_string())
                         } else {
