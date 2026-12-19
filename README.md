@@ -64,7 +64,7 @@ The country row shows the countries with the most servers that have players, as 
 
 ### My servers
 
-The third tab lists the player's own servers. One is added with the key in the card of any server, or with **+** on the tab: the address, the RCON port (the game's port + 1000 when left empty) and the RCON password (`zmq_rcon_password`). The servers of [QL Console](https://github.com/Fan4Metal/ql_console) can be taken over with one button.
+The third tab lists the player's own servers. One is added with the key in the card of any server, or with **+** on the tab: the address, the RCON port (the game's port + 1000 when left empty) and the RCON password (`zmq_rcon_password`).
 
 - **The small console** is at the foot of the server's card and can be folded. A command is typed and sent at once: the launcher connects by itself, and the command waits for the connection. The plug in its header connects and disconnects by hand.
 - **The large console** opens in place of the list, from the card or with the terminal icon in the server's row, which also shows the state of the connection. The own servers are above it to switch between; their connections stay while the launcher runs, and a dot marks a server with new output. The connected consoles are also listed under the navigation, on every page: a click opens one, the cross disconnects it.

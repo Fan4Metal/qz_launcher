@@ -546,23 +546,6 @@ impl QzApp {
                                 ),
                             )
                             .child(div().flex_1())
-                            .when(tab == ServerTab::Mine && self.console.importable, |d| {
-                                d.child(
-                                    Button::new("import-mine")
-                                        .small()
-                                        .ghost()
-                                        .icon(IconName::Import)
-                                        .tooltip(tr!(
-                                            "Take the servers of QL Console",
-                                            "Взять серверы из QL Console"
-                                        ))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                this.import_my_servers(cx)
-                                            }),
-                                        ),
-                                )
-                            })
                             .child(if tab == ServerTab::Mine {
                                 Button::new("add-mine")
                                     .small()
@@ -1259,30 +1242,16 @@ impl QzApp {
             )
             .when(mine && !no_match, |d| {
                 d.child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("add-mine-empty")
-                                .small()
-                                .primary()
-                                .icon(IconName::Plus)
-                                .label(tr!("Add a server…", "Добавить сервер…"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_server_form(None, window, cx)
-                                })),
-                        )
-                        .when(self.console.importable, |d| {
-                            d.child(
-                                Button::new("import-mine-empty")
-                                    .small()
-                                    .outline()
-                                    .icon(IconName::Import)
-                                    .label(tr!("Take from QL Console", "Взять из QL Console"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.import_my_servers(cx)),
-                                    ),
-                            )
-                        }),
+                    h_flex().gap_2().child(
+                        Button::new("add-mine-empty")
+                            .small()
+                            .primary()
+                            .icon(IconName::Plus)
+                            .label(tr!("Add a server…", "Добавить сервер…"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_server_form(None, window, cx)
+                            })),
+                    ),
                 )
             })
             .when(failed, |d| {

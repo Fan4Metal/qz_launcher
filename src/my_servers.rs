@@ -1,8 +1,7 @@
 //! The player's own servers: their addresses with the RCON port and
 //! password, kept in `my_servers.json` beside the settings. A file of its
 //! own, as the passwords are in the clear: `settings.json` can be shown to
-//! others. QL Console's list (`%APPDATA%\QL Console\data\servers.json`) can
-//! be taken in; that file is only read.
+//! others.
 
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
@@ -70,66 +69,6 @@ pub fn save(servers: Vec<MyServer>) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// QL Console's list, when it is there.
-pub fn ql_console_file() -> Option<PathBuf> {
-    let file = PathBuf::from(std::env::var_os("APPDATA")?)
-        .join("QL Console")
-        .join("data")
-        .join("servers.json");
-    file.is_file().then_some(file)
-}
-
-/// The servers of QL Console's list, and how many were left out for an
-/// address that is not IPv4.
-pub fn read_ql_console(file: &Path) -> Result<(Vec<MyServer>, usize), String> {
-    #[derive(Deserialize)]
-    struct Theirs {
-        servers: Vec<Their>,
-    }
-    #[derive(Deserialize)]
-    #[serde(default)]
-    struct Their {
-        name: String,
-        host: String,
-        rcon_port: u16,
-        rcon_password: String,
-    }
-    impl Default for Their {
-        fn default() -> Self {
-            Self {
-                name: String::new(),
-                host: String::new(),
-                rcon_port: 28960,
-                rcon_password: String::new(),
-            }
-        }
-    }
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let theirs: Theirs = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let total = theirs.servers.len();
-    let servers: Vec<MyServer> = theirs
-        .servers
-        .into_iter()
-        .filter_map(|s| {
-            let ip = s.host.trim().parse().ok()?;
-            // QL Console keeps the RCON port only.
-            let port = s
-                .rcon_port
-                .checked_sub(RCON_OFFSET)
-                .filter(|p| *p > 0)
-                .unwrap_or(27960);
-            Some(MyServer {
-                addr: SocketAddrV4::new(ip, port),
-                rcon_port: s.rcon_port,
-                rcon_password: s.rcon_password,
-                name: s.name,
-            })
-        })
-        .collect();
-    let skipped = total - servers.len();
-    Ok((servers, skipped))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,27 +103,6 @@ mod tests {
         assert!(read.is_empty() && problem.is_some() && !file.exists());
         let kept = std::fs::read_to_string(file.with_extension("json.broken")).unwrap();
         assert_eq!(kept, "{ not json");
-        std::fs::remove_dir_all(d).unwrap();
-    }
-
-    #[test]
-    fn takes_ql_console_s_list() {
-        let d = dir("import");
-        let file = d.join("servers.json");
-        std::fs::write(
-            &file,
-            r#"{"servers": [
-                {"name": "QL4", "host": "1.2.3.4", "rcon_port": 28961, "rcon_password": "pw",
-                 "stats_port": 27961, "stats_enabled": false},
-                {"host": "5.6.7.8", "rcon_port": 500},
-                {"host": "ql.example.com"}]}"#,
-        )
-        .unwrap();
-        let (servers, skipped) = read_ql_console(&file).unwrap();
-        assert_eq!((servers.len(), skipped), (2, 1));
-        assert_eq!(servers[0].addr.to_string(), "1.2.3.4:27961");
-        assert_eq!(servers[0].rcon_password, "pw");
-        assert_eq!(servers[1].addr.to_string(), "5.6.7.8:27960");
         std::fs::remove_dir_all(d).unwrap();
     }
 

@@ -166,8 +166,6 @@ pub struct Consoles {
     pub mine: Vec<Mine>,
     /// The chosen server's console is shown large, in place of the list.
     pub full: bool,
-    /// QL Console's list is there to be taken.
-    pub importable: bool,
     /// What went wrong with the list at start, to be told.
     pub problem: Option<String>,
     next_generation: u64,
@@ -201,7 +199,6 @@ impl Consoles {
         let consoles = Self {
             mine: list.into_iter().map(Mine::new).collect(),
             full: false,
-            importable: my_servers::ql_console_file().is_some(),
             problem: problem.map(|e| {
                 tr!(
                     format!("The list of your servers could not be read: {e}"),
@@ -327,44 +324,6 @@ impl QzApp {
                 format!("Не удалось сохранить список своих серверов: {e}")
             ));
         }
-    }
-
-    pub fn import_my_servers(&mut self, cx: &mut Context<Self>) {
-        let Some(file) = my_servers::ql_console_file() else {
-            return;
-        };
-        match my_servers::read_ql_console(&file) {
-            Ok((servers, skipped)) => {
-                let mut added = 0;
-                for server in servers {
-                    if self.my_server(server.addr).is_none() {
-                        self.console.mine.push(Mine::new(server));
-                        added += 1;
-                    }
-                }
-                if added > 0 {
-                    self.save_my_servers();
-                    self.add_my_rows();
-                    self.query_favorites();
-                    self.rebuild_servers();
-                }
-                self.notify_info(tr!(
-                    format!("Servers taken from QL Console: {added}"),
-                    format!("Взято серверов из QL Console: {added}")
-                ));
-                if skipped > 0 {
-                    self.notify_error(tr!(
-                        format!("Left out, their address is not an IP: {skipped}"),
-                        format!("Пропущено, адрес задан не IP: {skipped}")
-                    ));
-                }
-            }
-            Err(e) => self.notify_error(tr!(
-                format!("QL Console's list could not be read: {e}"),
-                format!("Не удалось прочитать список QL Console: {e}")
-            )),
-        }
-        cx.notify();
     }
 
     /// The dialog of an own server: the one at `addr` when it is one, else
