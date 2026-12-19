@@ -140,6 +140,8 @@ pub struct Palette {
     pub accent: Hsla,
     /// The accent's second colour, for the Play button's gradient.
     pub accent2: Hsla,
+    /// A neutral mark, neither good nor bad (a stable release).
+    pub info: Hsla,
     pub good: Hsla,
     pub warn: Hsla,
     pub bad: Hsla,
@@ -168,6 +170,7 @@ impl Palette {
             hover: hexa(0x0000000b),
             accent: hex(0xc0201a),
             accent2: hex(0xe23b2e),
+            info: hex(0x2560b8),
             good: hex(0x0f7b3a),
             warn: hex(0xb26b00),
             bad: hex(0xc42b1c),
@@ -188,6 +191,7 @@ impl Palette {
             hover: hexa(0xffffff0b),
             accent: hex(0xf0463a),
             accent2: hex(0xff6b4a),
+            info: hex(0x7aaaf7),
             good: hex(0x4fd18b),
             warn: hex(0xf4b446),
             bad: hex(0xff6a5c),

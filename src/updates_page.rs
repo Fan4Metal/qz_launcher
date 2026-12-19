@@ -426,7 +426,7 @@ impl QzApp {
                         d.child(badge(tr!("preview", "превью"), palette.warn))
                     })
                     .when(!r.prerelease, |d| {
-                        d.child(badge(tr!("stable", "стабильная"), palette.accent))
+                        d.child(badge(tr!("stable", "стабильная"), palette.info))
                     })
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.select_release(tag.clone(), cx)),
