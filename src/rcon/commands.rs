@@ -62,18 +62,22 @@ impl Completion {
 /// The most suggestions listed.
 pub const MAX_ITEMS: usize = 12;
 
-/// Commands whose argument is a player: their names are suggested, or
-/// their slot numbers for `NUMERIC_PLAYER_COMMANDS`.
-const PLAYER_COMMANDS: [&str; 7] = [
-    "kick",
+/// Commands whose argument is a player's name.
+const NAME_COMMANDS: [&str; 2] = ["kick", "dumpuser"];
+/// Commands whose argument is a player's slot; the game refuses a name
+/// ("Invalid player id, parameter must be an integer").
+const SLOT_COMMANDS: [&str; 10] = [
     "clientkick",
     "put",
     "mute",
     "unmute",
+    "tempban",
+    "ban",
     "tell",
-    "dumpuser",
+    "addadmin",
+    "addmod",
+    "demote",
 ];
-const NUMERIC_PLAYER_COMMANDS: [&str; 2] = ["clientkick", "put"];
 
 /// Commands followed by a cvar and its value.
 const SET_COMMANDS: [&str; 4] = ["set", "seta", "sets", "setu"];
@@ -641,6 +645,26 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "unmute a player: unmute <id>",
         "снять мьют: unmute <id>",
     ),
+    (
+        "tempban",
+        "kick until the match ends: tempban <id>",
+        "кик до конца матча: tempban <id>",
+    ),
+    (
+        "ban",
+        "ban for good: ban <id>",
+        "забанить навсегда: ban <id>",
+    ),
+    (
+        "unban",
+        "lift a ban: unban <Steam ID>",
+        "снять бан: unban <Steam ID>",
+    ),
+    (
+        "opsay",
+        "message to everyone: opsay <text>",
+        "сообщение всем: opsay <text>",
+    ),
 ];
 
 /// Values of some cvars: value, English, Russian.
@@ -815,7 +839,7 @@ fn values(cvar: &str, query: &str, lang: Lang) -> Vec<Suggestion> {
 /// The players whose name contains `query`: their names, or their slots
 /// for a command that takes a number.
 fn players(command: &str, query: &str, roster: &[&Player], lang: Lang) -> Vec<Suggestion> {
-    let numeric = NUMERIC_PLAYER_COMMANDS.contains(&command);
+    let numeric = SLOT_COMMANDS.contains(&command);
     let q = query.trim().trim_matches('"').to_lowercase();
     roster
         .iter()
@@ -869,7 +893,16 @@ pub fn complete(line: &str, roster: &[&Player], lang: Lang) -> Option<Completion
             3 => (last_start, values(parts[1], parts[2], lang)),
             _ => return None,
         },
-        _ if PLAYER_COMMANDS.contains(&command.as_str()) => {
+        // The slot is there: a team or a message follows.
+        n if n > 2
+            && SLOT_COMMANDS.contains(&command.as_str())
+            && parts[1].parse::<u32>().is_ok() =>
+        {
+            return None;
+        }
+        _ if NAME_COMMANDS.contains(&command.as_str())
+            || SLOT_COMMANDS.contains(&command.as_str()) =>
+        {
             let start = line.find(' ').map_or(line.len(), |i| i + 1);
             (start, players(&command, &line[start..], roster, lang))
         }
@@ -900,7 +933,7 @@ mod tests {
         Player {
             slot,
             steam_id: format!("7656119800000000{slot}"),
-            team: String::new(),
+            role: String::new(),
             name: name.into(),
         }
     }
@@ -947,5 +980,10 @@ mod tests {
         assert_eq!(c.apply("kick play", 0).unwrap(), "kick \"Player One\" ");
         let c = complete("clientkick ", &roster, Lang::En).unwrap();
         assert_eq!(names(&Some(c)), ["2", "5"]);
+        // By the name, and nothing over the message that follows.
+        let c = complete("tell player o", &roster, Lang::En).unwrap();
+        assert_eq!(c.apply("tell player o", 0).unwrap(), "tell 2 ");
+        assert_eq!(complete("tell 2 ", &roster, Lang::En), None);
+        assert_eq!(complete("tell 2 sl", &roster, Lang::En), None);
     }
 }

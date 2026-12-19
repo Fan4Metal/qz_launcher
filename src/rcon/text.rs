@@ -170,13 +170,13 @@ pub fn is_cvar_response(line: &str) -> bool {
 pub struct Player {
     pub slot: u32,
     pub steam_id: String,
-    /// One letter (`A`, `R`, `B`, `S`…), or empty.
-    pub team: String,
+    /// `M` for a moderator, `A` for an admin, `*` for the owner, or empty.
+    pub role: String,
     pub name: String,
 }
 
 /// A row of `players`: ` 2 76561190000000001 A Player One`, or with no
-/// team ` 3 76561190000000002   Player Two`, wrapped as the server prints
+/// role ` 3 76561190000000002   Player Two`, wrapped as the server prints
 /// it. The name is without colour codes.
 pub fn parse_players_line(text: &str) -> Option<Player> {
     let mut line = text.trim().trim_start_matches('"').trim();
@@ -198,15 +198,15 @@ pub fn parse_players_line(text: &str) -> Option<Player> {
         return None;
     }
     let steam_id = &after[..steam_len];
-    // One space, then a team letter when one is there, then spaces.
+    // One space, then the role when there is one, then spaces.
     let mut rest = after[steam_len..].strip_prefix(char::is_whitespace)?;
-    let mut team = "";
+    let mut role = "";
     let mut chars = rest.chars();
     if let (Some(first), Some(second)) = (chars.next(), chars.next())
         && !first.is_whitespace()
         && second.is_whitespace()
     {
-        team = &rest[..first.len_utf8()];
+        role = &rest[..first.len_utf8()];
         rest = &rest[first.len_utf8()..];
     }
     let name = rest.trim_start();
@@ -216,7 +216,7 @@ pub fn parse_players_line(text: &str) -> Option<Player> {
     Some(Player {
         slot,
         steam_id: steam_id.to_owned(),
-        team: team.to_owned(),
+        role: role.to_owned(),
         name: strip_colors(name).trim().to_owned(),
     })
 }
@@ -292,13 +292,13 @@ mod tests {
             Player {
                 slot: 2,
                 steam_id: "76561190000000001".into(),
-                team: "A".into(),
+                role: "A".into(),
                 name: "Player One".into()
             }
         );
         let p = parse_players_line(" 3 76561190000000002   Player Two").unwrap();
-        assert_eq!((p.team.as_str(), p.name.as_str()), ("", "Player Two"));
-        // One letter after one space is a team; a longer word is no row.
+        assert_eq!((p.role.as_str(), p.name.as_str()), ("", "Player Two"));
+        // One letter after one space is a role; a longer word is no row.
         assert_eq!(parse_players_line(" 3 76561190000000002 Name"), None);
         assert_eq!(parse_players_line("Current players:"), None);
         assert_eq!(parse_players_line(" 1 1234 A Short"), None);
