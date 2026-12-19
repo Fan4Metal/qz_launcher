@@ -38,6 +38,9 @@ use crate::theme::{self, Palette, sc};
 
 /// The height of the card's console, at 14 px (see `theme::sc`).
 const MINI_HEIGHT: f32 = 190.;
+/// Its text against the large console's: the card is narrow, and smaller
+/// text wraps less.
+const MINI_FONT: f32 = 0.8;
 
 /// An own server with its connection and console.
 pub struct Mine {
@@ -570,7 +573,11 @@ impl QzApp {
     /// One line of the console: coloured runs, the selection behind them.
     fn render_console_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let size = theme.mono_font_size;
+        let size = if self.console.full {
+            theme.mono_font_size
+        } else {
+            (theme.mono_font_size * MINI_FONT).round()
+        };
         let font = Font {
             // The Windows fonts for CJK names and symbols.
             fallbacks: Some(FontFallbacks::from_fonts(vec![
@@ -1238,6 +1245,31 @@ impl QzApp {
                             .child(link_text(&link)),
                     ),
             )
+            .when(!full, |d| {
+                let active = link.is_active();
+                d.child(
+                    Button::new("mini-link")
+                        .ghost()
+                        .xsmall()
+                        .icon(if active {
+                            IconName::Unplug
+                        } else {
+                            IconName::Plug
+                        })
+                        .tooltip(if active {
+                            tr!("Disconnect the console", "Отключить консоль")
+                        } else {
+                            tr!("Connect the console", "Подключить консоль")
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if active {
+                                this.rcon_disconnect(addr, cx)
+                            } else {
+                                this.rcon_connect(addr, cx)
+                            }
+                        })),
+                )
+            })
             .child(menu)
             .when(!full, |d| {
                 d.child(

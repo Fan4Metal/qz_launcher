@@ -66,7 +66,7 @@ The country row shows the countries with the most servers that have players, as 
 
 The third tab lists the player's own servers. One is added with the key in the card of any server, or with **+** on the tab: the address, the RCON port (the game's port + 1000 when left empty) and the RCON password (`zmq_rcon_password`). The servers of [QL Console](https://github.com/Fan4Metal/ql_console) can be taken over with one button.
 
-- **The small console** is at the foot of the server's card and can be folded. A command is typed and sent at once: the launcher connects by itself, and the command waits for the connection.
+- **The small console** is at the foot of the server's card and can be folded. A command is typed and sent at once: the launcher connects by itself, and the command waits for the connection. The plug in its header connects and disconnects by hand.
 - **The large console** opens in place of the list, from the card or with the terminal icon in the server's row, which also shows the state of the connection. The own servers are above it to switch between; their connections stay while the launcher runs, and a dot marks a server with new output.
 - The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
 - The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
