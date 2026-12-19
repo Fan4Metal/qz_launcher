@@ -221,22 +221,39 @@ impl Mode {
     }
 }
 
-/// `text` without Quake's colour codes: `^` and a character.
-pub fn strip_colors(text: &str) -> String {
+/// `text` without Quake's colour codes, and `(byte range, code)` for each
+/// run a code colours. Read as the game does (`Q_IsColorString`): a code is
+/// `^` and an ASCII letter or digit, any other `^` is a plain character, so
+/// `^^0V` is a caret and a black V.
+pub fn color_runs(text: &str) -> (String, Vec<(std::ops::Range<usize>, char)>) {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
+    let mut runs = Vec::new();
+    let mut current: Option<(usize, char)> = None;
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '^' {
-            match chars.next() {
-                Some('^') => out.push('^'),
-                Some(_) => {}
-                None => out.push('^'),
+        if c == '^'
+            && let Some(code) = chars.next_if(char::is_ascii_alphanumeric)
+        {
+            if let Some((start, code)) = current.replace((out.len(), code))
+                && out.len() > start
+            {
+                runs.push((start..out.len(), code));
             }
-        } else {
-            out.push(c);
+            continue;
         }
+        out.push(c);
     }
-    out
+    if let Some((start, code)) = current
+        && out.len() > start
+    {
+        runs.push((start..out.len(), code));
+    }
+    (out, runs)
+}
+
+/// `text` without Quake's colour codes.
+pub fn strip_colors(text: &str) -> String {
+    color_runs(text).0
 }
 
 /// Parses `host:port` (an IPv4 address; the port 27960 when missing).
@@ -406,8 +423,21 @@ mod tests {
     #[test]
     fn strips_colour_codes() {
         assert_eq!(strip_colors("^1Red ^7Server"), "Red Server");
-        assert_eq!(strip_colors("a^^b"), "a^b");
+        assert_eq!(strip_colors("^xLetter ^Zcodes"), "Letter codes");
+        // Only a letter or a digit makes a code.
+        assert_eq!(strip_colors("a^^1b"), "a^b");
+        assert_eq!(strip_colors("^_^ ^я"), "^_^ ^я");
         assert_eq!(strip_colors("end^"), "end^");
+    }
+
+    #[test]
+    fn colours_runs_as_the_game_does() {
+        assert_eq!(
+            color_runs("^^0V^1aNeK"),
+            ("^VaNeK".into(), vec![(1..2, '0'), (2..6, '1')])
+        );
+        // A code with nothing after it colours nothing.
+        assert_eq!(color_runs("a^1^2b^7"), ("ab".into(), vec![(1..2, '2')]));
     }
 
     #[test]

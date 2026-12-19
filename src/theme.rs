@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use gpui_kit::component::theme::{Theme, ThemeMode, ThemeSet};
-use gpui_kit::{App, Hsla, Pixels, Rgba, Window, WindowAppearance, px, rgb, rgba};
+use gpui_kit::{App, Hsla, Pixels, Rgba, Window, WindowAppearance, hsla, px, rgb, rgba};
 
 use crate::servers::Mode;
 
@@ -228,10 +228,22 @@ impl Palette {
     }
 }
 
-/// Quake's `^0`…`^7`, readable on the theme's background (`^0`, black, is
-/// lifted in the dark theme; `^7`, white, is the text colour).
-pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
-    let n = code.to_digit(10)?;
+/// Quake's `^0`…`^7` and Quake Live's `^8`, `^9`, `^a`…`^z` (either case),
+/// readable on the theme's background (`^0`, black, is lifted in the dark
+/// theme; `^7`, `^y` and `^z`, white, are the text colour).
+pub fn quake_color(code: char, palette: &Palette) -> Hsla {
+    // A hue of the game's, in degrees, at a lightness that can be read.
+    let hue = |degrees: f32| {
+        let lightness = if palette.dark { 0.68 } else { 0.38 };
+        hsla(degrees / 360., 0.75, lightness, 1.)
+    };
+    let n = match code.to_ascii_lowercase() {
+        '8' => return hue(30.),
+        '9' => return hue(240.),
+        // The game's colour wheel: 24 steps from red.
+        c @ 'a'..='x' => return hue((c as u32 - 'a' as u32) as f32 * 15.),
+        c => c.to_digit(10).unwrap_or(7),
+    };
     let c = match n {
         0 => {
             if palette.dark {
@@ -282,10 +294,9 @@ pub fn quake_color(code: char, palette: &Palette) -> Option<Hsla> {
                 0xa23ab5
             }
         }
-        7 => return Some(palette.ink),
-        _ => return None,
+        _ => return palette.ink,
     };
-    Some(hex(c))
+    hex(c)
 }
 
 /// The favourite mark: the Qz of the app's icon (a round ring and a z whose
@@ -306,39 +317,14 @@ pub fn q_mark(bold: bool) -> gpui_kit::component::Icon {
 </svg>"##;
     gpui_kit::component::Icon::default().data(if bold { BOLD } else { THIN })
 }
+
 /// `text` in runs of one colour each, Quake's codes read: the text without
 /// the codes, and `(byte range, colour)` for each coloured run.
 pub fn quake_runs(text: &str, palette: &Palette) -> (String, Vec<(std::ops::Range<usize>, Hsla)>) {
-    let mut out = String::with_capacity(text.len());
-    let mut runs = Vec::new();
-    let mut color: Option<Hsla> = None;
-    let mut start = 0;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '^'
-            && let Some(&next) = chars.peek()
-        {
-            chars.next();
-            // `^^` is a caret, as `servers::strip_colors` reads it.
-            if next == '^' {
-                out.push('^');
-                continue;
-            }
-            if let Some(col) = color.take()
-                && out.len() > start
-            {
-                runs.push((start..out.len(), col));
-            }
-            start = out.len();
-            color = quake_color(next, palette);
-            continue;
-        }
-        out.push(c);
-    }
-    if let Some(col) = color
-        && out.len() > start
-    {
-        runs.push((start..out.len(), col));
-    }
-    (out, runs)
+    let (plain, runs) = crate::servers::color_runs(text);
+    let runs = runs
+        .into_iter()
+        .map(|(range, code)| (range, quake_color(code, palette)))
+        .collect();
+    (plain, runs)
 }
