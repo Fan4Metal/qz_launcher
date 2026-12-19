@@ -24,6 +24,7 @@ mod history;
 mod icon;
 mod licenses;
 mod my_servers;
+mod player_menu;
 mod rcon;
 mod releases;
 mod self_update;

@@ -68,6 +68,7 @@ The third tab lists the player's own servers. One is added with the key in the c
 
 - **The small console** is at the foot of the server's card and can be folded. A command is typed and sent at once: the launcher connects by itself, and the command waits for the connection. The plug in its header connects and disconnects by hand.
 - **The large console** opens in place of the list, from the card or with the terminal icon in the server's row, which also shows the state of the connection. The own servers are above it to switch between; their connections stay while the launcher runs, and a dot marks a server with new output.
+- **A player's menu** opens with a right click on them in the card, or with the **…** in their row: a message only they see (the game shows it as `server whisper: …`), mute and unmute, moving to a team or to the spectators, kick, kick until the match ends, ban, and copying the Steam ID. The launcher asks the server for a fresh list first and sends the command to the slot the player has in it; when they have left, or several have the name, nothing is sent. A ban is lifted in the console: `unban <Steam ID>`.
 - The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
 - The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
 
@@ -125,7 +126,7 @@ The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launch
 
 ## Network and privacy
 
-The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players; to the RCON port of one of the player's own servers only when its console is opened or a command is sent to it (RCON itself is not encrypted). The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
+The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players; to the RCON port of one of the player's own servers only when its console is opened or a command is sent to it, from a player's menu too (RCON itself is not encrypted). The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
 
 The launcher's own update is checked only when enabled (the installer's task, or **Settings** → **Updates**): at most once a day, at start, with one request for the latest release of `Fan4Metal/qz_launcher` to `api.github.com`; **Check now** asks at any time. A newer version shows as a button with its number in the title bar. Its menu installs it: the installer `QZ_Launcher_<version>_Setup.exe` is downloaded from the release into the temporary folder, its size and SHA-256 are checked against the release, the window closes (an edited config is asked about first) and the installer runs silently, keeping the previous folder and tasks, and starts the launcher again. A game update in progress is finished first. A portable copy, or one run from the build folder, only opens the release page: its installer would update the installed copy instead.
 
@@ -144,7 +145,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - `main.rs` — start, key bindings, the command line modes.
 - `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About; `settings_view.rs` — Settings.
 - `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
-- `my_servers.rs` — the player's own servers; `server_form.rs` — their dialog; `console.rs` — the RCON consoles; `rcon/` — the RCON client, the server's output and the suggestions.
+- `my_servers.rs` — the player's own servers; `server_form.rs` — their dialog; `player_menu.rs` — the menu of their players; `console.rs` — the RCON consoles; `rcon/` — the RCON client, the server's output and the suggestions.
 - `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs; `config_editor.rs` — the config editor's colours, completion and help; `cvars.rs` — the game's commands and variables.
 - `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
 

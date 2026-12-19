@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use super::client::{self, Client, Event, Failure, Sink, Target};
+use super::orders::{self, Missed, Order, Outcome};
 use super::scrollback::Scrollback;
 use super::text::{self, Line, Player, Tone};
 
@@ -22,6 +23,11 @@ const MAX_HISTORY: usize = 500;
 const QUIET: Duration = Duration::from_secs(2);
 /// Sent unseen on connecting.
 const GREETING: &[&str] = &["players"];
+/// The fresh list an order waits for is complete when no row has come for
+/// this long: nothing marks its end.
+const SETTLED: Duration = Duration::from_millis(300);
+/// The longest an order waits for it.
+const LIST_WAIT: Duration = Duration::from_secs(3);
 
 /// The state of the connection, as the list and the card show it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +64,12 @@ struct Quiet {
     held: Vec<String>,
 }
 
+/// An order for the player of that name, and the fresh list it waits for.
+struct Waiting {
+    name: String,
+    order: Order,
+}
+
 pub struct Session {
     client: Option<(Client, u64)>,
     pub link: Link,
@@ -70,6 +82,18 @@ pub struct Session {
     quiet: Option<Quiet>,
     /// A command of the user's went to this connection.
     asked: bool,
+    orders: Vec<Waiting>,
+    /// When the orders give up; not before there is a connection.
+    orders_until: Option<Instant>,
+    /// The list they asked for has begun.
+    listed: bool,
+    /// When its last row came.
+    row_at: Option<Instant>,
+    /// Lists asked for unseen whose echo has not come yet.
+    unseen_lists: usize,
+    /// The output is that of an unseen list, until the next echo.
+    in_unseen_list: bool,
+    outcomes: Vec<Outcome>,
     /// Output came while the console was not shown.
     pub unseen: bool,
     /// The failure last told while retrying to connect.
@@ -87,6 +111,13 @@ impl Default for Session {
             players: BTreeMap::new(),
             quiet: None,
             asked: false,
+            orders: Vec::new(),
+            orders_until: None,
+            listed: false,
+            row_at: None,
+            unseen_lists: 0,
+            in_unseen_list: false,
+            outcomes: Vec::new(),
             unseen: false,
             retry_failure: None,
         }
@@ -131,6 +162,7 @@ impl Session {
     pub fn disconnect(&mut self) {
         if self.client.take().is_some() || self.link != Link::Offline {
             self.link = Link::Offline;
+            self.orders.clear();
             self.forget_server();
             self.status_line(Tone::Muted, tr!("disconnected", "отключено"));
         }
@@ -146,6 +178,89 @@ impl Session {
         self.asked = true;
         self.show_command(command);
         true
+    }
+
+    /// Gives `order` to the player called `name`, as soon as a fresh list
+    /// tells their slot; `take_outcomes` tells how it went. False when
+    /// there is no client.
+    pub fn order(&mut self, name: String, order: Order, now: Instant) -> bool {
+        let Some((client, _)) = &self.client else {
+            return false;
+        };
+        client.send("players");
+        // Only what is listed from now on counts.
+        self.players.clear();
+        self.listed = false;
+        self.row_at = None;
+        self.orders.push(Waiting { name, order });
+        if self.link == Link::Connected {
+            self.unseen_lists += 1;
+            self.orders_until = Some(now + LIST_WAIT);
+        }
+        true
+    }
+
+    pub fn take_outcomes(&mut self) -> Vec<Outcome> {
+        std::mem::take(&mut self.outcomes)
+    }
+
+    /// When the orders waiting are to be carried out or given up.
+    fn orders_due(&self) -> Option<Instant> {
+        if self.orders.is_empty() {
+            return None;
+        }
+        let settled = self.row_at.map(|at| at + SETTLED);
+        match (settled, self.orders_until) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn carry_out_orders(&mut self) {
+        let answered = self.listed || !self.players.is_empty();
+        if !answered {
+            // Or the user's next list would go unseen.
+            self.unseen_lists = 0;
+        }
+        for Waiting { name, order } in std::mem::take(&mut self.orders) {
+            let result = if answered {
+                orders::find(&name, self.players.values()).cloned()
+            } else {
+                Err(Missed::NoAnswer)
+            };
+            if let (Ok(player), Some((client, _))) = (&result, &self.client)
+                && let Some(command) = order.command(player.slot)
+            {
+                client.send(&command);
+                self.asked = true;
+                // Not for the history: the slot may be another's by then.
+                self.console.push(Line::runs([
+                    (Tone::Command, "› "),
+                    (Tone::Command, command.as_str()),
+                    (
+                        Tone::Muted,
+                        &format!("  {} · {}", player.name, player.steam_id),
+                    ),
+                ]));
+            }
+            self.outcomes.push(Outcome {
+                name,
+                order,
+                result,
+            });
+        }
+        self.orders_until = None;
+    }
+
+    fn fail_orders(&mut self) {
+        for Waiting { name, order } in self.orders.drain(..) {
+            self.outcomes.push(Outcome {
+                name,
+                order,
+                result: Err(Missed::NoConnection),
+            });
+        }
+        self.orders_until = None;
     }
 
     /// Puts a command sent in the console and the history.
@@ -195,6 +310,9 @@ impl Session {
                 self.link = Link::Connected;
                 self.retry_failure = None;
                 self.forget_server();
+                // The greeting's list, and those the orders asked for.
+                self.unseen_lists = GREETING.len() + self.orders.len();
+                self.orders_until = Some(now + LIST_WAIT);
                 self.status_line(Tone::Good, tr!("connected", "подключено"));
                 self.quiet = Some(Quiet {
                     until: now + QUIET,
@@ -203,12 +321,13 @@ impl Session {
             }
             Event::Lines(lines) => {
                 for line in lines {
-                    self.output_line(line, options);
+                    self.output_line(line, options, now);
                 }
             }
             Event::Lost { why, retry_in } => {
                 self.link = Link::Lost;
                 self.forget_server();
+                self.fail_orders();
                 self.status_line(
                     Tone::Bad,
                     tr!(
@@ -219,6 +338,7 @@ impl Session {
             }
             Event::Retrying { failure, retry_in } => {
                 self.link = Link::Lost;
+                self.fail_orders();
                 // Told once, not every ten seconds, until the reason changes.
                 if self.retry_failure.as_ref() != Some(&failure) {
                     let why = failure_text(&failure);
@@ -239,15 +359,25 @@ impl Session {
             Event::Failed(failure) => {
                 self.client = None;
                 self.forget_server();
+                self.fail_orders();
                 self.status_line(Tone::Bad, failure_text(&failure));
                 self.link = Link::Failed(failure);
             }
         }
     }
 
-    /// Ends the quiet time after connecting when it is over; returns when
-    /// it will be, so that the app wakes then.
+    /// Carries out the orders whose list has come and ends the quiet time
+    /// after connecting when it is over; returns when the next of them is
+    /// due, so that the app wakes then.
     pub fn tick(&mut self, now: Instant, options: OutputOptions) -> Option<Instant> {
+        if self.orders_due().is_some_and(|due| now >= due) {
+            self.carry_out_orders();
+        }
+        let quiet = self.tick_quiet(now, options);
+        [self.orders_due(), quiet].into_iter().flatten().min()
+    }
+
+    fn tick_quiet(&mut self, now: Instant, options: OutputOptions) -> Option<Instant> {
         let until = self.quiet.as_ref()?.until;
         if now < until {
             return Some(until);
@@ -266,16 +396,28 @@ impl Session {
     fn forget_server(&mut self) {
         self.players.clear();
         self.quiet = None;
+        self.row_at = None;
+        self.unseen_lists = 0;
+        self.in_unseen_list = false;
     }
 
-    fn output_line(&mut self, raw: String, options: OutputOptions) {
+    fn output_line(&mut self, raw: String, options: OutputOptions, now: Instant) {
         let echoed = text::rcon_echo(&raw);
         if echoed == Some("players") {
             // A new list follows: those who left are not in it.
             self.players.clear();
+            self.listed = true;
+            self.row_at = None;
+            self.in_unseen_list = self.unseen_lists > 0;
+            self.unseen_lists = self.unseen_lists.saturating_sub(1);
+        } else if echoed.is_some() {
+            self.in_unseen_list = false;
         }
+        let mut of_list = echoed.is_some() || matches!(raw.trim(), "" | "\"");
         if let Some(player) = text::parse_players_line(&raw) {
             self.players.insert(player.steam_id.clone(), player);
+            self.row_at = Some(now);
+            of_list = true;
         }
         if let Some(quiet) = &mut self.quiet {
             if echoed.is_some_and(|c| !GREETING.contains(&c)) {
@@ -284,6 +426,9 @@ impl Session {
                 quiet.held.push(raw);
                 return;
             }
+        }
+        if self.in_unseen_list && of_list {
+            return;
         }
         self.show_line(&raw, options);
     }
@@ -354,6 +499,8 @@ fn failure_text(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     const SHOW: OutputOptions = OutputOptions {
@@ -435,6 +582,128 @@ mod tests {
             assert_eq!(s.tick(t0 + QUIET, SHOW), None);
             assert_eq!(s.console.len(), 1 + usize::from(asked));
         }
+    }
+
+    /// A connected session whose quiet time is over, and what it sends.
+    fn connected(t0: Instant) -> Session {
+        let mut s = Session::default();
+        // Nothing listens there; what is sent only waits.
+        s.connect("127.0.0.1".into(), 1, String::new(), Arc::new(|_| {}), 1);
+        s.apply(Event::Connected, SHOW, t0);
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 1 76561190000000002   Slamsex\\n\"",
+            ]),
+            SHOW,
+            t0,
+        );
+        s.tick(t0 + QUIET, SHOW);
+        s
+    }
+
+    #[test]
+    fn an_order_goes_to_the_slot_of_a_fresh_list() {
+        let t0 = Instant::now();
+        let t1 = t0 + QUIET;
+        let mut s = connected(t0);
+        let shown = s.console.len();
+        assert!(s.order("^1Slam^7sex".into(), Order::Kick, t1));
+        assert_eq!(s.tick(t1, SHOW), Some(t1 + LIST_WAIT));
+        // Their slot has changed since.
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 1 76561190000000003   Newcomer\\n\"",
+                "\"",
+                "print \" 4 76561190000000002   Slamsex\\n\"",
+                "\"",
+            ]),
+            OutputOptions {
+                hide_echo: false,
+                clean: false,
+            },
+            t1,
+        );
+        assert_eq!(s.tick(t1, SHOW), Some(t1 + SETTLED));
+        assert!(s.take_outcomes().is_empty(), "the list may go on");
+        assert_eq!(s.tick(t1 + SETTLED, SHOW), None);
+        let outcomes = s.take_outcomes();
+        assert_eq!(outcomes[0].result.as_ref().unwrap().slot, 4);
+        assert_eq!(
+            texts(&s)[shown..],
+            ["› clientkick 4  Slamsex · 76561190000000002"],
+            "the list itself is unseen"
+        );
+        assert!(s.history_is_empty());
+        // The user's own list is shown as ever.
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: clientkick 4",
+                "zmq RCON command from x: players",
+                "print \" 1 76561190000000003   Newcomer\\n\"",
+            ]),
+            SHOW,
+            t1,
+        );
+        assert_eq!(s.console.len(), shown + 2);
+    }
+
+    #[test]
+    fn an_order_for_no_one_or_without_an_answer_goes_nowhere() {
+        let t0 = Instant::now();
+        let t1 = t0 + QUIET;
+        let mut s = connected(t0);
+        let shown = s.console.len();
+        let given_up = |s: &mut Session, answer: &[&str]| {
+            s.order("Slamsex".into(), Order::Ban, t1);
+            s.apply(lines(answer), SHOW, t1);
+            s.tick(t1 + LIST_WAIT, SHOW);
+            s.take_outcomes().remove(0).result.unwrap_err()
+        };
+        // The slot known before is not used.
+        assert_eq!(given_up(&mut s, &[]), Missed::NoAnswer);
+        let echo = "zmq RCON command from x: players";
+        assert_eq!(given_up(&mut s, &[echo]), Missed::Gone);
+        let other = "print \" 1 76561190000000003   Newcomer\\n\"";
+        assert_eq!(given_up(&mut s, &[echo, other]), Missed::Gone);
+        assert_eq!(s.console.len(), shown);
+
+        s.order("Newcomer".into(), Order::Kick, t1);
+        s.apply(
+            Event::Lost {
+                why: "closed".into(),
+                retry_in: 1,
+            },
+            SHOW,
+            t1,
+        );
+        assert_eq!(
+            s.take_outcomes()[0].result,
+            Err(Missed::NoConnection),
+            "nothing is kept for a later connection"
+        );
+    }
+
+    #[test]
+    fn an_order_may_make_the_connection() {
+        let t0 = Instant::now();
+        let mut s = Session::default();
+        assert!(!s.order("Slamsex".into(), Order::Mute, t0), "no client");
+        s.connect("127.0.0.1".into(), 1, String::new(), Arc::new(|_| {}), 1);
+        assert!(s.order("Slamsex".into(), Order::Mute, t0));
+        assert_eq!(s.tick(t0, SHOW), None, "it waits for the connection");
+        let t1 = t0 + Duration::from_secs(4);
+        s.apply(Event::Connected, SHOW, t1);
+        let list = [
+            "zmq RCON command from x: players",
+            "print \" 1 76561190000000002   Slamsex\\n\"",
+        ];
+        s.apply(lines(&list), SHOW, t1);
+        s.apply(lines(&list), SHOW, t1);
+        s.tick(t1 + SETTLED, SHOW);
+        assert_eq!(s.take_outcomes()[0].result.as_ref().unwrap().slot, 1);
+        assert_eq!(texts(&s)[2..], ["› mute 1  Slamsex · 76561190000000002"]);
     }
 
     #[test]

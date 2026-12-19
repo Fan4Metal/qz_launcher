@@ -7,7 +7,7 @@ use std::net::SocketAddrV4;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
@@ -258,6 +258,12 @@ impl QzApp {
             self.selected_server = Some(addr);
             self.console.server_changed();
         }
+        self.query_server(addr);
+        cx.notify();
+    }
+
+    /// Asks a server its details and players.
+    pub fn query_server(&mut self, addr: SocketAddrV4) {
         if !self.players_loading.contains(&addr) {
             self.players_loading.insert(addr);
             let query = self
@@ -277,7 +283,6 @@ impl QzApp {
                 Err(e) => log::debug!("{addr}: {e}"),
             });
         }
-        cx.notify();
     }
 
     pub fn connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
@@ -1255,8 +1260,14 @@ impl QzApp {
                 list.sort_by_key(|p| std::cmp::Reverse(p.score));
                 v_flex()
                     .gap_0p5()
-                    .children(list.into_iter().map(|p| {
-                        h_flex()
+                    .children(list.into_iter().enumerate().map(|(i, p)| {
+                        // An own server's player has a menu, on the row and
+                        // behind its button; one still connecting no name
+                        // to be found by.
+                        let menu = (mine && !p.name.is_empty())
+                            .then(|| self.player_menu(addr, &p.name, mode, cx));
+                        let row = h_flex()
+                            .id(("player", i))
                             .h(sc(24.))
                             .gap_2()
                             .text_sm()
@@ -1285,7 +1296,20 @@ impl QzApp {
                                     .text_color(palette.ink3)
                                     .child(Icon::new(IconName::Clock).size(sc(12.)))
                                     .child(play_time(p.time)),
-                            )
+                            );
+                        match menu {
+                            Some(menu) => row
+                                .child(
+                                    Button::new(("player-menu", i))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Ellipsis)
+                                        .dropdown_menu_with_anchor(Anchor::TopRight, menu.clone()),
+                                )
+                                .context_menu(menu)
+                                .into_any_element(),
+                            None => row.into_any_element(),
+                        }
                     }))
                     .into_any_element()
             }

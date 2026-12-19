@@ -29,6 +29,7 @@ use gpui_kit::*;
 use crate::app::{Msg, QzApp, ServerTab};
 use crate::my_servers::{self, MyServer};
 use crate::rcon::commands::{self, Completion};
+use crate::rcon::orders::Order;
 use crate::rcon::text::{Line, Player, Tone};
 use crate::rcon::{self, Link, OutputOptions, Scrollback, Session};
 use crate::server_form::{Saved, ServerForm};
@@ -165,6 +166,8 @@ pub struct Consoles {
     reset_command: bool,
     tick: Option<Task<()>>,
     form: Option<(Entity<ServerForm>, Subscription)>,
+    /// The message being written to a player (`player_menu.rs`).
+    pub message: Option<(Entity<InputState>, Subscription)>,
 }
 
 impl Consoles {
@@ -199,6 +202,7 @@ impl Consoles {
             reset_command: false,
             tick: None,
             form: None,
+            message: None,
         };
         (consoles, watch)
     }
@@ -480,8 +484,25 @@ impl QzApp {
         }
     }
 
-    /// Ends the quiet times after connecting that are over, waking when the
-    /// next one is, and brings the lists in step with their lines.
+    /// Gives `order` to the player called `name` there, connecting first if
+    /// need be.
+    pub fn order_player(
+        &mut self,
+        addr: SocketAddrV4,
+        name: String,
+        order: Order,
+        cx: &mut Context<Self>,
+    ) {
+        self.rcon_connect(addr, cx);
+        if let Some(mine) = self.my_server_mut(addr) {
+            mine.session.order(name, order, Instant::now());
+        }
+        self.run_console_ticks(cx);
+    }
+
+    /// Ends the quiet times after connecting that are over, carries out the
+    /// orders whose list has come, waking when the next of these is due, and
+    /// brings the lists in step with their lines.
     pub fn run_console_ticks(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         let options = self.output_options();
@@ -491,6 +512,21 @@ impl QzApp {
             .iter_mut()
             .filter_map(|m| m.session.tick(now, options))
             .min();
+        let outcomes: Vec<_> = self
+            .console
+            .mine
+            .iter_mut()
+            .flat_map(|m| {
+                let addr = m.config.addr;
+                m.session
+                    .take_outcomes()
+                    .into_iter()
+                    .map(move |o| (addr, o))
+            })
+            .collect();
+        for (addr, outcome) in outcomes {
+            self.report_order(addr, outcome, cx);
+        }
         self.console.sync_views();
         self.console.tick = next.map(|at| {
             cx.spawn(async move |this, cx| {
