@@ -115,6 +115,8 @@ pub enum ServerTab {
     #[default]
     All,
     Favorites,
+    /// The player's own servers (`my_servers.rs`).
+    Mine,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -147,7 +149,7 @@ pub struct Prefs {
     /// Ask Steam for all the servers at start; off, only the favourites
     /// are asked until a refresh.
     pub scan_at_start: bool,
-    /// All servers or the favourites only.
+    /// All servers, the favourites or the player's own.
     pub server_tab: ServerTab,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
@@ -161,6 +163,12 @@ pub struct Prefs {
     pub modes: Vec<String>,
     /// The countries of the server filter, by ISO code; empty shows all.
     pub countries: Vec<String>,
+    /// The RCON console in the card of an own server is unfolded.
+    pub mini_console: bool,
+    /// The consoles hide the server's echo of each command.
+    pub console_hide_echo: bool,
+    /// The consoles take off the `print "…"` around the server's lines.
+    pub console_clean: bool,
     pub window: Option<Placement>,
     /// Check for a newer launcher at start, once a day (`self_update.rs`);
     /// off until the installer's task or Settings turn it on.
@@ -196,6 +204,9 @@ impl Default for Prefs {
             hide_password: false,
             modes: Vec::new(),
             countries: Vec::new(),
+            mini_console: true,
+            console_hide_echo: true,
+            console_clean: true,
             window: None,
             check_updates: false,
             last_update_check: 0,

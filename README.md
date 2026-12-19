@@ -25,6 +25,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 - **Server list** from the Steam client: name with Quake colours, mode, country with its flag, map, players with bots apart, ping. Search, filters by mode and by country, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
 - **Favourites**, marked in the list with the red Qz of the icon and asked directly over UDP, so they are shown also when Steam does not list them. The official launcher's favourites are taken at the first start.
+- **My servers**: the player's own servers, added with their RCON password, with an RCON console in the server's card and a large one in place of the list. See [My servers](#my-servers).
 - **Server card** with the players' names, scores and time on the server (`2 h 57 min`), the tags, the address to copy, and **Connect** (double-click a row does the same). Choosing a server, or the refresh button beside its players, also updates its row in the list: the players, the map, the ping.
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
@@ -49,7 +50,7 @@ The server list comes from the running Steam client: Valve's public master serve
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode and country filters count the servers with real players.
 
-The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers or favourites) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
+The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers, favourites or my servers) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
 
 <details><summary>Where the data comes from</summary>
 
@@ -60,6 +61,17 @@ The country row shows the countries with the most servers that have players, as 
 - A favourite is added with **+** next to the search box (an `ip:port` typed there), or with the Qz at the start of a row.
 
 </details>
+
+### My servers
+
+The third tab lists the player's own servers. One is added with the key in the card of any server, or with **+** on the tab: the address, the RCON port (the game's port + 1000 when left empty) and the RCON password (`zmq_rcon_password`). The servers of [QL Console](https://github.com/Fan4Metal/ql_console) can be taken over with one button.
+
+- **The small console** is at the foot of the server's card and can be folded. A command is typed and sent at once: the launcher connects by itself, and the command waits for the connection.
+- **The large console** opens in place of the list, from the card or with the terminal icon in the server's row, which also shows the state of the connection. The own servers are above it to switch between; their connections stay while the launcher runs, and a dot marks a server with new output.
+- The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
+- The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
+
+A lost connection is restored by itself. The server needs `zmq_rcon_enable 1`.
 
 ## Updates
 
@@ -95,12 +107,14 @@ The help comes from the game's source code, the same text its console shows (in 
 | `Ctrl+Space` | Suggestions in the config editor |
 | `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |
+| `Ctrl+L` | Clear the RCON console |
+| `↑`, `↓`, `Tab`, `Esc` | In the console's command line: earlier commands or the suggestions, put a suggestion in, hide them |
 | `F1` | About |
 | Double-click a server | Connect |
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, and the versions of the configs are kept in the `history` folder. The language, the font size, the theme, loading all servers at start, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, the versions of the configs are kept in the `history` folder, and the player's own servers with their RCON passwords, in plain text, in `my_servers.json`. The language, the font size, the theme, loading all servers at start, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|
@@ -111,7 +125,7 @@ The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launch
 
 ## Network and privacy
 
-The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players. The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
+The launcher connects to `api.github.com` and the project's release mirror (`*.r2.dev`) for the releases, their notes and the builds, and to the game servers for their info and players; to the RCON port of one of the player's own servers only when its console is opened or a command is sent to it (RCON itself is not encrypted). The countries of the servers come from a table inside the program. The server list is asked from the local Steam client. Nothing else is sent, and nothing is downloaded until an update is installed. The requests go through WinHTTP, with the system's certificates and proxy.
 
 The launcher's own update is checked only when enabled (the installer's task, or **Settings** → **Updates**): at most once a day, at start, with one request for the latest release of `Fan4Metal/qz_launcher` to `api.github.com`; **Check now** asks at any time. A newer version shows as a button with its number in the title bar. Its menu installs it: the installer `QZ_Launcher_<version>_Setup.exe` is downloaded from the release into the temporary folder, its size and SHA-256 are checked against the release, the window closes (an edited config is asked about first) and the installer runs silently, keeping the previous folder and tasks, and starts the launcher again. A game update in progress is finished first. A portable copy, or one run from the build folder, only opens the release page: its installer would update the installed copy instead.
 
@@ -130,6 +144,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - `main.rs` — start, key bindings, the command line modes.
 - `app.rs` — the window, the navigation and the game's card; `servers_page.rs`, `updates_page.rs`, `files_pages.rs` — the pages; `about.rs` — About; `settings_view.rs` — Settings.
 - `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
+- `my_servers.rs` — the player's own servers; `server_form.rs` — their dialog; `console.rs` — the RCON consoles; `rcon/` — the RCON client, the server's output and the suggestions.
 - `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs; `config_editor.rs` — the config editor's colours, completion and help; `cvars.rs` — the game's commands and variables.
 - `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
 

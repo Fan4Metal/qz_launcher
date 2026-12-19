@@ -29,6 +29,7 @@ use crate::about::AboutView;
 use crate::files::{ConfigText, Entry};
 use crate::game::{self, Install};
 use crate::i18n::{Lang, LangChoice};
+use crate::rcon;
 use crate::releases::{self, Release};
 use crate::self_update;
 use crate::servers::{Filter, Mode, Server, SortKey};
@@ -38,8 +39,8 @@ use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::Progress;
 use crate::{
-    About, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh, SaveConfig,
-    ToggleComment,
+    About, ClearConsole, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh,
+    SaveConfig, ToggleComment,
 };
 
 /// A result of background work.
@@ -53,6 +54,8 @@ pub enum Msg {
     /// The chosen server's own details, asked along with its players.
     Info(SocketAddrV4, a2s::Info, u32),
     Players(SocketAddrV4, Result<Vec<a2s::Player>, String>),
+    /// An event of the RCON client (of that generation) of an own server.
+    Rcon(SocketAddrV4, u64, rcon::Event),
     Releases(Result<Vec<Release>, String>),
     /// The version `launcher.toml` of the game in that folder records now.
     InstalledVersion(PathBuf, Option<String>),
@@ -136,6 +139,9 @@ pub struct QzApp {
     pub server_search: Entity<InputState>,
     pub server_scroll: UniformListScrollHandle,
     pub favorites: HashSet<SocketAddrV4>,
+
+    /// The player's own servers with their RCON consoles.
+    pub console: crate::console::Consoles,
 
     // Updates.
     pub releases: Vec<Release>,
@@ -221,6 +227,9 @@ impl QzApp {
                 theme::apply(ThemePref::System, window, cx);
             }
         }));
+
+        let (console, watch) = crate::console::Consoles::new(window, cx);
+        subscriptions.push(watch);
 
         let config_names = crate::config_editor::ConfigNames::default();
         let config_editor = crate::config_editor::new(window, cx, config_names.clone());
@@ -369,6 +378,7 @@ impl QzApp {
             server_search,
             server_scroll: UniformListScrollHandle::new(),
             favorites,
+            console,
             releases,
             releases_state: Load::Idle,
             selected_release,
@@ -393,6 +403,11 @@ impl QzApp {
             _subscriptions: subscriptions,
         };
 
+        app.add_my_rows();
+        app.rebuild_servers();
+        if let Some(problem) = app.console.problem.take() {
+            app.notify_error(problem);
+        }
         if app.finding {
             let saved = app.prefs.game_dir.clone();
             app.work(move |tx| {
@@ -434,6 +449,7 @@ impl QzApp {
 
     fn take(&mut self, batch: Vec<Msg>, cx: &mut Context<Self>) {
         let mut servers_changed = false;
+        let mut consoles_changed = false;
         for msg in batch {
             match msg {
                 Msg::Found(install) => {
@@ -457,6 +473,11 @@ impl QzApp {
                     if let Some(s) = self.servers.iter_mut().find(|s| s.addr == addr) {
                         s.apply_info(&info, ping);
                     }
+                    self.note_my_name(addr, &info.name);
+                }
+                Msg::Rcon(addr, generation, event) => {
+                    self.take_rcon(addr, generation, event);
+                    consoles_changed = true;
                 }
                 Msg::Players(addr, result) => {
                     self.players_loading.remove(&addr);
@@ -565,6 +586,9 @@ impl QzApp {
         }
         if servers_changed {
             self.rebuild_servers();
+        }
+        if consoles_changed {
+            self.run_console_ticks(cx);
         }
         cx.notify();
     }
@@ -828,6 +852,7 @@ impl QzApp {
         self.prefs.font_size = theme::font_size();
         self.prefs.save();
         theme::apply(self.prefs.theme(), window, cx);
+        self.console.remeasure();
         cx.notify();
     }
 
@@ -1452,6 +1477,11 @@ impl Render for QzApp {
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
+            .on_action(cx.listener(|this, _: &ClearConsole, _, cx| {
+                if this.prefs.page == Page::Servers {
+                    this.clear_console(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
                 if this.prefs.page == Page::Configs && this.config_editing {
                     this.toggle_config_comment(window, cx);

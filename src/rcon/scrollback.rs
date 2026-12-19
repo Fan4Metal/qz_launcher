@@ -1,0 +1,74 @@
+//! The lines of a console, the oldest dropped past a number of them.
+
+use std::collections::VecDeque;
+
+use super::text::Line;
+
+pub struct Scrollback {
+    lines: VecDeque<Line>,
+    /// The sequence number of `lines[0]`; numbers never repeat.
+    first: u64,
+    cap: usize,
+}
+
+impl Scrollback {
+    pub fn new(cap: usize) -> Self {
+        Self {
+            lines: VecDeque::new(),
+            first: 0,
+            cap,
+        }
+    }
+
+    pub fn push(&mut self, line: Line) {
+        self.lines.push_back(line);
+        while self.lines.len() > self.cap {
+            self.lines.pop_front();
+            self.first += 1;
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.first += self.lines.len() as u64;
+        self.lines.clear();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// The sequence number of the oldest line kept; it grows as lines are
+    /// evicted or cleared, so a view can tell what went and what came.
+    pub fn first_seq(&self) -> u64 {
+        self.first
+    }
+
+    /// Line `i` of those kept, the oldest first.
+    pub fn line(&self, i: usize) -> Option<&Line> {
+        self.lines.get(i)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::text::Tone;
+    use super::*;
+
+    #[test]
+    fn the_numbers_follow_evictions_and_clearing() {
+        let mut sb = Scrollback::new(2);
+        for text in ["a", "b", "c"] {
+            sb.push(Line::plain(Tone::Plain, text));
+        }
+        assert_eq!((sb.first_seq(), sb.len()), (1, 2));
+        assert_eq!(sb.line(0).map(|l| l.text.as_str()), Some("b"));
+        sb.clear();
+        assert!(sb.is_empty());
+        sb.push(Line::plain(Tone::Plain, "d"));
+        assert_eq!((sb.first_seq(), sb.len()), (3, 1));
+    }
+}

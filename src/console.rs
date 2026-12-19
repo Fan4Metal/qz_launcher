@@ -1,0 +1,1487 @@
+//! The player's own servers on the Servers page and their RCON consoles: a
+//! small one, folded or not, at the foot of the server's card, and a large
+//! one in place of the list. Both show the same session (`rcon/`), one at a
+//! time, so they share the command line.
+//!
+//! Lines are shown whole, one list item each, and wrapped by GPUI's text
+//! layout; the list lays out only the items in sight and stays at the bottom
+//! while it is there. A drag selects across lines (the rows painted in the
+//! last frame are kept with their text layouts, for the hit test) and Ctrl+C
+//! copies, as in a terminal.
+
+use std::cell::RefCell;
+use std::net::SocketAddrV4;
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{
+    Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp,
+};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::app::{Msg, QzApp, ServerTab};
+use crate::my_servers::{self, MyServer};
+use crate::rcon::commands::{self, Completion};
+use crate::rcon::text::{Line, Player, Tone};
+use crate::rcon::{self, Link, OutputOptions, Scrollback, Session};
+use crate::server_form::{Saved, ServerForm};
+use crate::servers::Server;
+use crate::servers_page::quake_text;
+use crate::theme::{self, Palette, sc};
+
+/// The height of the card's console, at 14 px (see `theme::sc`).
+const MINI_HEIGHT: f32 = 190.;
+
+/// An own server with its connection and console.
+pub struct Mine {
+    pub config: MyServer,
+    session: Session,
+    view: View,
+}
+
+impl Mine {
+    fn new(config: MyServer) -> Self {
+        Self {
+            config,
+            session: Session::default(),
+            view: View::new(),
+        }
+    }
+}
+
+/// What a console's list shows of its scrollback.
+struct View {
+    list: ListState,
+    /// The first line's sequence number and the lines, as last spliced.
+    first: u64,
+    len: usize,
+}
+
+impl View {
+    fn new() -> Self {
+        Self {
+            list: ListState::new(0, ListAlignment::Bottom, px(400.)),
+            first: 0,
+            len: 0,
+        }
+    }
+
+    /// Splices the list to the scrollback: lines evicted at the front,
+    /// cleared, or added at the end.
+    fn sync(&mut self, lines: &Scrollback) {
+        let (first, len) = (lines.first_seq(), lines.len());
+        if (first, len) == (self.first, self.len) {
+            return;
+        }
+        let gone = (first.saturating_sub(self.first)).min(self.len as u64) as usize;
+        if gone > 0 {
+            self.list.splice(0..gone, 0);
+        }
+        let kept = self.len - gone;
+        if len > kept {
+            self.list.splice(kept..kept, len - kept);
+        } else if len < kept {
+            self.list.reset(len);
+        }
+        self.first = first;
+        self.len = len;
+    }
+}
+
+/// A place in the console: a line's sequence number and a byte in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Spot {
+    seq: u64,
+    offset: usize,
+}
+
+/// The console's selection; `anchor` where the drag began.
+#[derive(Default)]
+struct Selection {
+    anchor: Option<Spot>,
+    head: Option<Spot>,
+    dragging: bool,
+}
+
+impl Selection {
+    fn range(&self) -> Option<(Spot, Spot)> {
+        let (a, h) = (self.anchor?, self.head?);
+        (a != h).then(|| if a < h { (a, h) } else { (h, a) })
+    }
+
+    /// The part of line `seq` (of length `len`) that is selected.
+    fn in_line(&self, seq: u64, len: usize) -> Option<Range<usize>> {
+        let (start, end) = self.range()?;
+        if seq < start.seq || seq > end.seq {
+            return None;
+        }
+        let from = if seq == start.seq { start.offset } else { 0 };
+        let to = if seq == end.seq { end.offset } else { len };
+        (from < to).then_some(from.min(len)..to.min(len))
+    }
+}
+
+/// A row painted in the last frame: its line, its bounds and its text.
+struct PaintedRow {
+    seq: u64,
+    bounds: Bounds<Pixels>,
+    layout: TextLayout,
+}
+
+/// The suggestions of the command line.
+#[derive(Default)]
+struct Completer {
+    completion: Option<Completion>,
+    chosen: usize,
+}
+
+pub struct Consoles {
+    pub mine: Vec<Mine>,
+    /// The chosen server's console is shown large, in place of the list.
+    pub full: bool,
+    /// QL Console's list is there to be taken.
+    pub importable: bool,
+    /// What went wrong with the list at start, to be told.
+    pub problem: Option<String>,
+    next_generation: u64,
+    command: Entity<InputState>,
+    completer: Completer,
+    selection: Selection,
+    painted: Rc<RefCell<Vec<PaintedRow>>>,
+    focus: FocusHandle,
+    /// Give the command line the focus in the next frame.
+    focus_command: bool,
+    /// Empty the command line in the next frame (another server).
+    reset_command: bool,
+    tick: Option<Task<()>>,
+    form: Option<(Entity<ServerForm>, Subscription)>,
+}
+
+impl Consoles {
+    pub fn new(window: &mut Window, cx: &mut Context<QzApp>) -> (Self, Subscription) {
+        let command = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("Command, Tab completes", "Команда, Tab дополняет"))
+        });
+        let watch = cx.subscribe(&command, |this: &mut QzApp, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.command_changed(cx);
+            }
+        });
+        let (list, problem) = my_servers::load();
+        let consoles = Self {
+            mine: list.into_iter().map(Mine::new).collect(),
+            full: false,
+            importable: my_servers::ql_console_file().is_some(),
+            problem: problem.map(|e| {
+                tr!(
+                    format!("The list of your servers could not be read: {e}"),
+                    format!("Не удалось прочитать список своих серверов: {e}")
+                )
+            }),
+            next_generation: 0,
+            command,
+            completer: Completer::default(),
+            selection: Selection::default(),
+            painted: Rc::default(),
+            focus: cx.focus_handle(),
+            focus_command: false,
+            reset_command: false,
+            tick: None,
+            form: None,
+        };
+        (consoles, watch)
+    }
+
+    /// Another server's card is shown: what was typed and selected goes.
+    pub fn server_changed(&mut self) {
+        self.selection = Selection::default();
+        self.completer = Completer::default();
+        self.reset_command = true;
+    }
+
+    /// The font has changed.
+    pub fn remeasure(&self) {
+        for mine in &self.mine {
+            mine.view.list.remeasure();
+        }
+    }
+
+    fn sync_views(&mut self) {
+        for mine in &mut self.mine {
+            mine.view.sync(&mine.session.console);
+        }
+    }
+}
+
+/// The dot of a connection; it breathes while one is being made.
+fn link_dot(id: impl Into<ElementId>, link: &Link, palette: &Palette) -> AnyElement {
+    let dot = div()
+        .flex_none()
+        .size(px(7.))
+        .rounded_full()
+        .bg(palette.link(link));
+    if matches!(link, Link::Connecting { .. } | Link::Lost) {
+        dot.with_animation(
+            id,
+            Animation::new(Duration::from_millis(1400))
+                .repeat()
+                .with_easing(pulsating_between(0.35, 1.0)),
+            |dot, delta| dot.opacity(delta),
+        )
+        .into_any_element()
+    } else {
+        dot.into_any_element()
+    }
+}
+
+fn link_text(link: &Link) -> &'static str {
+    match link {
+        Link::Offline => tr!("not connected", "не подключена"),
+        Link::Connecting { .. } => tr!("connecting…", "подключение…"),
+        Link::Connected => tr!("connected", "подключена"),
+        Link::Lost => tr!("waiting for the server…", "ждём сервер…"),
+        Link::Failed(_) => tr!("failed", "ошибка"),
+    }
+}
+
+impl QzApp {
+    // The list of own servers.
+
+    pub fn my_server(&self, addr: SocketAddrV4) -> Option<&Mine> {
+        self.console.mine.iter().find(|m| m.config.addr == addr)
+    }
+
+    fn my_server_mut(&mut self, addr: SocketAddrV4) -> Option<&mut Mine> {
+        self.console.mine.iter_mut().find(|m| m.config.addr == addr)
+    }
+
+    /// The own server whose card is shown.
+    pub fn my_selected(&self) -> Option<&Mine> {
+        self.my_server(self.selected_server?)
+    }
+
+    fn my_selected_mut(&mut self) -> Option<&mut Mine> {
+        self.my_server_mut(self.selected_server?)
+    }
+
+    /// Rows for the own servers no one listed yet, under their last names.
+    pub fn add_my_rows(&mut self) {
+        for mine in &self.console.mine {
+            let addr = mine.config.addr;
+            if !self.servers.iter().any(|s| s.addr == addr) {
+                let mut server = Server::placeholder(addr);
+                server.name = mine.config.name.clone();
+                self.servers.push(server);
+            }
+        }
+    }
+
+    /// Keeps the name an own server answered with.
+    pub fn note_my_name(&mut self, addr: SocketAddrV4, name: &str) {
+        if let Some(mine) = self.my_server_mut(addr)
+            && !name.is_empty()
+            && mine.config.name != name
+        {
+            mine.config.name = name.to_owned();
+            self.save_my_servers();
+        }
+    }
+
+    fn save_my_servers(&mut self) {
+        let list = self.console.mine.iter().map(|m| m.config.clone()).collect();
+        if let Err(e) = my_servers::save(list) {
+            log::error!("cannot save the own servers: {e}");
+            self.notify_error(tr!(
+                format!("The list of your servers could not be saved: {e}"),
+                format!("Не удалось сохранить список своих серверов: {e}")
+            ));
+        }
+    }
+
+    pub fn import_my_servers(&mut self, cx: &mut Context<Self>) {
+        let Some(file) = my_servers::ql_console_file() else {
+            return;
+        };
+        match my_servers::read_ql_console(&file) {
+            Ok((servers, skipped)) => {
+                let mut added = 0;
+                for server in servers {
+                    if self.my_server(server.addr).is_none() {
+                        self.console.mine.push(Mine::new(server));
+                        added += 1;
+                    }
+                }
+                if added > 0 {
+                    self.save_my_servers();
+                    self.add_my_rows();
+                    self.query_favorites();
+                    self.rebuild_servers();
+                }
+                self.notify_info(tr!(
+                    format!("Servers taken from QL Console: {added}"),
+                    format!("Взято серверов из QL Console: {added}")
+                ));
+                if skipped > 0 {
+                    self.notify_error(tr!(
+                        format!("Left out, their address is not an IP: {skipped}"),
+                        format!("Пропущено, адрес задан не IP: {skipped}")
+                    ));
+                }
+            }
+            Err(e) => self.notify_error(tr!(
+                format!("QL Console's list could not be read: {e}"),
+                format!("Не удалось прочитать список QL Console: {e}")
+            )),
+        }
+        cx.notify();
+    }
+
+    /// The dialog of an own server: the one at `addr` when it is one, else
+    /// a new one with that address.
+    pub fn open_server_form(
+        &mut self,
+        addr: Option<SocketAddrV4>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let edit = addr
+            .and_then(|a| self.my_server(a))
+            .map(|m| m.config.clone());
+        let title = if edit.is_some() {
+            tr!("Edit the server", "Изменить сервер")
+        } else {
+            tr!("Add to my servers", "Добавить в мои серверы")
+        };
+        let form = cx.new(|cx| ServerForm::new(addr, edit, window, cx));
+        let saved = cx.subscribe_in(&form, window, |this, _, event: &Saved, window, cx| {
+            this.save_form(event, window, cx);
+        });
+        self.console.form = Some((form.clone(), saved));
+        let view = form.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let save = view.clone();
+            dialog
+                .title(title)
+                .width(sc(420.))
+                .child(view.clone())
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("form-cancel")
+                                .outline()
+                                .label(tr!("Cancel", "Отмена"))
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("form-save")
+                                .primary()
+                                .label(tr!("Save", "Сохранить"))
+                                .on_click(move |_, _, cx| save.update(cx, |f, cx| f.submit(cx))),
+                        ),
+                )
+        });
+        form.update(cx, |form, cx| form.focus(window, cx));
+    }
+
+    fn save_form(&mut self, saved: &Saved, window: &mut Window, cx: &mut Context<Self>) {
+        let mut server = saved.server.clone();
+        let addr = server.addr;
+        if saved.was != Some(addr) {
+            server.name = self
+                .servers
+                .iter()
+                .find(|s| s.addr == addr)
+                .map(|s| s.name.clone())
+                .unwrap_or_default();
+        }
+        // The new one takes the place of the one edited, and of another with
+        // the same address; their connections end with them.
+        let at = self
+            .console
+            .mine
+            .iter()
+            .position(|m| Some(m.config.addr) == saved.was || m.config.addr == addr);
+        self.console
+            .mine
+            .retain(|m| Some(m.config.addr) != saved.was && m.config.addr != addr);
+        let at = at.unwrap_or(usize::MAX).min(self.console.mine.len());
+        self.console.mine.insert(at, Mine::new(server));
+        self.console.form = None;
+        self.save_my_servers();
+        self.add_my_rows();
+        window.close_dialog(cx);
+        self.set_tab(ServerTab::Mine, cx);
+        self.select_server(addr, cx);
+    }
+
+    fn ask_remove_mine(&mut self, addr: SocketAddrV4, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let weak = weak.clone();
+            alert
+                .title(tr!(
+                    format!("Remove {addr} from your servers?"),
+                    format!("Убрать {addr} из своих серверов?")
+                ))
+                .description(tr!(
+                    "The launcher forgets its RCON password; the server itself is not touched.",
+                    "Лаунчер забудет его RCON-пароль; сам сервер это не затронет."
+                ))
+                .confirm()
+                .show_cancel(true)
+                .ok_text(tr!("Remove", "Убрать"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    weak.update(cx, |app, cx| {
+                        app.console.mine.retain(|m| m.config.addr != addr);
+                        app.console.full = false;
+                        app.save_my_servers();
+                        app.rebuild_servers();
+                        cx.notify();
+                    })
+                    .ok();
+                    true
+                })
+        });
+    }
+
+    // The connections.
+
+    fn output_options(&self) -> OutputOptions {
+        OutputOptions {
+            hide_echo: self.prefs.console_hide_echo,
+            clean: self.prefs.console_clean,
+        }
+    }
+
+    /// Takes an event of an RCON client; `run_console_ticks` follows the
+    /// batch.
+    pub fn take_rcon(&mut self, addr: SocketAddrV4, generation: u64, event: rcon::Event) {
+        let options = self.output_options();
+        if let Some(mine) = self.my_server_mut(addr)
+            && mine.session.generation() == Some(generation)
+        {
+            mine.session.apply(event, options, Instant::now());
+        }
+    }
+
+    /// Ends the quiet times after connecting that are over, waking when the
+    /// next one is, and brings the lists in step with their lines.
+    pub fn run_console_ticks(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let options = self.output_options();
+        let next = self
+            .console
+            .mine
+            .iter_mut()
+            .filter_map(|m| m.session.tick(now, options))
+            .min();
+        self.console.sync_views();
+        self.console.tick = next.map(|at| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(at.saturating_duration_since(Instant::now()))
+                    .await;
+                this.update(cx, |app, cx| {
+                    app.run_console_ticks(cx);
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
+    }
+
+    fn rcon_connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        let generation = self.console.next_generation;
+        self.console.next_generation += 1;
+        let tx = self.tx.clone();
+        let sink: rcon::Sink = Arc::new(move |event| {
+            let _ = tx.try_send(Msg::Rcon(addr, generation, event));
+        });
+        let Some(mine) = self.my_server_mut(addr) else {
+            return;
+        };
+        if !mine.session.link.is_active() {
+            mine.session.connect(
+                addr.ip().to_string(),
+                mine.config.rcon_port,
+                mine.config.rcon_password.clone(),
+                sink,
+                generation,
+            );
+            self.console.sync_views();
+        }
+        cx.notify();
+    }
+
+    fn rcon_disconnect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        if let Some(mine) = self.my_server_mut(addr) {
+            mine.session.disconnect();
+        }
+        self.console.sync_views();
+        cx.notify();
+    }
+
+    /// The large console of an own server, connected if it was not.
+    fn open_console(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        if self.selected_server != Some(addr) {
+            self.select_server(addr, cx);
+        }
+        self.console.full = true;
+        self.console.focus_command = true;
+        self.rcon_connect(addr, cx);
+    }
+
+    fn close_console(&mut self, cx: &mut Context<Self>) {
+        self.console.full = false;
+        cx.notify();
+    }
+
+    fn set_mini_console(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.prefs.mini_console = open;
+        self.prefs.save();
+        self.console.focus_command = open;
+        cx.notify();
+    }
+
+    pub fn clear_console(&mut self, cx: &mut Context<Self>) {
+        if let Some(mine) = self.my_selected_mut() {
+            mine.session.console.clear();
+        }
+        self.console.selection = Selection::default();
+        self.console.sync_views();
+        cx.notify();
+    }
+
+    // The output.
+
+    /// One line of the console: coloured runs, the selection behind them.
+    fn render_console_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let size = theme.mono_font_size;
+        let font = Font {
+            // The Windows fonts for CJK names and symbols.
+            fallbacks: Some(FontFallbacks::from_fonts(vec![
+                "Microsoft YaHei UI".into(),
+                "Malgun Gothic".into(),
+                "Segoe UI Symbol".into(),
+                "Segoe UI Emoji".into(),
+            ])),
+            ..font(theme.mono_font_family.clone())
+        };
+        let line_height = (size * 1.4).round();
+        let found = self.my_selected().and_then(|m| {
+            let lines = &m.session.console;
+            Some((lines.first_seq() + ix as u64, lines.line(ix)?))
+        });
+        let Some((seq, line)) = found else {
+            return div().h(line_height).into_any_element();
+        };
+        let selected = self.console.selection.in_line(seq, line.text.len());
+        let runs = cut_runs(line, selected.as_ref())
+            .into_iter()
+            .map(|(len, tone, inside)| TextRun {
+                len,
+                font: font.clone(),
+                color: theme::tone_color(tone),
+                background_color: inside.then(theme::console_selection),
+                underline: None,
+                strikethrough: None,
+            })
+            .collect();
+        let styled = StyledText::new(SharedString::from(line.text.clone())).with_runs(runs);
+        let layout = styled.layout().clone();
+        let painted = self.console.painted.clone();
+        div()
+            .relative()
+            .w_full()
+            .min_h(line_height)
+            .text_size(size)
+            .line_height(line_height)
+            .child(styled)
+            .child(
+                // `TextLayout::bounds` panics before its prepaint: the row's
+                // bounds are taken here.
+                canvas(
+                    move |bounds, _, _| {
+                        painted.borrow_mut().push(PaintedRow {
+                            seq,
+                            bounds,
+                            layout,
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .into_any_element()
+    }
+
+    /// The spot under the pointer: the row it is on, or the nearest row.
+    fn console_spot(&self, position: Point<Pixels>) -> Option<Spot> {
+        let rows = self.console.painted.borrow();
+        let distance = |r: &PaintedRow| {
+            if position.y < r.bounds.top() {
+                r.bounds.top() - position.y
+            } else if position.y > r.bounds.bottom() {
+                position.y - r.bounds.bottom()
+            } else {
+                px(0.)
+            }
+        };
+        let row = rows.iter().min_by(|a, b| {
+            distance(a)
+                .partial_cmp(&distance(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })?;
+        let offset = if position.y < row.bounds.top() {
+            0
+        } else if position.y > row.bounds.bottom() {
+            row.layout.len()
+        } else {
+            match row.layout.index_for_position(position) {
+                Ok(i) | Err(i) => i,
+            }
+        };
+        Some(Spot {
+            seq: row.seq,
+            offset,
+        })
+    }
+
+    fn console_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.console.focus, cx);
+        let spot = self.console_spot(event.position);
+        let mut selection = Selection {
+            anchor: spot,
+            head: spot,
+            dragging: true,
+        };
+        if event.click_count >= 2 {
+            // A double click selects the line.
+            let len = spot.and_then(|spot| {
+                let lines = &self.my_selected()?.session.console;
+                let ix = spot.seq.checked_sub(lines.first_seq())? as usize;
+                Some(lines.line(ix)?.text.len())
+            });
+            if let (Some(spot), Some(len)) = (spot, len) {
+                selection.anchor = Some(Spot { offset: 0, ..spot });
+                selection.head = Some(Spot {
+                    offset: len,
+                    ..spot
+                });
+            }
+            selection.dragging = false;
+        }
+        self.console.selection = selection;
+        cx.notify();
+    }
+
+    fn console_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.console.selection.dragging {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.console.selection.dragging = false;
+            return;
+        }
+        let spot = self.console_spot(event.position);
+        if spot.is_some() && spot != self.console.selection.head {
+            self.console.selection.head = spot;
+            cx.notify();
+        }
+    }
+
+    /// Copies the selected text, lines joined by line ends; `false` when
+    /// nothing is selected.
+    fn copy_console(&mut self, cx: &mut Context<Self>) -> bool {
+        let text = self
+            .my_selected()
+            .and_then(|m| selected_text(&self.console.selection, &m.session.console))
+            .filter(|t| !t.is_empty());
+        let found = text.is_some();
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        found
+    }
+
+    /// The output of the chosen own server, dark in both themes.
+    fn render_output(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.console.painted.borrow_mut().clear();
+        // Seen now.
+        let mine = self.my_selected_mut()?;
+        mine.session.unseen = false;
+        let list_state = mine.view.list.clone();
+        let empty = mine.session.console.is_empty();
+        let at_end = list_state.is_scrolled_to_end().unwrap_or(true);
+        let to_end = list_state.clone();
+        Some(
+            div()
+                .id("rcon-output")
+                .key_context(crate::CONSOLE_CONTEXT)
+                .track_focus(&self.console.focus)
+                .on_action(cx.listener(|this, _: &crate::CopyConsole, _, cx| {
+                    this.copy_console(cx);
+                }))
+                .relative()
+                .w_full()
+                .rounded(px(7.))
+                .bg(theme::console_bg())
+                .border_1()
+                .border_color(Palette::console().stroke)
+                .overflow_hidden()
+                .cursor(CursorStyle::IBeam)
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::console_mouse_down))
+                .on_mouse_move(cx.listener(Self::console_mouse_move))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseUpEvent, _, _| {
+                        this.console.selection.dragging = false;
+                    }),
+                )
+                .child(
+                    list(
+                        list_state,
+                        cx.processor(|this, ix, _, cx| this.render_console_row(ix, cx)),
+                    )
+                    .size_full()
+                    .px_2()
+                    .py_1p5(),
+                )
+                .when(empty, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .p_3()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_center()
+                            .text_color(theme::tone_color(Tone::Muted))
+                            // In a box of its own width, or it does not wrap.
+                            .child(div().w_full().child(tr!(
+                                "The server's answers show here. The first command connects by itself.",
+                                "Здесь появятся ответы сервера. Первая команда подключится сама."
+                            ))),
+                    )
+                })
+                .when(!at_end, |d| {
+                    d.child(
+                        div().absolute().bottom_2().right_2().child(
+                            Button::new("console-to-end")
+                                .xsmall()
+                                .primary()
+                                .icon(IconName::ArrowDown)
+                                .tooltip(tr!("To the latest", "К последним"))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    to_end.scroll_to_end();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                }),
+        )
+    }
+
+    // The command line.
+
+    fn command_changed(&mut self, cx: &mut Context<Self>) {
+        let line = self.console.command.read(cx).value().to_string();
+        let completion = self.my_selected().and_then(|m| {
+            let roster: Vec<&Player> = m.session.players();
+            commands::complete(&line, &roster, crate::i18n::lang())
+        });
+        self.console.completer = Completer {
+            completion,
+            chosen: 0,
+        };
+        cx.notify();
+    }
+
+    fn set_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.console
+            .command
+            .update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
+        self.console.completer = Completer::default();
+        cx.notify();
+    }
+
+    fn accept_suggestion(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let line = self.console.command.read(cx).value().to_string();
+        let completion = self.console.completer.completion.take();
+        if let Some(new) = completion.and_then(|c| c.apply(&line, i)) {
+            self.set_command(&new, window, cx);
+        }
+        self.console
+            .command
+            .update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    fn submit_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let line = self.console.command.read(cx).value().trim().to_string();
+        let Some(addr) = self.my_selected().map(|m| m.config.addr) else {
+            return;
+        };
+        if line.is_empty() {
+            return;
+        }
+        // Without a connection one is made, and the command waits for it.
+        self.rcon_connect(addr, cx);
+        if let Some(mine) = self.my_server_mut(addr) {
+            mine.session.send(&line);
+            mine.view.sync(&mine.session.console);
+            mine.view.list.scroll_to_end();
+        }
+        self.console.selection = Selection::default();
+        self.set_command("", window, cx);
+    }
+
+    /// Up and Down: through the suggestions, else through the history.
+    fn command_up_down(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let completer = &mut self.console.completer;
+        if let Some(n) = completer.completion.as_ref().map(|c| c.items.len()) {
+            completer.chosen = (completer.chosen + if back { n - 1 } else { 1 }) % n;
+            cx.notify();
+            return;
+        }
+        let Some(mine) = self.my_selected_mut() else {
+            return;
+        };
+        if !mine.session.history_is_empty() {
+            let text = mine.session.history_step(back).unwrap_or_default();
+            self.set_command(&text, window, cx);
+        }
+    }
+
+    /// The field of the command with the suggestions over it, which are
+    /// `wide` as the console or stand out of the card to the left.
+    fn render_command_line(
+        &mut self,
+        wide: bool,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        if std::mem::take(&mut self.console.reset_command) {
+            self.set_command("", window, cx);
+        }
+        if std::mem::take(&mut self.console.focus_command) {
+            self.console
+                .command
+                .update(cx, |input, cx| input.focus(window, cx));
+        }
+        let suggestions = self.render_suggestions(wide, palette, window, cx);
+        let family = cx.theme().mono_font_family.clone();
+        div()
+            .relative()
+            .w_full()
+            .child(
+                h_flex()
+                    .id("rcon-command")
+                    .h(sc(34.))
+                    .pl_2()
+                    .pr_1()
+                    .gap_1()
+                    .rounded(px(7.))
+                    .bg(palette.layer_strong)
+                    .border_1()
+                    .border_color(palette.stroke)
+                    .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                        this.command_up_down(true, window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                        this.command_up_down(false, window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                        if this.console.completer.completion.is_some() {
+                            let i = this.console.completer.chosen;
+                            this.accept_suggestion(i, window, cx);
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                        // The suggestions, then the text, then the large console.
+                        if this.console.completer.completion.take().is_none() {
+                            if !this.console.command.read(cx).value().is_empty() {
+                                this.set_command("", window, cx);
+                            } else if this.console.full {
+                                this.close_console(cx);
+                            }
+                        }
+                        cx.notify();
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &Enter, window, cx| {
+                        if this.console.completer.completion.is_some() {
+                            let i = this.console.completer.chosen;
+                            this.accept_suggestion(i, window, cx);
+                        } else {
+                            this.submit_command(window, cx);
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &InputCopy, _, cx| {
+                        // The output's selection is copied when the field has none.
+                        let none = this.console.command.read(cx).selected_range().is_empty();
+                        if none && this.copy_console(cx) {
+                            cx.stop_propagation();
+                        } else {
+                            cx.propagate();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.accent)
+                            .child("›"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(family)
+                            .child(Input::new(&self.console.command).small().appearance(false)),
+                    )
+                    .child(
+                        Button::new("rcon-send")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::SendHorizontal)
+                            .tooltip(tr!("Send (Enter)", "Отправить (Enter)"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.submit_command(window, cx)),
+                            ),
+                    ),
+            )
+            // Over all the cards: painted in turn, their strokes showed through.
+            .children(suggestions.map(|s| deferred(s).with_priority(1)))
+    }
+
+    /// The suggestions over the command line, while it has the focus.
+    fn render_suggestions(
+        &mut self,
+        wide: bool,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let completion = self.console.completer.completion.as_ref()?;
+        let focus = self.console.command.read(cx).focus_handle(cx);
+        if !focus.is_focused(window) {
+            return None;
+        }
+        let theme = cx.theme();
+        let (popover, border) = (theme.popover, theme.border);
+        let family = theme.mono_font_family.clone();
+        let chosen = self.console.completer.chosen;
+        let rows: Vec<AnyElement> = completion
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                h_flex()
+                    .id(("suggestion", i))
+                    .h(sc(26.))
+                    .px_2()
+                    .gap_2()
+                    .rounded(px(5.))
+                    .when(i == chosen, |d| d.bg(palette.tint(palette.accent)))
+                    .hover(|d| d.bg(palette.hover))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(sc(12.))
+                            .flex_none()
+                            .font_family(family.clone())
+                            .text_color(theme::kind_color(item.kind, palette))
+                            .child(item.kind.sign().to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(family.clone())
+                            .text_sm()
+                            .text_color(palette.ink)
+                            .child(item.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(palette.ink3)
+                            .truncate()
+                            .child(item.hint.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.accept_suggestion(i, window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            v_flex()
+                .id("suggestions")
+                .absolute()
+                .bottom(sc(40.))
+                .w(sc(460.))
+                .when(wide, |d| d.left_0())
+                .when(!wide, |d| d.right_0())
+                .p_1()
+                .rounded(px(8.))
+                .bg(popover)
+                .border_1()
+                .border_color(border)
+                .shadow_lg()
+                .occlude()
+                .children(rows)
+                .child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .text_xs()
+                        .text_color(palette.ink3)
+                        .child(tr!(
+                            "↑↓ choose · Tab or Enter put in · Esc hide",
+                            "↑↓ выбор · Tab или Enter вставить · Esc скрыть"
+                        )),
+                ),
+        )
+    }
+
+    // The two consoles.
+
+    /// The mark of an own server in its row, with the state of its
+    /// connection; a click opens the large console.
+    pub fn render_row_console(
+        &self,
+        row: usize,
+        addr: SocketAddrV4,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mine = self.my_server(addr)?;
+        let link = &mine.session.link;
+        Some(
+            h_flex()
+                .flex_none()
+                .child(
+                    Button::new(("row-console", row))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::SquareTerminal)
+                        .text_color(palette.link(link))
+                        .tooltip(tr!(
+                            format!("RCON console: {}", link_text(link)),
+                            format!("Консоль RCON: {}", link_text(link))
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_console(addr, cx);
+                        })),
+                )
+                .when(mine.session.unseen, |d| {
+                    d.child(div().size(px(6.)).rounded_full().bg(palette.accent))
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The menu of an own server's console.
+    fn console_menu(
+        &self,
+        id: &'static str,
+        mine: &Mine,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let addr = mine.config.addr;
+        let active = mine.session.link.is_active();
+        let options = self.output_options();
+        let weak = cx.entity().downgrade();
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(IconName::Ellipsis)
+            .dropdown_menu(move |menu, _, _| {
+                let item = |label: &'static str,
+                            run: fn(&mut QzApp, SocketAddrV4, &mut Window, &mut Context<QzApp>)| {
+                    let weak = weak.clone();
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        weak.update(cx, |app, cx| run(app, addr, window, cx)).ok();
+                    })
+                };
+                menu.item(if active {
+                    item(
+                        tr!("Disconnect", "Отключиться"),
+                        |a, addr, _, cx| a.rcon_disconnect(addr, cx),
+                    )
+                } else {
+                    item(
+                        tr!("Connect", "Подключиться"),
+                        |a, addr, _, cx| a.rcon_connect(addr, cx),
+                    )
+                })
+                .item(item(
+                    tr!("Clear the console (Ctrl+L)", "Очистить консоль (Ctrl+L)"),
+                    |a, _, _, cx| a.clear_console(cx),
+                ))
+                .separator()
+                .item(
+                    item(
+                        tr!("Hide the echo of commands", "Скрывать эхо команд"),
+                        |a, _, _, cx| {
+                            a.prefs.console_hide_echo = !a.prefs.console_hide_echo;
+                            a.prefs.save();
+                            cx.notify();
+                        },
+                    )
+                    .checked(options.hide_echo),
+                )
+                .item(
+                    item(
+                        tr!("Clean the output", "Очищать вывод"),
+                        |a, _, _, cx| {
+                            a.prefs.console_clean = !a.prefs.console_clean;
+                            a.prefs.save();
+                            cx.notify();
+                        },
+                    )
+                    .checked(options.clean),
+                )
+                .separator()
+                .item(item(
+                    tr!("Address and password…", "Адрес и пароль…"),
+                    |a, addr, window, cx| a.open_server_form(Some(addr), window, cx),
+                ))
+                .item(item(
+                    tr!("Remove from my servers…", "Убрать из моих серверов…"),
+                    |a, addr, window, cx| a.ask_remove_mine(addr, window, cx),
+                ))
+            })
+    }
+
+    /// The foot of an own server's card: the console's header, and the
+    /// console under it when unfolded (not while the large one is shown).
+    pub fn render_mini_console(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(mine) = self.my_selected() else {
+            return div().into_any_element();
+        };
+        let addr = mine.config.addr;
+        let link = mine.session.link.clone();
+        let full = self.console.full;
+        let open = self.prefs.mini_console && !full;
+        // A low window leaves room for the card's details.
+        let height = sc(MINI_HEIGHT).min(window.viewport_size().height * 0.25);
+        let menu = self.console_menu("mini-menu", mine, cx);
+        let header = h_flex()
+            .gap_1()
+            .child(
+                h_flex()
+                    .id("mini-fold")
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .when(!full, |d| {
+                        d.cursor_pointer().on_click(
+                            cx.listener(move |this, _, _, cx| this.set_mini_console(!open, cx)),
+                        )
+                    })
+                    .child(link_dot("mini-dot", &link, palette))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.ink2)
+                            .child(tr!("CONSOLE", "КОНСОЛЬ")),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(palette.ink3)
+                            .child(link_text(&link)),
+                    ),
+            )
+            .child(menu)
+            .when(!full, |d| {
+                d.child(
+                    Button::new("mini-full")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Maximize2)
+                        .tooltip(tr!("Open the large console", "Открыть большую консоль"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_console(addr, cx))),
+                )
+                .child(
+                    Button::new("mini-toggle")
+                        .ghost()
+                        .xsmall()
+                        .icon(if open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronUp
+                        })
+                        .tooltip(if open {
+                            tr!("Fold", "Свернуть")
+                        } else {
+                            tr!("Unfold", "Развернуть")
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.set_mini_console(!open, cx)),
+                        ),
+                )
+            });
+        let output = open.then(|| self.render_output(cx)).flatten();
+        let command = open.then(|| self.render_command_line(false, palette, window, cx));
+        v_flex()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .gap_2()
+            .border_t_1()
+            .border_color(palette.stroke)
+            .child(header)
+            .children(output.map(|o| o.h(height)))
+            .children(command)
+            .into_any_element()
+    }
+
+    /// The large console, in place of the list: the own servers to switch
+    /// between on top, the output and the command line.
+    pub fn render_full_console(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(mine) = self.my_selected() else {
+            return div().into_any_element();
+        };
+        let selected = mine.config.addr;
+        let active = mine.session.link.is_active();
+        let menu = self.console_menu("full-menu", mine, cx);
+        let chips: Vec<AnyElement> = self
+            .console
+            .mine
+            .iter()
+            .enumerate()
+            .map(|(i, mine)| {
+                let addr = mine.config.addr;
+                let on = addr == selected;
+                h_flex()
+                    .id(("console-chip", i))
+                    .h(sc(26.))
+                    .max_w(sc(240.))
+                    .px_2p5()
+                    .gap_1p5()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .border_1()
+                    .when(on, |d| {
+                        d.bg(palette.layer_strong).border_color(palette.accent)
+                    })
+                    .when(!on, |d| {
+                        d.border_color(palette.stroke)
+                            .hover(|d| d.bg(palette.hover))
+                    })
+                    .child(link_dot(("chip-dot", i), &mine.session.link, palette))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(if mine.config.name.is_empty() {
+                                StyledText::new(addr.to_string())
+                            } else {
+                                quake_text(&mine.config.name, palette)
+                            }),
+                    )
+                    .when(mine.session.unseen && !on, |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(palette.accent))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_console(addr, cx)))
+                    .into_any_element()
+            })
+            .collect();
+        let output = self.render_output(cx);
+        let command = self.render_command_line(true, palette, window, cx);
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .p_3()
+            .gap_2p5()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke)
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        Button::new("console-back")
+                            .small()
+                            .ghost()
+                            .icon(IconName::ArrowLeft)
+                            .label(tr!("Servers", "Серверы"))
+                            .tooltip(tr!(
+                                "Back to the list (Esc in the empty command line)",
+                                "К списку (Esc в пустой строке команды)"
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_console(cx))),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(chips),
+                    )
+                    .child(if active {
+                        Button::new("console-link")
+                            .small()
+                            .outline()
+                            .icon(IconName::Unplug)
+                            .tooltip(tr!("Disconnect the console", "Отключить консоль"))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.rcon_disconnect(selected, cx)
+                                }),
+                            )
+                    } else {
+                        Button::new("console-link")
+                            .small()
+                            .primary()
+                            .icon(IconName::Plug)
+                            .tooltip(tr!("Connect the console", "Подключить консоль"))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.rcon_connect(selected, cx)),
+                            )
+                    })
+                    .child(menu),
+            )
+            .children(output.map(|o| o.flex_1().min_h_0()))
+            .child(command)
+            .into_any_element()
+    }
+}
+
+/// The runs of `line` cut where the selection begins and ends: the length,
+/// the tone, and whether it is selected.
+fn cut_runs(line: &Line, selected: Option<&Range<usize>>) -> Vec<(usize, Tone, bool)> {
+    let mut runs = Vec::with_capacity(line.spans.len() + 2);
+    for (range, tone) in line.ranges() {
+        let mut cuts = vec![range.start, range.end];
+        if let Some(sel) = selected {
+            cuts.extend(
+                [sel.start, sel.end]
+                    .into_iter()
+                    .filter(|at| range.start < *at && *at < range.end),
+            );
+        }
+        cuts.sort_unstable();
+        for pair in cuts.windows(2).filter(|p| p[0] < p[1]) {
+            let inside = selected.is_some_and(|s| s.start <= pair[0] && pair[1] <= s.end);
+            runs.push((pair[1] - pair[0], tone, inside));
+        }
+    }
+    runs
+}
+
+/// The selected part of `lines`, joined by line ends.
+fn selected_text(selection: &Selection, lines: &Scrollback) -> Option<String> {
+    let (start, end) = selection.range()?;
+    let first = lines.first_seq();
+    let mut out: Vec<&str> = Vec::new();
+    for seq in start.seq.max(first)..=end.seq {
+        let Some(line) = lines.line((seq - first) as usize) else {
+            break;
+        };
+        let part = selection.in_line(seq, line.text.len()).unwrap_or(0..0);
+        out.push(line.text.get(part).unwrap_or_default());
+    }
+    Some(out.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Line, Scrollback, Selection, Spot, Tone, cut_runs, selected_text};
+
+    fn select(from: (u64, usize), to: (u64, usize)) -> Selection {
+        let spot = |(seq, offset)| Some(Spot { seq, offset });
+        Selection {
+            anchor: spot(from),
+            head: spot(to),
+            dragging: false,
+        }
+    }
+
+    #[test]
+    fn the_selection_is_copied_whole_lines_between_its_ends() {
+        let mut lines = Scrollback::new(3);
+        for text in ["gone", "first", "", "third"] {
+            lines.push(Line::plain(Tone::Plain, text));
+        }
+        // Dragged upwards.
+        let selection = select((3, 2), (1, 3));
+        assert_eq!(selected_text(&selection, &lines).unwrap(), "st\n\nth");
+        // Begun in a line that is gone.
+        let selection = select((0, 1), (1, 5));
+        assert_eq!(selected_text(&selection, &lines).unwrap(), "first");
+        assert_eq!(selected_text(&select((1, 1), (1, 1)), &lines), None);
+    }
+
+    #[test]
+    fn runs_are_cut_at_the_selection() {
+        let line = Line::from_quake("ab^1cdef");
+        let runs = cut_runs(&line, Some(&(1..4)));
+        assert_eq!(
+            runs,
+            [
+                (1, Tone::Plain, false),
+                (1, Tone::Plain, true),
+                (2, Tone::Quake('1'), true),
+                (2, Tone::Quake('1'), false),
+            ]
+        );
+    }
+}

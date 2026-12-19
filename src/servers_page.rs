@@ -58,9 +58,13 @@ impl QzApp {
         cx.notify();
     }
 
-    /// Queries every favourite over A2S, each on its own thread (they are few).
+    /// Queries every favourite and own server over A2S, each on its own
+    /// thread (they are few).
     pub fn query_favorites(&self) {
-        for &addr in &self.favorites {
+        let mine = self.console.mine.iter().map(|m| m.config.addr);
+        let pinned: std::collections::HashSet<SocketAddrV4> =
+            self.favorites.iter().copied().chain(mine).collect();
+        for addr in pinned {
             let query = self
                 .servers
                 .iter()
@@ -78,7 +82,11 @@ impl QzApp {
         match event {
             steam::Event::Server(server) => {
                 if std::mem::take(&mut self.steam_fresh) {
-                    self.servers.retain(|s| s.source != Source::Steam);
+                    // The own servers stay, listed by Steam again or not.
+                    let mine = &self.console.mine;
+                    self.servers.retain(|s| {
+                        s.source != Source::Steam || mine.iter().any(|m| m.config.addr == s.addr)
+                    });
                 }
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
                     Some(known) => *known = server,
@@ -112,7 +120,10 @@ impl QzApp {
             }
         };
         match result {
-            Ok((info, ping)) => self.servers[index].apply_info(&info, ping),
+            Ok((info, ping)) => {
+                self.servers[index].apply_info(&info, ping);
+                self.note_my_name(addr, &info.name);
+            }
             Err(e) => {
                 log::debug!("{addr}: {e}");
                 // Unreachable: no ping; the name stays when it was known.
@@ -125,21 +136,22 @@ impl QzApp {
     /// Recomputes the rows shown: tab, filter, order.
     pub fn rebuild_servers(&mut self) {
         let favorites = &self.favorites;
+        let mine = &self.console.mine;
         let tab = self.server_tab;
+        // The favourites and the own are few: only the search applies to them.
+        let search = servers::Filter {
+            search: self.filter.search.clone(),
+            ..Default::default()
+        };
         let mut rows: Vec<usize> = self
             .servers
             .iter()
             .enumerate()
             .filter(|(_, s)| match tab {
                 ServerTab::All => self.filter.accepts(s),
-                // The favourites are few: only the search applies to them.
-                ServerTab::Favorites => {
-                    favorites.contains(&s.addr)
-                        && servers::Filter {
-                            search: self.filter.search.clone(),
-                            ..Default::default()
-                        }
-                        .accepts(s)
+                ServerTab::Favorites => favorites.contains(&s.addr) && search.accepts(s),
+                ServerTab::Mine => {
+                    mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
                 }
             })
             .map(|(i, _)| i)
@@ -166,7 +178,7 @@ impl QzApp {
         cx.notify();
     }
 
-    fn set_tab(&mut self, tab: ServerTab, cx: &mut Context<Self>) {
+    pub fn set_tab(&mut self, tab: ServerTab, cx: &mut Context<Self>) {
         self.server_tab = tab;
         self.prefs.server_tab = tab;
         self.prefs.save();
@@ -242,7 +254,10 @@ impl QzApp {
     /// Shows the server's card and asks it for its players and its details,
     /// which its row in the list takes too.
     pub fn select_server(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
-        self.selected_server = Some(addr);
+        if self.selected_server != Some(addr) {
+            self.selected_server = Some(addr);
+            self.console.server_changed();
+        }
         if !self.players_loading.contains(&addr) {
             self.players_loading.insert(addr);
             let query = self
@@ -310,12 +325,16 @@ impl QzApp {
             list -= sc(CARD_WIDTH) + px(12.);
         }
         self.servers_compact = list < sc(720.);
+        let full = self.console.full && self.my_selected().is_some();
         self.servers_width = list;
         h_flex()
             .size_full()
             .gap_3()
-            .child(self.render_server_list(palette, cx))
-            .children(selected.map(|s| self.render_server_card(s, palette, cx)))
+            .child(match full {
+                true => self.render_full_console(palette, window, cx),
+                false => self.render_server_list(palette, cx).into_any_element(),
+            })
+            .children(selected.map(|s| self.render_server_card(s, palette, window, cx)))
     }
 
     fn render_server_list(
@@ -325,6 +344,8 @@ impl QzApp {
     ) -> impl IntoElement + use<> {
         let all = self.servers.len();
         let favorites = self.favorites.len();
+        let mine = self.console.mine.len();
+        let compact = self.servers_compact;
         let tab = self.server_tab;
         let loading = self.steam == Load::Loading;
         let players: u32 = self.servers.iter().map(Server::humans).sum();
@@ -425,10 +446,13 @@ impl QzApp {
             .px_3()
             .pt_3()
             .child(
+                // The search and the buttons go under the tabs in a narrow list.
                 h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         h_flex()
+                            .flex_none()
                             .gap_1()
                             .p_0p5()
                             .rounded(px(7.))
@@ -447,43 +471,90 @@ impl QzApp {
                                 ),
                                 ServerTab::Favorites,
                                 cx,
+                            ))
+                            .child(tab_button(
+                                "tab-mine",
+                                if compact {
+                                    tr!(format!("Mine {mine}"), format!("Мои {mine}"))
+                                } else {
+                                    tr!(format!("My servers {mine}"), format!("Мои серверы {mine}"))
+                                },
+                                ServerTab::Mine,
+                                cx,
                             )),
                     )
                     .child(
-                        div().flex_1().max_w(sc(320.)).child(
-                            Input::new(&self.server_search)
-                                .small()
-                                .prefix(
-                                    Icon::new(IconName::Search)
-                                        .size(px(14.))
-                                        .text_color(palette.ink3),
+                        h_flex()
+                            .flex_1()
+                            .min_w(sc(220.))
+                            .gap_2()
+                            .child(
+                                div().flex_1().max_w(sc(320.)).child(
+                                    Input::new(&self.server_search)
+                                        .small()
+                                        .prefix(
+                                            Icon::new(IconName::Search)
+                                                .size(px(14.))
+                                                .text_color(palette.ink3),
+                                        )
+                                        .cleanable(true),
+                                ),
+                            )
+                            .child(div().flex_1())
+                            .when(tab == ServerTab::Mine && self.console.importable, |d| {
+                                d.child(
+                                    Button::new("import-mine")
+                                        .small()
+                                        .ghost()
+                                        .icon(IconName::Import)
+                                        .tooltip(tr!(
+                                            "Take the servers of QL Console",
+                                            "Взять серверы из QL Console"
+                                        ))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.import_my_servers(cx)
+                                            }),
+                                        ),
                                 )
-                                .cleanable(true),
-                        ),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("add-fav")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Plus)
-                            .tooltip(tr!(
-                                "Add the address typed in the search box to the favourites",
-                                "Добавить адрес из поля поиска в избранное"
-                            ))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.add_favorite_from_search(cx)),
+                            })
+                            .child(if tab == ServerTab::Mine {
+                                Button::new("add-mine")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Plus)
+                                    .tooltip(tr!(
+                                        "Add a server of your own",
+                                        "Добавить свой сервер"
+                                    ))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_server_form(None, window, cx)
+                                    }))
+                            } else {
+                                Button::new("add-fav")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Plus)
+                                    .tooltip(tr!(
+                                        "Add the address typed in the search box to the favourites",
+                                        "Добавить адрес из поля поиска в избранное"
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.add_favorite_from_search(cx)
+                                    }))
+                            })
+                            .child(flags)
+                            .child(
+                                Button::new("refresh-servers")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::RefreshCw)
+                                    .loading(loading)
+                                    .tooltip(tr!("Refresh (F5)", "Обновить (F5)"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.refresh_servers(cx)),
+                                    ),
                             ),
-                    )
-                    .child(flags)
-                    .child(
-                        Button::new("refresh-servers")
-                            .small()
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .loading(loading)
-                            .tooltip(tr!("Refresh (F5)", "Обновить (F5)"))
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh_servers(cx))),
                     ),
             )
             .when(tab == ServerTab::All, |d| {
@@ -894,7 +965,8 @@ impl QzApp {
                             } else {
                                 quake_text(&server.name, palette)
                             }),
-                    ),
+                    )
+                    .children(self.render_row_console(row, addr, palette, cx)),
             )
             .child(
                 div().w(sc(78.)).flex_none().flex().child(
@@ -1011,7 +1083,17 @@ impl QzApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let mine = self.server_tab == ServerTab::Mine;
+        let no_match = mine && !self.console.mine.is_empty();
         let (title, text): (&str, String) = match (&self.steam, self.server_tab) {
+            (_, ServerTab::Mine) if !no_match => (
+                tr!("No servers of your own yet", "Своих серверов пока нет"),
+                tr!(
+                    "Add a server with its RCON password: here, or with the key in the card of any server. Its console then opens from the list and from the card.",
+                    "Добавьте сервер с его RCON-паролем: здесь или ключом в карточке любого сервера. После этого его консоль открывается из списка и из карточки."
+                )
+                .into(),
+            ),
             (_, ServerTab::Favorites) => (
                 tr!("No favourites yet", "Избранного пока нет"),
                 tr!(
@@ -1020,7 +1102,7 @@ impl QzApp {
                 )
                 .into(),
             ),
-            (Load::Idle, _) => (
+            (Load::Idle, ServerTab::All) => (
                 tr!("The servers were not asked", "Серверы не опрошены"),
                 tr!(
                     "Refresh the list (F5) to ask Steam for them",
@@ -1028,11 +1110,11 @@ impl QzApp {
                 )
                 .into(),
             ),
-            (Load::Loading, _) => (
+            (Load::Loading, ServerTab::All) => (
                 tr!("Loading servers…", "Загрузка серверов…"),
                 tr!("Steam is pinging them", "Steam опрашивает их").into(),
             ),
-            (Load::Failed(e), _) => (
+            (Load::Failed(e), ServerTab::All) => (
                 tr!("Steam's list is unavailable", "Список Steam недоступен"),
                 tr!(
                     format!(
@@ -1081,6 +1163,34 @@ impl QzApp {
                     .text_color(palette.ink3)
                     .child(text),
             )
+            .when(mine && !no_match, |d| {
+                d.child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("add-mine-empty")
+                                .small()
+                                .primary()
+                                .icon(IconName::Plus)
+                                .label(tr!("Add a server…", "Добавить сервер…"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_server_form(None, window, cx)
+                                })),
+                        )
+                        .when(self.console.importable, |d| {
+                            d.child(
+                                Button::new("import-mine-empty")
+                                    .small()
+                                    .outline()
+                                    .icon(IconName::Import)
+                                    .label(tr!("Take from QL Console", "Взять из QL Console"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.import_my_servers(cx)),
+                                    ),
+                            )
+                        }),
+                )
+            })
             .when(failed, |d| {
                 d.child(
                     Button::new("open-steam")
@@ -1108,10 +1218,13 @@ impl QzApp {
         &mut self,
         server: Server,
         palette: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let addr = server.addr;
         let favorite = self.favorites.contains(&addr);
+        let mine = self.my_server(addr).is_some();
+        let console = mine.then(|| self.render_mini_console(palette, window, cx));
         let mode = server.mode();
         let mode_color = palette.mode(mode);
         let country = server.country();
@@ -1199,15 +1312,10 @@ impl QzApp {
                 v
             });
 
-        v_flex()
+        let details = v_flex()
             .id("server-card")
-            .w(sc(CARD_WIDTH))
-            .flex_none()
-            .h_full()
-            .rounded(px(10.))
-            .bg(palette.layer)
-            .border_1()
-            .border_color(palette.stroke)
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .child(
                 v_flex()
@@ -1236,6 +1344,8 @@ impl QzApp {
                                     .icon(IconName::X)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.selected_server = None;
+                                        this.console.server_changed();
+                                        this.console.full = false;
                                         cx.notify();
                                     })),
                             ),
@@ -1370,7 +1480,21 @@ impl QzApp {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_favorite(addr, cx)
                                     })),
-                            ),
+                            )
+                            .when(!mine, |d| {
+                                d.child(
+                                    Button::new("add-rcon")
+                                        .outline()
+                                        .icon(IconName::KeyRound)
+                                        .tooltip(tr!(
+                                            "Add to my servers with its RCON password…",
+                                            "Добавить в мои серверы с RCON-паролем…"
+                                        ))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_server_form(Some(addr), window, cx)
+                                        })),
+                                )
+                            }),
                     )
                     .child(div().h(px(1.)).bg(palette.stroke))
                     .child(
@@ -1411,6 +1535,16 @@ impl QzApp {
                                 })),
                         )
                     }),
-            )
+            );
+        v_flex()
+            .w(sc(CARD_WIDTH))
+            .flex_none()
+            .h_full()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke)
+            .child(details)
+            .children(console)
     }
 }

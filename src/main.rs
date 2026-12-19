@@ -13,6 +13,7 @@ mod about;
 mod app;
 mod config_editor;
 mod config_history;
+mod console;
 mod cvars;
 mod files;
 mod files_pages;
@@ -22,8 +23,11 @@ mod geo;
 mod history;
 mod icon;
 mod licenses;
+mod my_servers;
+mod rcon;
 mod releases;
 mod self_update;
+mod server_form;
 mod servers;
 mod servers_page;
 mod settings;
@@ -57,12 +61,16 @@ actions!(
         GoDemos,
         GoConfigs,
         SaveConfig,
-        ToggleComment
+        ToggleComment,
+        ClearConsole,
+        CopyConsole
     ]
 );
 
 /// The key context of the app's view.
 pub const CONTEXT: &str = "QzLauncher";
+/// An RCON console's output, where Ctrl+C copies the selection.
+pub const CONSOLE_CONTEXT: &str = "QzConsole";
 
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -71,6 +79,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f5", Refresh, Some(CONTEXT)),
         KeyBinding::new("ctrl-s", SaveConfig, Some(CONTEXT)),
         KeyBinding::new("ctrl-/", ToggleComment, Some(CONTEXT)),
+        KeyBinding::new("ctrl-l", ClearConsole, Some(CONTEXT)),
+        KeyBinding::new("ctrl-c", CopyConsole, Some(CONSOLE_CONTEXT)),
         // The editor has no key of its own for its completion menu.
         KeyBinding::new(
             "ctrl-space",

@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use gpui_kit::component::theme::{Theme, ThemeMode, ThemeSet};
 use gpui_kit::{App, Hsla, Pixels, Rgba, Window, WindowAppearance, hsla, px, rgb, rgba};
 
+use crate::rcon::Link;
+use crate::rcon::commands::Kind;
+use crate::rcon::text::Tone;
 use crate::servers::Mode;
 
 const THEME_JSON: &str = include_str!("../assets/theme.json");
@@ -200,6 +203,21 @@ impl Palette {
         }
     }
 
+    /// The consoles' colours: dark in both themes, as a terminal is.
+    pub fn console() -> Self {
+        Self::dark()
+    }
+
+    /// The colour of an RCON connection.
+    pub fn link(&self, link: &Link) -> Hsla {
+        match link {
+            Link::Offline => self.idle,
+            Link::Connecting { .. } | Link::Lost => self.warn,
+            Link::Connected => self.good,
+            Link::Failed(_) => self.bad,
+        }
+    }
+
     /// A faint wash of `color` behind a pill.
     pub fn tint(&self, color: Hsla) -> Hsla {
         color.opacity(if self.dark { 0.16 } else { 0.12 })
@@ -301,6 +319,39 @@ pub fn quake_color(code: char, palette: &Palette) -> Hsla {
         _ => return palette.ink,
     };
     hex(c)
+}
+
+/// The console card's background and its selection.
+pub fn console_bg() -> Hsla {
+    hex(0x171513)
+}
+
+pub fn console_selection() -> Hsla {
+    hex(0x6a2b25)
+}
+
+/// The colour of a console's text, on `console_bg`.
+pub fn tone_color(tone: Tone) -> Hsla {
+    let palette = Palette::console();
+    match tone {
+        Tone::Plain => palette.ink,
+        Tone::Quake(code) => quake_color(code, &palette),
+        Tone::Command => palette.info,
+        Tone::Muted => palette.ink3,
+        Tone::Good => palette.good,
+        Tone::Warn => palette.warn,
+        Tone::Bad => palette.bad,
+    }
+}
+
+/// The colour of a suggestion's sign in the command line's list.
+pub fn kind_color(kind: Kind, palette: &Palette) -> Hsla {
+    match kind {
+        Kind::Command => palette.info,
+        Kind::Cvar => palette.warn,
+        Kind::Value => palette.accent,
+        Kind::Player => palette.good,
+    }
 }
 
 /// The favourite mark: the Qz of the app's icon (a round ring and a z whose

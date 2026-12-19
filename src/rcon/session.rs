@@ -1,0 +1,453 @@
+//! What the launcher knows of one of the player's servers while it runs: the
+//! connection, the console, the commands typed, the players for the
+//! suggestions.
+//!
+//! On every connection `players` is sent unseen, before anything the user
+//! typed, and the output is held back until the server echoes another
+//! command (it echoes each one) or `QUIET` is over. A command may be typed
+//! without a connection: it is sent as soon as there is one.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use super::client::{self, Client, Event, Failure, Sink, Target};
+use super::scrollback::Scrollback;
+use super::text::{self, Line, Player, Tone};
+
+/// Lines kept a server.
+const MAX_LINES: usize = 10_000;
+/// Commands kept in a server's history.
+const MAX_HISTORY: usize = 500;
+/// The longest the output after connecting is held back.
+const QUIET: Duration = Duration::from_secs(2);
+/// Sent unseen on connecting.
+const GREETING: &[&str] = &["players"];
+
+/// The state of the connection, as the list and the card show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    Offline,
+    Connecting {
+        attempt: u32,
+    },
+    Connected,
+    /// Lost; the next attempt is due.
+    Lost,
+    Failed(Failure),
+}
+
+impl Link {
+    /// A client is running (connected, or trying to be).
+    pub fn is_active(&self) -> bool {
+        matches!(self, Link::Connecting { .. } | Link::Connected | Link::Lost)
+    }
+}
+
+/// How server output is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputOptions {
+    /// Hide the server's echo of each command.
+    pub hide_echo: bool,
+    /// Take off the `print "…\n"` wrappers.
+    pub clean: bool,
+}
+
+/// The time after connecting, while the output is held back.
+struct Quiet {
+    until: Instant,
+    held: Vec<String>,
+}
+
+pub struct Session {
+    client: Option<(Client, u64)>,
+    pub link: Link,
+    pub console: Scrollback,
+    history: Vec<String>,
+    /// Where Up and Down are in `history`; `history.len()` is the line
+    /// being typed.
+    history_pos: usize,
+    players: BTreeMap<String, Player>,
+    quiet: Option<Quiet>,
+    /// A command of the user's went to this connection.
+    asked: bool,
+    /// Output came while the console was not shown.
+    pub unseen: bool,
+    /// The failure last told while retrying to connect.
+    retry_failure: Option<Failure>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            client: None,
+            link: Link::Offline,
+            console: Scrollback::new(MAX_LINES),
+            history: Vec::new(),
+            history_pos: 0,
+            players: BTreeMap::new(),
+            quiet: None,
+            asked: false,
+            unseen: false,
+            retry_failure: None,
+        }
+    }
+}
+
+impl Session {
+    /// The generation of the running client, whose events are taken;
+    /// those of an earlier one are stale.
+    pub fn generation(&self) -> Option<u64> {
+        self.client.as_ref().map(|(_, g)| *g)
+    }
+
+    /// Starts a client; its events must come back tagged with `generation`.
+    pub fn connect(
+        &mut self,
+        host: String,
+        port: u16,
+        password: String,
+        sink: Sink,
+        generation: u64,
+    ) {
+        self.status_line(
+            Tone::Warn,
+            tr!(
+                format!("connecting to {host}:{port}"),
+                format!("подключение к {host}:{port}")
+            ),
+        );
+        let target = Target {
+            host,
+            port,
+            password,
+            greeting: GREETING,
+        };
+        self.client = Some((Client::start(target, sink), generation));
+        self.link = Link::Connecting { attempt: 0 };
+        self.asked = false;
+        self.retry_failure = None;
+    }
+
+    pub fn disconnect(&mut self) {
+        if self.client.take().is_some() || self.link != Link::Offline {
+            self.link = Link::Offline;
+            self.forget_server();
+            self.status_line(Tone::Muted, tr!("disconnected", "отключено"));
+        }
+    }
+
+    /// Sends `command` typed by the user: shown, kept in the history.
+    /// False when there is no client to send it.
+    pub fn send(&mut self, command: &str) -> bool {
+        let Some((client, _)) = &self.client else {
+            return false;
+        };
+        client.send(command);
+        self.asked = true;
+        self.show_command(command);
+        true
+    }
+
+    /// Puts a command sent in the console and the history.
+    fn show_command(&mut self, command: &str) {
+        if self.history.last().is_none_or(|last| last != command) {
+            self.history.push(command.to_owned());
+            if self.history.len() > MAX_HISTORY {
+                self.history.remove(0);
+            }
+        }
+        self.history_pos = self.history.len();
+        self.console.push(Line::runs([
+            (Tone::Command, "› "),
+            (Tone::Command, command),
+        ]));
+    }
+
+    /// The players last listed by `players`, by slot: for the suggestions
+    /// of the commands that take one.
+    pub fn players(&self) -> Vec<&Player> {
+        let mut players: Vec<&Player> = self.players.values().collect();
+        players.sort_by_key(|p| p.slot);
+        players
+    }
+
+    /// The command before (`back`) or after the one shown, for Up and
+    /// Down; `None` past the newest (an empty line).
+    pub fn history_step(&mut self, back: bool) -> Option<String> {
+        if back {
+            self.history_pos = self.history_pos.saturating_sub(1);
+        } else {
+            self.history_pos = (self.history_pos + 1).min(self.history.len());
+        }
+        self.history.get(self.history_pos).cloned()
+    }
+
+    pub fn history_is_empty(&self) -> bool {
+        self.history.is_empty()
+    }
+
+    /// Takes an event of the current client.
+    pub fn apply(&mut self, event: Event, options: OutputOptions, now: Instant) {
+        match event {
+            // Each attempt is not told: the failures are (`Retrying`).
+            Event::Connecting { attempt } => self.link = Link::Connecting { attempt },
+            Event::Connected => {
+                self.link = Link::Connected;
+                self.retry_failure = None;
+                self.forget_server();
+                self.status_line(Tone::Good, tr!("connected", "подключено"));
+                self.quiet = Some(Quiet {
+                    until: now + QUIET,
+                    held: Vec::new(),
+                });
+            }
+            Event::Lines(lines) => {
+                for line in lines {
+                    self.output_line(line, options);
+                }
+            }
+            Event::Lost { why, retry_in } => {
+                self.link = Link::Lost;
+                self.forget_server();
+                self.status_line(
+                    Tone::Bad,
+                    tr!(
+                        format!("connection lost ({why}); retrying in {retry_in} s"),
+                        format!("соединение потеряно ({why}); повтор через {retry_in} с")
+                    ),
+                );
+            }
+            Event::Retrying { failure, retry_in } => {
+                self.link = Link::Lost;
+                // Told once, not every ten seconds, until the reason changes.
+                if self.retry_failure.as_ref() != Some(&failure) {
+                    let why = failure_text(&failure);
+                    self.status_line(
+                        Tone::Bad,
+                        tr!(
+                            format!(
+                                "cannot connect: {why}; trying again in {retry_in} s, and on until stopped"
+                            ),
+                            format!(
+                                "не удаётся подключиться: {why}; повтор через {retry_in} с и далее, пока не остановить"
+                            )
+                        ),
+                    );
+                    self.retry_failure = Some(failure);
+                }
+            }
+            Event::Failed(failure) => {
+                self.client = None;
+                self.forget_server();
+                self.status_line(Tone::Bad, failure_text(&failure));
+                self.link = Link::Failed(failure);
+            }
+        }
+    }
+
+    /// Ends the quiet time after connecting when it is over; returns when
+    /// it will be, so that the app wakes then.
+    pub fn tick(&mut self, now: Instant, options: OutputOptions) -> Option<Instant> {
+        let until = self.quiet.as_ref()?.until;
+        if now < until {
+            return Some(until);
+        }
+        let held = self.quiet.take().map(|q| q.held).unwrap_or_default();
+        // A command was sent and its echo never came: what was held back
+        // may be its answer.
+        if self.asked {
+            for line in held {
+                self.show_line(&line, options);
+            }
+        }
+        None
+    }
+
+    fn forget_server(&mut self) {
+        self.players.clear();
+        self.quiet = None;
+    }
+
+    fn output_line(&mut self, raw: String, options: OutputOptions) {
+        let echoed = text::rcon_echo(&raw);
+        if echoed == Some("players") {
+            // A new list follows: those who left are not in it.
+            self.players.clear();
+        }
+        if let Some(player) = text::parse_players_line(&raw) {
+            self.players.insert(player.steam_id.clone(), player);
+        }
+        if let Some(quiet) = &mut self.quiet {
+            if echoed.is_some_and(|c| !GREETING.contains(&c)) {
+                self.quiet = None;
+            } else {
+                quiet.held.push(raw);
+                return;
+            }
+        }
+        self.show_line(&raw, options);
+    }
+
+    fn show_line(&mut self, raw: &str, options: OutputOptions) {
+        if options.hide_echo && text::rcon_echo(raw).is_some() {
+            return;
+        }
+        let shown = if options.clean && !text::is_cvar_response(raw) {
+            let cleaned = text::clean_output_line(raw);
+            if cleaned.trim().is_empty() {
+                return;
+            }
+            cleaned
+        } else {
+            raw.to_owned()
+        };
+        self.console.push(Line::from_quake(&shown));
+        self.unseen = true;
+    }
+
+    /// A line of the launcher's own: a coloured mark and the text.
+    fn status_line(&mut self, tone: Tone, text: impl AsRef<str>) {
+        let mark = if tone == Tone::Bad { "× " } else { "• " };
+        self.console
+            .push(Line::runs([(tone, mark), (tone, text.as_ref())]));
+    }
+}
+
+/// Why a connection failed, for the console.
+fn failure_text(failure: &Failure) -> String {
+    let secs = client::CONNECT_TIMEOUT.as_secs();
+    match failure {
+        Failure::Auth(reason) if !reason.is_empty() => tr!(
+            format!("the RCON password was refused ({reason})"),
+            format!("RCON-пароль отклонён ({reason})")
+        ),
+        Failure::Auth(_) => tr!(
+            "the RCON password was refused: check it in the server's settings".into(),
+            "RCON-пароль отклонён: проверьте его в настройках сервера".into()
+        ),
+        Failure::NeedsPassword => tr!(
+            "the server asks for an RCON password, and none is set".into(),
+            "сервер требует RCON-пароль, а он не задан".into()
+        ),
+        Failure::NoPasswordWanted => tr!(
+            "the server closed the connection: it seems to have no RCON password (zmq_rcon_password)".into(),
+            "сервер закрыл соединение: похоже, RCON-пароль на нём не задан (zmq_rcon_password)".into()
+        ),
+        Failure::Timeout => tr!(
+            format!("no answer within {secs} s: check the address and the port"),
+            format!("нет ответа за {secs} с: проверьте адрес и порт")
+        ),
+        Failure::Refused => tr!(
+            "the connection was refused: check the port (zmq_rcon_port) and that zmq_rcon_enable is 1".into(),
+            "в соединении отказано: проверьте порт (zmq_rcon_port) и что zmq_rcon_enable равен 1".into()
+        ),
+        Failure::Resolve(e) => tr!(
+            format!("the address could not be resolved ({e})"),
+            format!("не удалось определить адрес ({e})")
+        ),
+        Failure::Other(e) => tr!(
+            format!("could not connect: {e}"),
+            format!("не удалось подключиться: {e}")
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHOW: OutputOptions = OutputOptions {
+        hide_echo: true,
+        clean: true,
+    };
+
+    fn texts(s: &Session) -> Vec<String> {
+        (0..s.console.len())
+            .filter_map(|i| s.console.line(i).map(|l| l.text.clone()))
+            .collect()
+    }
+
+    fn lines(rows: &[&str]) -> Event {
+        Event::Lines(rows.iter().map(|r| r.to_string()).collect())
+    }
+
+    #[test]
+    fn a_server_that_cannot_be_reached_is_waited_for_and_told_once() {
+        let mut s = Session::default();
+        let t0 = Instant::now();
+        let retry = |failure| Event::Retrying {
+            failure,
+            retry_in: 10,
+        };
+        s.apply(retry(Failure::Refused), SHOW, t0);
+        assert_eq!(s.link, Link::Lost);
+        assert!(s.link.is_active(), "it can be stopped");
+        for attempt in 1..4 {
+            s.apply(Event::Connecting { attempt }, SHOW, t0);
+            s.apply(retry(Failure::Refused), SHOW, t0);
+        }
+        s.apply(retry(Failure::Timeout), SHOW, t0);
+        assert_eq!(s.console.len(), 2, "{:?}", texts(&s));
+    }
+
+    #[test]
+    fn the_greeting_is_unseen_and_the_first_command_s_answer_is_not() {
+        let mut s = Session::default();
+        let t0 = Instant::now();
+        s.apply(Event::Connected, SHOW, t0);
+        assert_eq!(s.tick(t0, SHOW), Some(t0 + QUIET));
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 0 76561190000000001 A Player One\\n\"",
+                "zmq RCON command from x: status",
+                "print \"map: campgrounds\\n\"",
+                "\"",
+            ]),
+            SHOW,
+            t0,
+        );
+        assert_eq!(s.tick(t0, SHOW), None);
+        assert_eq!(texts(&s)[1..], ["map: campgrounds"]);
+        assert_eq!(s.players().len(), 1);
+        // Listed again: who left is forgotten.
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 1 76561190000000002 B Player Two\\n\"",
+            ]),
+            SHOW,
+            t0,
+        );
+        assert_eq!(s.players().len(), 1);
+        assert_eq!(s.players()[0].name, "Player Two");
+    }
+
+    #[test]
+    fn an_answer_without_an_echo_is_not_lost() {
+        let t0 = Instant::now();
+        for asked in [false, true] {
+            let mut s = Session::default();
+            s.apply(Event::Connected, SHOW, t0);
+            s.asked = asked;
+            s.apply(lines(&["map: campgrounds"]), SHOW, t0);
+            assert_eq!(s.console.len(), 1);
+            assert_eq!(s.tick(t0 + QUIET, SHOW), None);
+            assert_eq!(s.console.len(), 1 + usize::from(asked));
+        }
+    }
+
+    #[test]
+    fn the_history_steps_back_and_forth() {
+        let mut s = Session::default();
+        assert!(!s.send("status"), "no client, nothing sent");
+        s.show_command("a");
+        s.show_command("b");
+        s.show_command("b");
+        assert_eq!(s.history_step(true).as_deref(), Some("b"));
+        assert_eq!(s.history_step(true).as_deref(), Some("a"));
+        assert_eq!(s.history_step(true).as_deref(), Some("a"));
+        assert_eq!(s.history_step(false).as_deref(), Some("b"));
+        assert_eq!(s.history_step(false), None);
+    }
+}
