@@ -217,7 +217,7 @@ impl QzApp {
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(ASK_AGAIN).await;
                         this.update(cx, |app, cx| {
-                            app.query_server(addr);
+                            app.query_server(addr, cx);
                             cx.notify();
                         })
                         .ok();

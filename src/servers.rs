@@ -84,6 +84,17 @@ impl Server {
         strip_colors(&self.name)
     }
 
+    /// The mode has rounds (see `Mode::has_rounds`): InstaGib by the mode
+    /// it is played in.
+    pub fn has_rounds(&self) -> bool {
+        match self.mode() {
+            Mode::InstaGib => {
+                Mode::detect(&self.game.to_ascii_lowercase().replace("insta", ""), "").has_rounds()
+            }
+            mode => mode.has_rounds(),
+        }
+    }
+
     /// Fills the fields an A2S answer gives; the address and the source stay.
     pub fn apply_info(&mut self, info: &crate::a2s::Info, ping: u32) {
         self.name = info.name.clone();
@@ -170,6 +181,20 @@ impl Mode {
         } else {
             Mode::Other
         }
+    }
+
+    /// Who is out of the round watches until the next one, like a
+    /// spectator; an unknown mode may be such a one.
+    fn has_rounds(self) -> bool {
+        matches!(
+            self,
+            Mode::ClanArena
+                | Mode::FreezeTag
+                | Mode::AttackDefend
+                | Mode::RedRover
+                | Mode::InstaGib
+                | Mode::Other
+        )
     }
 
     /// The short name players use.
@@ -389,6 +414,21 @@ fn play_time_in(lang: crate::i18n::Lang, seconds: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instagib_has_the_rounds_of_its_mode() {
+        let mut server = Server::placeholder("1.2.3.4:27960".parse().unwrap());
+        for (game, rounds) in [
+            ("Clan Arena", true),
+            ("Free For All", false),
+            ("InstaGib Clan Arena", true),
+            ("InstaGib Free For All", false),
+            ("Something new", true),
+        ] {
+            server.game = game.into();
+            assert_eq!(server.has_rounds(), rounds, "{game}");
+        }
+    }
 
     #[test]
     fn formats_the_play_time() {

@@ -221,6 +221,43 @@ pub fn parse_players_line(text: &str) -> Option<Player> {
     })
 }
 
+/// A line of the answer to `dumpvars <slot>`, the game's only command that
+/// tells who is watching.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Dump {
+    /// It begins: the player's name without colour codes. Its `clientNum`
+    /// is that of the player they follow, so the name is what counts.
+    Name(String),
+    /// Watching or not; `None` in the intermission, where all are alike.
+    Watching(Option<bool>),
+    Rest,
+}
+
+pub fn parse_dump_line(line: &str) -> Option<Dump> {
+    let line = line.trim();
+    if let Some(rest) = line.strip_prefix("Data Dump: (") {
+        let name = rest.strip_suffix(')').unwrap_or(rest);
+        return Some(Dump::Name(strip_colors(name).trim().to_owned()));
+    }
+    if let Some(value) = line.strip_prefix("pm_type: 0x") {
+        // PM_SPECTATOR and PM_INTERMISSION of the game's pmtype_t.
+        return Some(Dump::Watching(match u32::from_str_radix(value, 16) {
+            Ok(5) | Err(_) => None,
+            Ok(kind) => Some(kind == 2),
+        }));
+    }
+    [
+        "clientNum: ",
+        "pm_flags: ",
+        "pm_time: ",
+        "eFlags: ",
+        "origin: ",
+    ]
+    .iter()
+    .any(|field| line.starts_with(field))
+    .then_some(Dump::Rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +319,23 @@ mod tests {
         ));
         assert!(!is_cvar_response("\"print \"x"));
         assert!(!is_cvar_response("\"\" is:\"\""));
+    }
+
+    #[test]
+    fn dumpvars_tells_who_is_watching() {
+        assert_eq!(
+            parse_dump_line("Data Dump: (^1Pla^7yer (1))"),
+            Some(Dump::Name("Player (1)".into()))
+        );
+        let watching = |line| match parse_dump_line(line) {
+            Some(Dump::Watching(w)) => w,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(watching("pm_type: 0x00000002"), Some(true));
+        assert_eq!(watching("pm_type: 0x00000003"), Some(false), "dead");
+        assert_eq!(watching("pm_type: 0x00000005"), None);
+        assert_eq!(parse_dump_line("eFlags: 4"), Some(Dump::Rest));
+        assert_eq!(parse_dump_line("say: pm_type"), None);
     }
 
     #[test]

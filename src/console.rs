@@ -33,7 +33,7 @@ use crate::rcon::orders::Order;
 use crate::rcon::text::{Line, Player, Tone};
 use crate::rcon::{self, Link, OutputOptions, Scrollback, Session};
 use crate::server_form::{Saved, ServerForm};
-use crate::servers::Server;
+use crate::servers::{Server, strip_colors};
 use crate::servers_page::quake_text;
 use crate::theme::{self, Palette, sc};
 
@@ -51,6 +51,16 @@ pub struct Mine {
 }
 
 impl Mine {
+    pub fn is_connected(&self) -> bool {
+        self.session.link == Link::Connected
+    }
+
+    /// Whether the player only watches, if the server told; `name` as A2S
+    /// gives it.
+    pub fn is_watching(&self, name: &str) -> Option<bool> {
+        self.session.is_watching(strip_colors(name).trim())
+    }
+
     fn new(config: MyServer) -> Self {
         Self {
             config,
@@ -500,6 +510,15 @@ impl QzApp {
         self.run_console_ticks(cx);
     }
 
+    /// Asks an own server again who is playing and who watches, when its
+    /// console is connected.
+    pub fn look_at_players(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        if let Some(mine) = self.my_server_mut(addr) {
+            mine.session.look_at_players(Instant::now());
+            self.run_console_ticks(cx);
+        }
+    }
+
     /// Ends the quiet times after connecting that are over, carries out the
     /// orders whose list has come, waking when the next of these is due, and
     /// brings the lists in step with their lines.
@@ -542,7 +561,7 @@ impl QzApp {
         });
     }
 
-    fn rcon_connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+    pub fn rcon_connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
         let generation = self.console.next_generation;
         self.console.next_generation += 1;
         let tx = self.tx.clone();

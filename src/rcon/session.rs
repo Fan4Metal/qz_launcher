@@ -7,13 +7,13 @@
 //! command (it echoes each one) or `QUIET` is over. A command may be typed
 //! without a connection: it is sent as soon as there is one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::client::{self, Client, Event, Failure, Sink, Target};
 use super::orders::{self, Missed, Order, Outcome};
 use super::scrollback::Scrollback;
-use super::text::{self, Line, Player, Tone};
+use super::text::{self, Dump, Line, Player, Tone};
 
 /// Lines kept a server.
 const MAX_LINES: usize = 10_000;
@@ -93,6 +93,16 @@ pub struct Session {
     unseen_lists: usize,
     /// The output is that of an unseen list, until the next echo.
     in_unseen_list: bool,
+    /// Ask who is watching once the fresh list is complete.
+    look: bool,
+    /// The `dumpvars` sent unseen whose echo has not come yet.
+    unseen_dumps: HashSet<String>,
+    /// The output is that of one of them, until another echo.
+    in_unseen_dump: bool,
+    /// Whose dump the lines are.
+    dump_of: Option<String>,
+    /// Whether the players, by name, only watch, as last told.
+    watching: HashMap<String, bool>,
     outcomes: Vec<Outcome>,
     /// Output came while the console was not shown.
     pub unseen: bool,
@@ -117,6 +127,11 @@ impl Default for Session {
             row_at: None,
             unseen_lists: 0,
             in_unseen_list: false,
+            look: false,
+            unseen_dumps: HashSet::new(),
+            in_unseen_dump: false,
+            dump_of: None,
+            watching: HashMap::new(),
             outcomes: Vec::new(),
             unseen: false,
             retry_failure: None,
@@ -184,20 +199,40 @@ impl Session {
     /// tells their slot; `take_outcomes` tells how it went. False when
     /// there is no client.
     pub fn order(&mut self, name: String, order: Order, now: Instant) -> bool {
+        if !self.ask_list(now) {
+            return false;
+        }
+        self.orders.push(Waiting { name, order });
+        true
+    }
+
+    /// Asks for a fresh list, unseen; only what is listed from now on
+    /// counts.
+    fn ask_list(&mut self, now: Instant) -> bool {
         let Some((client, _)) = &self.client else {
             return false;
         };
         client.send("players");
-        // Only what is listed from now on counts.
         self.players.clear();
         self.listed = false;
         self.row_at = None;
-        self.orders.push(Waiting { name, order });
         if self.link == Link::Connected {
             self.unseen_lists += 1;
             self.orders_until = Some(now + LIST_WAIT);
         }
         true
+    }
+
+    /// Asks again who is playing and who watches, when connected.
+    pub fn look_at_players(&mut self, now: Instant) {
+        if self.link == Link::Connected && !self.look {
+            self.look = self.ask_list(now);
+        }
+    }
+
+    /// Whether the player of that name (without colours) only watches.
+    pub fn is_watching(&self, name: &str) -> Option<bool> {
+        self.watching.get(name).copied()
     }
 
     pub fn take_outcomes(&mut self) -> Vec<Outcome> {
@@ -206,7 +241,7 @@ impl Session {
 
     /// When the orders waiting are to be carried out or given up.
     fn orders_due(&self) -> Option<Instant> {
-        if self.orders.is_empty() {
+        if self.orders.is_empty() && !self.look {
             return None;
         }
         let settled = self.row_at.map(|at| at + SETTLED);
@@ -248,6 +283,15 @@ impl Session {
                 order,
                 result,
             });
+        }
+        if std::mem::take(&mut self.look)
+            && let Some((client, _)) = &self.client
+        {
+            for player in self.players.values() {
+                let command = format!("dumpvars {}", player.slot);
+                client.send(&command);
+                self.unseen_dumps.insert(command);
+            }
         }
         self.orders_until = None;
     }
@@ -313,6 +357,7 @@ impl Session {
                 // The greeting's list, and those the orders asked for.
                 self.unseen_lists = GREETING.len() + self.orders.len();
                 self.orders_until = Some(now + LIST_WAIT);
+                self.look = true;
                 self.status_line(Tone::Good, tr!("connected", "подключено"));
                 self.quiet = Some(Quiet {
                     until: now + QUIET,
@@ -399,10 +444,34 @@ impl Session {
         self.row_at = None;
         self.unseen_lists = 0;
         self.in_unseen_list = false;
+        self.look = false;
+        self.unseen_dumps.clear();
+        self.in_unseen_dump = false;
+        self.watching.clear();
+    }
+
+    /// Takes what a line of `dumpvars` tells; false for any other line.
+    fn take_dump(&mut self, raw: &str) -> bool {
+        let Some(dump) = text::parse_dump_line(raw) else {
+            return false;
+        };
+        match dump {
+            Dump::Name(name) => self.dump_of = Some(name),
+            Dump::Watching(watching) => {
+                if let (Some(name), Some(watching)) = (self.dump_of.take(), watching) {
+                    self.watching.insert(name, watching);
+                }
+            }
+            Dump::Rest => {}
+        }
+        true
     }
 
     fn output_line(&mut self, raw: String, options: OutputOptions, now: Instant) {
         let echoed = text::rcon_echo(&raw);
+        if let Some(command) = echoed {
+            self.in_unseen_dump = self.unseen_dumps.remove(command);
+        }
         if echoed == Some("players") {
             // A new list follows: those who left are not in it.
             self.players.clear();
@@ -413,11 +482,15 @@ impl Session {
         } else if echoed.is_some() {
             self.in_unseen_list = false;
         }
-        let mut of_list = echoed.is_some() || matches!(raw.trim(), "" | "\"");
+        let mut unseen = echoed.is_some() || matches!(raw.trim(), "" | "\"");
+        unseen |= self.take_dump(&raw) && self.in_unseen_dump;
         if let Some(player) = text::parse_players_line(&raw) {
             self.players.insert(player.steam_id.clone(), player);
             self.row_at = Some(now);
-            of_list = true;
+            unseen |= self.in_unseen_list;
+        }
+        if unseen && (self.in_unseen_list || self.in_unseen_dump) {
+            return;
         }
         if let Some(quiet) = &mut self.quiet {
             if echoed.is_some_and(|c| !GREETING.contains(&c)) {
@@ -426,9 +499,6 @@ impl Session {
                 quiet.held.push(raw);
                 return;
             }
-        }
-        if self.in_unseen_list && of_list {
-            return;
         }
         self.show_line(&raw, options);
     }
@@ -554,7 +624,8 @@ mod tests {
             SHOW,
             t0,
         );
-        assert_eq!(s.tick(t0, SHOW), None);
+        // The quiet time is over; the list is left to be complete.
+        assert_eq!(s.tick(t0, SHOW), Some(t0 + SETTLED));
         assert_eq!(texts(&s)[1..], ["map: campgrounds"]);
         assert_eq!(s.players().len(), 1);
         // Listed again: who left is forgotten.
@@ -579,8 +650,9 @@ mod tests {
             s.asked = asked;
             s.apply(lines(&["map: campgrounds"]), SHOW, t0);
             assert_eq!(s.console.len(), 1);
-            assert_eq!(s.tick(t0 + QUIET, SHOW), None);
+            assert_eq!(s.tick(t0 + QUIET, SHOW), Some(t0 + LIST_WAIT));
             assert_eq!(s.console.len(), 1 + usize::from(asked));
+            assert_eq!(s.tick(t0 + LIST_WAIT, SHOW), None, "no list came");
         }
     }
 
@@ -598,8 +670,62 @@ mod tests {
             SHOW,
             t0,
         );
+        s.tick(t0 + SETTLED, SHOW);
+        s.apply(lines(&["zmq RCON command from x: dumpvars 1"]), SHOW, t0);
         s.tick(t0 + QUIET, SHOW);
         s
+    }
+
+    #[test]
+    fn who_is_watching_is_asked_unseen() {
+        let t0 = Instant::now();
+        let t1 = t0 + QUIET;
+        let mut s = connected(t0);
+        let shown = s.console.len();
+        assert_eq!(s.is_watching("Slamsex"), None);
+        s.look_at_players(t1);
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 1 76561190000000002   Slamsex\\n\"",
+                "print \" 2 76561190000000003   Newcomer\\n\"",
+            ]),
+            SHOW,
+            t1,
+        );
+        assert_eq!(s.tick(t1 + SETTLED, SHOW), None);
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: dumpvars 1",
+                "Data Dump: (^1Slam^7sex)",
+                // They follow the other one.
+                "clientNum: 2",
+                "pm_type: 0x00000002",
+                "pm_flags: 0x00001000",
+                "zmq RCON command from x: dumpvars 2",
+                "Data Dump: (Newcomer)",
+                "clientNum: 2",
+                "pm_type: 0x00000000",
+                "broadcast: print \"hello\\n\"",
+            ]),
+            SHOW,
+            t1,
+        );
+        assert_eq!(s.is_watching("Slamsex"), Some(true));
+        assert_eq!(s.is_watching("Newcomer"), Some(false));
+        assert_eq!(s.console.len(), shown + 1, "{:?}", texts(&s));
+        // The user's own is shown, and counts as well.
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: dumpvars 1",
+                "Data Dump: (Slamsex)",
+                "pm_type: 0x00000000",
+            ]),
+            SHOW,
+            t1,
+        );
+        assert_eq!(s.console.len(), shown + 3);
+        assert_eq!(s.is_watching("Slamsex"), Some(false));
     }
 
     #[test]

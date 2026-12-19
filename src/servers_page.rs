@@ -258,12 +258,14 @@ impl QzApp {
             self.selected_server = Some(addr);
             self.console.server_changed();
         }
-        self.query_server(addr);
+        self.query_server(addr, cx);
         cx.notify();
     }
 
-    /// Asks a server its details and players.
-    pub fn query_server(&mut self, addr: SocketAddrV4) {
+    /// Asks a server its details and players, an own one with its console
+    /// connected also who only watches.
+    pub fn query_server(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        self.look_at_players(addr, cx);
         if !self.players_loading.contains(&addr) {
             self.players_loading.insert(addr);
             let query = self
@@ -1229,6 +1231,7 @@ impl QzApp {
         let addr = server.addr;
         let favorite = self.favorites.contains(&addr);
         let mine = self.my_server(addr).is_some();
+        let ask_watching = self.my_server(addr).is_some_and(|m| !m.is_connected());
         let console = mine.then(|| self.render_mini_console(palette, window, cx));
         let mode = server.mode();
         let mode_color = palette.mode(mode);
@@ -1257,10 +1260,37 @@ impl QzApp {
                 .child(tr!("Nobody is playing", "Никто не играет"))
                 .into_any_element(),
             Some(Ok(mut list)) => {
-                list.sort_by_key(|p| std::cmp::Reverse(p.score));
+                let own = self.my_server(addr);
+                let watches =
+                    |name: &str| own.and_then(|m| m.is_watching(name)).unwrap_or_default();
+                list.sort_by_key(|p| (watches(&p.name), std::cmp::Reverse(p.score)));
+                let first = list.iter().position(|p| watches(&p.name));
+                let watching = first.map_or(0, |i| list.len() - i);
+                let rounds = server.has_rounds();
                 v_flex()
                     .gap_0p5()
                     .children(list.into_iter().enumerate().map(|(i, p)| {
+                        let watches = first.is_some_and(|first| i >= first);
+                        let heading = (first == Some(i)).then(|| {
+                            h_flex()
+                                .pt_2()
+                                .pb_1()
+                                .gap_1p5()
+                                .text_xs()
+                                .text_color(palette.ink3)
+                                .child(Icon::new(IconName::Eye).size(sc(12.)))
+                                .child(if rounds {
+                                    tr!(
+                                        format!("Watching or out of the round: {watching}"),
+                                        format!("Зрители и выбывшие в раунде: {watching}")
+                                    )
+                                } else {
+                                    tr!(
+                                        format!("Spectators: {watching}"),
+                                        format!("Зрители: {watching}")
+                                    )
+                                })
+                        });
                         // An own server's player has a menu, on the row and
                         // behind its button; one still connecting no name
                         // to be found by.
@@ -1271,20 +1301,26 @@ impl QzApp {
                             .h(sc(24.))
                             .gap_2()
                             .text_sm()
-                            .child(div().flex_1().min_w_0().truncate().child(
-                                if p.name.is_empty() {
-                                    StyledText::new(tr!("(connecting)", "(подключается)"))
-                                } else {
-                                    quake_text(&p.name, palette)
-                                },
-                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(watches, |d| d.opacity(0.6))
+                                    .child(if p.name.is_empty() {
+                                        StyledText::new(tr!("(connecting)", "(подключается)"))
+                                    } else {
+                                        quake_text(&p.name, palette)
+                                    }),
+                            )
                             .child(
                                 div()
                                     .w(sc(40.))
                                     .flex()
                                     .justify_end()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(p.score.to_string()),
+                                    // A spectator has none of their own.
+                                    .when(!watches || rounds, |d| d.child(p.score.to_string())),
                             )
                             .child(
                                 h_flex()
@@ -1297,7 +1333,7 @@ impl QzApp {
                                     .child(Icon::new(IconName::Clock).size(sc(12.)))
                                     .child(play_time(p.time)),
                             );
-                        match menu {
+                        let row = match menu {
                             Some(menu) => row
                                 .child(
                                     Button::new(("player-menu", i))
@@ -1309,7 +1345,8 @@ impl QzApp {
                                 .context_menu(menu)
                                 .into_any_element(),
                             None => row.into_any_element(),
-                        }
+                        };
+                        v_flex().children(heading).child(row)
                     }))
                     .into_any_element()
             }
@@ -1532,14 +1569,32 @@ impl QzApp {
                                     .child(tr!("PLAYERS", "ИГРОКИ")),
                             )
                             .child(
-                                Button::new("refresh-players")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::RefreshCw)
-                                    .tooltip(tr!("Ask again", "Опросить снова"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.select_server(addr, cx)
-                                    })),
+                                h_flex()
+                                    .when(ask_watching, |d| {
+                                        d.child(
+                                            Button::new("ask-watching")
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(IconName::Eye)
+                                                .tooltip(tr!(
+                                                    "Show who is a spectator (connects the console)",
+                                                    "Показать, кто в зрителях (подключит консоль)"
+                                                ))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.rcon_connect(addr, cx)
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("refresh-players")
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::RefreshCw)
+                                            .tooltip(tr!("Ask again", "Опросить снова"))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.select_server(addr, cx)
+                                            })),
+                                    ),
                             ),
                     )
                     .child(players_list)
