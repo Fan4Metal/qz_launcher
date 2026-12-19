@@ -520,8 +520,8 @@ impl SettingsView {
                     Some(hint(
                         palette,
                         tr!(
-                            "When off, only the favourites are asked until you refresh the list (F5)",
-                            "Если выключено, до обновления списка (F5) опрашивается только избранное"
+                            "When off, only the favourites are asked until you refresh the All tab (F5)",
+                            "Если выключено, до обновления вкладки «Все» (F5) опрашивается только избранное"
                         ),
                     )),
                     scan_at_start,

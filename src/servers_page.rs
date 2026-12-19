@@ -2,6 +2,7 @@
 //! favourites, a search, mode chips and filters, a sortable list, and the
 //! selected server's card with its players and the Connect button.
 
+use std::collections::HashSet;
 use std::net::SocketAddrV4;
 
 use gpui_kit::assets::IconName;
@@ -40,6 +41,20 @@ pub fn quake_text(text: &str, palette: &Palette) -> StyledText {
 }
 
 impl QzApp {
+    /// Asks again for what the tab shows: the favourites and the own servers
+    /// are few and answer at once, and need no round of Steam's hundreds.
+    pub fn refresh_tab(&mut self, cx: &mut Context<Self>) {
+        match self.server_tab {
+            ServerTab::All => self.refresh_servers(cx),
+            ServerTab::Favorites => self.ask_directly(self.favorites.iter().copied().collect()),
+            ServerTab::Mine => {
+                let mine = self.console.mine.iter().map(|m| m.config.addr);
+                self.ask_directly(mine.collect());
+            }
+        }
+        cx.notify();
+    }
+
     /// Asks Steam for the list again, and the favourites directly.
     pub fn refresh_servers(&mut self, cx: &mut Context<Self>) {
         if self.steam == Load::Loading {
@@ -58,13 +73,19 @@ impl QzApp {
         cx.notify();
     }
 
-    /// Queries every favourite and own server over A2S, each on its own
-    /// thread (they are few).
-    pub fn query_favorites(&self) {
+    /// Queries every favourite and own server.
+    pub fn query_favorites(&mut self) {
         let mine = self.console.mine.iter().map(|m| m.config.addr);
-        let pinned: std::collections::HashSet<SocketAddrV4> =
-            self.favorites.iter().copied().chain(mine).collect();
-        for addr in pinned {
+        self.ask_directly(self.favorites.iter().copied().chain(mine).collect());
+    }
+
+    /// Queries servers over A2S, each on its own thread (they are few),
+    /// but those that have not answered the last query yet.
+    fn ask_directly(&mut self, servers: HashSet<SocketAddrV4>) {
+        for addr in servers {
+            if !self.asking.insert(addr) {
+                continue;
+            }
             let query = self
                 .servers
                 .iter()
@@ -112,6 +133,7 @@ impl QzApp {
         addr: SocketAddrV4,
         result: Result<(crate::a2s::Info, u32), String>,
     ) -> bool {
+        self.asking.remove(&addr);
         let index = match self.servers.iter().position(|s| s.addr == addr) {
             Some(i) => i,
             None => {
@@ -344,6 +366,19 @@ impl QzApp {
             .children(selected.map(|s| self.render_server_card(s, palette, window, cx)))
     }
 
+    /// How many servers of the tab (the favourites or the own) have not
+    /// answered yet.
+    fn asking_shown(&self) -> usize {
+        self.asking
+            .iter()
+            .filter(|&addr| match self.server_tab {
+                ServerTab::All => true,
+                ServerTab::Favorites => self.favorites.contains(addr),
+                ServerTab::Mine => self.my_server(*addr).is_some(),
+            })
+            .count()
+    }
+
     fn render_server_list(
         &mut self,
         palette: &Palette,
@@ -354,7 +389,10 @@ impl QzApp {
         let mine = self.console.mine.len();
         let compact = self.servers_compact;
         let tab = self.server_tab;
-        let loading = self.steam == Load::Loading;
+        let loading = match tab {
+            ServerTab::All => self.steam == Load::Loading,
+            _ => self.asking_shown() > 0,
+        };
         let players: u32 = self.servers.iter().map(Server::humans).sum();
 
         let tab_button = |id: &'static str, label: String, t: ServerTab, cx: &mut Context<Self>| {
@@ -557,10 +595,27 @@ impl QzApp {
                                     .ghost()
                                     .icon(IconName::RefreshCw)
                                     .loading(loading)
-                                    .tooltip(tr!("Refresh (F5)", "Обновить (F5)"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.refresh_servers(cx)),
-                                    ),
+                                    .tooltip(match tab {
+                                        ServerTab::All => {
+                                            tr!(
+                                                "Refresh all servers (F5)",
+                                                "Обновить все серверы (F5)"
+                                            )
+                                        }
+                                        ServerTab::Favorites => {
+                                            tr!(
+                                                "Refresh the favourites (F5)",
+                                                "Обновить избранное (F5)"
+                                            )
+                                        }
+                                        ServerTab::Mine => {
+                                            tr!(
+                                                "Refresh my servers (F5)",
+                                                "Обновить мои серверы (F5)"
+                                            )
+                                        }
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| this.refresh_tab(cx))),
                             ),
                     ),
             )
@@ -601,7 +656,8 @@ impl QzApp {
                 .into_any_element()
         };
 
-        let status = match &self.steam {
+        let steam = (tab == ServerTab::All).then_some(&self.steam);
+        let status = match steam.unwrap_or(&Load::Ready) {
             Load::Loading => tr!(
                 format!("Asking Steam… {all} servers so far"),
                 format!("Запрос к Steam… пока {all} серверов")
@@ -614,6 +670,39 @@ impl QzApp {
                 format!("Steam was not asked yet, F5 loads every server · {count} shown"),
                 format!("Steam ещё не опрошен, F5 загрузит все серверы · показано {count}")
             ),
+            Load::Ready if steam.is_none() => {
+                let total = match tab {
+                    ServerTab::Favorites => favorites,
+                    _ => mine,
+                };
+                let left = self.asking_shown();
+                let players: u32 = self
+                    .shown
+                    .iter()
+                    .filter_map(|&i| self.servers.get(i))
+                    .map(Server::humans)
+                    .sum();
+                let shown = if count == total {
+                    String::new()
+                } else {
+                    tr!(format!(" · {count} shown"), format!(" · показано {count}"))
+                };
+                if left > 0 {
+                    tr!(
+                        format!("Asking the servers… {left} left"),
+                        format!("Опрос серверов… осталось {left}")
+                    )
+                } else {
+                    tr!(
+                        format!("{total} servers · {players} players{shown}"),
+                        format!(
+                            "{total} {} · {players} {}{shown}",
+                            crate::i18n::ru_plural(total as u64, "сервер", "сервера", "серверов"),
+                            crate::i18n::ru_plural(players as u64, "игрок", "игрока", "игроков")
+                        )
+                    )
+                }
+            }
             Load::Ready => tr!(
                 format!("{all} servers · {players} players · {count} shown"),
                 format!(
@@ -623,7 +712,7 @@ impl QzApp {
                 )
             ),
         };
-        let failed = matches!(self.steam, Load::Failed(_));
+        let failed = matches!(steam, Some(Load::Failed(_)));
 
         v_flex()
             .flex_1()
@@ -645,9 +734,7 @@ impl QzApp {
                     .border_color(palette.stroke)
                     .text_xs()
                     .text_color(if failed { palette.bad } else { palette.ink3 })
-                    .when(self.steam == Load::Loading, |d| {
-                        d.child(Spinner::new().xsmall())
-                    })
+                    .when(loading, |d| d.child(Spinner::new().xsmall()))
                     .child(div().truncate().child(status)),
             )
     }

@@ -129,6 +129,8 @@ pub struct QzApp {
     /// The refresh's first answer clears the previous list's Steam servers.
     pub steam_fresh: bool,
     pub steam_at: Option<Instant>,
+    /// Favourites and own servers asked directly, not answered yet.
+    pub asking: HashSet<SocketAddrV4>,
     pub selected_server: Option<SocketAddrV4>,
     /// The server list is too narrow for every column (set while drawing).
     pub servers_compact: bool,
@@ -370,6 +372,7 @@ impl QzApp {
             steam_generation: 0,
             steam_fresh: false,
             steam_at: None,
+            asking: HashSet::new(),
             selected_server: None,
             servers_compact: false,
             servers_width: px(900.),
@@ -773,7 +776,7 @@ impl QzApp {
 
     fn refresh_page(&mut self, cx: &mut Context<Self>) {
         match self.prefs.page {
-            Page::Servers => self.refresh_servers(cx),
+            Page::Servers => self.refresh_tab(cx),
             Page::Updates => self.refresh_releases(cx),
             Page::Demos | Page::Configs => self.scan_files(),
         }

@@ -46,7 +46,7 @@ At the first start the launcher looks for the game where it is usually installed
 
 ## Servers
 
-The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come. With **Settings** → **Interface** → **Load all servers at start** off, only the favourites are asked at start, and the full list is loaded by a refresh (`F5`).
+The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come. With **Settings** → **Interface** → **Load all servers at start** off, only the favourites are asked at start, and the full list is loaded by a refresh (`F5`) of the **All** tab. On **Favourites** and **My servers** a refresh asks only the servers of that tab, directly and at once, without Steam.
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. The numbers on the mode and country filters count the servers with real players.
 
