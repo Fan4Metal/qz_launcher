@@ -1,0 +1,18 @@
+# Testing and tools
+
+<!-- Moved from CLAUDE.md, which points here. -->
+
+The everyday commands are in CLAUDE.md.
+
+```
+cargo test fetches_the_list -- --ignored   # asks GitHub for the releases (network)
+cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG sheet
+target\debug\qz_launcher.exe --servers [favorites]   # Steam's list on the console (Steam running)
+python tools/geoip.py                                 # rebuilds assets/geoip.bin from DB-IP (now and then)
+python tools/flags.py                                 # rebuilds assets/flags.bin from flagcdn (after geoip.py adds a code)
+python tools/cvars.py [--source <quakezero checkout>] # rebuilds assets/cvars.txt from the game's source (after a release; then the commit in THIRD_PARTY_LICENSES.md)
+```
+
+## GUI checks
+
+- GUI checks: a launched window takes the focus; warn the user first, and close test windows with `taskkill /PID` without `/F` (WM_CLOSE saves the settings). Screenshots: `CopyFromScreen` of `DWMWA_EXTENDED_FRAME_BOUNDS` from a DPI-aware process. The README screenshot comes from a portable copy in a separate folder with `"language": "en", "theme": "light"`.
