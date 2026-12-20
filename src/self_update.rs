@@ -146,6 +146,14 @@ impl Updates {
                         log::info!("launcher update check failed: {e}");
                         Status::Failed(e)
                     }
+                };
+                // An installer already here may be of a release older than
+                // the one offered now.
+                if let (Download::Ready(file), Some(release)) = (&self.download, self.release())
+                    && file.file_name() != Some(installer_name(&release.tag).as_ref())
+                {
+                    self.download = Download::Idle;
+                    self.install_requested = false;
                 }
             }
             Event::Progress(of, received) => {
@@ -649,6 +657,28 @@ mod tests {
         );
         assert_eq!(updates.take_install_request(), None);
         assert_eq!(updates.newer(), Some("9.0.0"));
+    }
+
+    #[test]
+    fn an_installer_of_an_older_release_is_not_started() {
+        let release = |tag: &str| Release {
+            tag: tag.into(),
+            installer: Some(Installer {
+                name: installer_name(tag),
+                size: 1,
+                sha256: None,
+            }),
+        };
+        let file = PathBuf::from(installer_name("v9.0.0"));
+        let mut updates = Updates {
+            status: Status::Newer(release("v9.0.0")),
+            download: Download::Ready(file.clone()),
+            install_requested: false,
+        };
+        updates.take(Event::Checked(Ok(release("v9.0.0"))));
+        assert_eq!(updates.ready(), Some(file.as_path()));
+        updates.take(Event::Checked(Ok(release("v9.1.0"))));
+        assert_eq!(updates.ready(), None, "it is to be downloaded anew");
     }
 
     /// Asks GitHub for real: `cargo test asks_github -- --ignored`.
