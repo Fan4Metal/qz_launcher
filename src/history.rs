@@ -18,6 +18,10 @@ pub const KEEP: usize = 100;
 /// A config larger than this is not copied (the editor takes 1 MB).
 const MAX_SIZE: u64 = 1024 * 1024;
 
+/// Held while a copy is taken: scans, saves and games do it on threads of
+/// their own, and two at once would each find the other's copy missing.
+static TAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// What made a version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -146,6 +150,7 @@ impl Store {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             return Ok(None);
         };
+        let _taking = TAKING.lock().unwrap_or_else(|e| e.into_inner());
         if std::fs::metadata(path)?.len() > MAX_SIZE {
             return Ok(None);
         }
@@ -283,6 +288,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("game").join("baseqz")).unwrap();
         dir
+    }
+
+    #[test]
+    fn copies_taken_at_once_are_not_doubled() {
+        let root = temp("at_once");
+        let config = root.join("game").join("baseqz").join("a.cfg");
+        let store = Store::at(&root.join("history"), &root.join("game"));
+        for change in 0..20 {
+            std::fs::write(&config, format!("seta a {change}")).unwrap();
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| store.snapshot(&config, Source::Outside).unwrap());
+                }
+            });
+            assert_eq!(store.versions("a.cfg").len(), change + 1);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
