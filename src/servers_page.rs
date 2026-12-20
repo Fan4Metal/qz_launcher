@@ -103,10 +103,13 @@ impl QzApp {
         match event {
             steam::Event::Server(server) => {
                 if std::mem::take(&mut self.steam_fresh) {
-                    // The own servers stay, listed by Steam again or not.
-                    let mine = &self.console.mine;
+                    // The favourites and the own servers stay, listed by
+                    // Steam again or not, with the names known.
+                    let (favorites, mine) = (&self.favorites, &self.console.mine);
                     self.servers.retain(|s| {
-                        s.source != Source::Steam || mine.iter().any(|m| m.config.addr == s.addr)
+                        s.source != Source::Steam
+                            || favorites.contains(&s.addr)
+                            || mine.iter().any(|m| m.config.addr == s.addr)
                     });
                 }
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
@@ -319,9 +322,7 @@ impl QzApp {
             Some(addr) => {
                 self.favorites.insert(addr);
                 self.save_favorites();
-                self.work(move |tx| {
-                    let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::info(addr.into())));
-                });
+                self.ask_directly(HashSet::from([addr]));
                 self.server_tab = ServerTab::Favorites;
                 self.prefs.server_tab = ServerTab::Favorites;
                 self.prefs.save();
@@ -973,7 +974,7 @@ impl QzApp {
         } else {
             0.0
         };
-        let unreachable = server.source == Source::Direct && server.ping.is_none();
+        let unreachable = server.ping.is_none();
         let compact = self.servers_compact;
         h_flex()
             .id(("server", row))
