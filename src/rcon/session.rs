@@ -91,6 +91,9 @@ pub struct Session {
     row_at: Option<Instant>,
     /// Lists asked for unseen whose echo has not come yet.
     unseen_lists: usize,
+    /// Lists asked for without a connection: the client sends them when
+    /// there is one, also those of orders given up since.
+    kept_lists: usize,
     /// The output is that of an unseen list, until the next echo.
     in_unseen_list: bool,
     /// Ask who is watching once the fresh list is complete.
@@ -126,6 +129,7 @@ impl Default for Session {
             listed: false,
             row_at: None,
             unseen_lists: 0,
+            kept_lists: 0,
             in_unseen_list: false,
             look: false,
             unseen_dumps: HashSet::new(),
@@ -171,6 +175,7 @@ impl Session {
         self.client = Some((Client::start(target, sink), generation));
         self.link = Link::Connecting { attempt: 0 };
         self.asked = false;
+        self.kept_lists = 0;
         self.retry_failure = None;
     }
 
@@ -219,6 +224,8 @@ impl Session {
         if self.link == Link::Connected {
             self.unseen_lists += 1;
             self.orders_until = Some(now + LIST_WAIT);
+        } else {
+            self.kept_lists += 1;
         }
         true
     }
@@ -355,7 +362,7 @@ impl Session {
                 self.retry_failure = None;
                 self.forget_server();
                 // The greeting's list, and those the orders asked for.
-                self.unseen_lists = GREETING.len() + self.orders.len();
+                self.unseen_lists = GREETING.len() + std::mem::take(&mut self.kept_lists);
                 self.orders_until = Some(now + LIST_WAIT);
                 self.look = true;
                 self.status_line(Tone::Good, tr!("connected", "подключено"));
@@ -830,6 +837,38 @@ mod tests {
         s.tick(t1 + SETTLED, SHOW);
         assert_eq!(s.take_outcomes()[0].result.as_ref().unwrap().slot, 1);
         assert_eq!(texts(&s)[2..], ["› mute 1  Slamsex · 76561190000000002"]);
+    }
+
+    #[test]
+    fn the_list_of_an_order_given_up_is_unseen_too() {
+        let t0 = Instant::now();
+        let mut s = Session::default();
+        s.connect("127.0.0.1".into(), 1, String::new(), Arc::new(|_| {}), 1);
+        s.order("Slamsex".into(), Order::Mute, t0);
+        // The server is down: told at once, but the client keeps the
+        // `players` to send when it is back.
+        s.apply(
+            Event::Retrying {
+                failure: Failure::Refused,
+                retry_in: 1,
+            },
+            SHOW,
+            t0,
+        );
+        assert_eq!(s.take_outcomes()[0].result, Err(Missed::NoConnection));
+        s.apply(Event::Connected, SHOW, t0);
+        s.tick(t0 + QUIET, SHOW);
+        let shown = s.console.len();
+        let list = [
+            "zmq RCON command from x: players",
+            "print \" 1 76561190000000002   Slamsex\\n\"",
+        ];
+        s.apply(lines(&list), SHOW, t0 + QUIET);
+        s.apply(lines(&list), SHOW, t0 + QUIET);
+        assert_eq!(s.console.len(), shown, "{:?}", texts(&s));
+        // The user's own is shown.
+        s.apply(lines(&list), SHOW, t0 + QUIET);
+        assert_eq!(s.console.len(), shown + 1);
     }
 
     #[test]

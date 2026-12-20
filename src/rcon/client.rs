@@ -262,12 +262,16 @@ impl Worker {
             .map(|e| e.to_string());
         if why.is_none() {
             self.emit(Event::Connected);
-            for command in pending.drain(..) {
+            // Those after one that fails wait for the next connection.
+            let mut sent = 0;
+            for command in pending.iter() {
+                sent += 1;
                 if let Err(e) = zmtp::write_message(&mut writer, command.as_bytes()) {
                     why = Some(e.to_string());
                     break;
                 }
             }
+            pending.drain(..sent);
         }
         let sink = self.sink.clone();
         let stopped = self.stopped.clone();
