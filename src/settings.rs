@@ -222,15 +222,49 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    /// The settings file; an empty or broken one (the portable archive's)
-    /// gives the defaults.
+    /// The settings file; the defaults when there is none or it is broken.
     pub fn load() -> Self {
-        location()
-            .file
-            .as_ref()
-            .and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        let Some(file) = location().file.as_ref() else {
+            return Self::default();
+        };
+        let Ok(bytes) = std::fs::read(file) else {
+            return Self::default();
+        };
+        Self::parse(&String::from_utf8_lossy(&bytes)).unwrap_or_else(|| {
+            // Kept for the user to mend, as the next save replaces it; a
+            // copy, as the portable file must stay where it is.
+            log::error!("{} is not JSON", file.display());
+            let _ = std::fs::copy(file, file.with_extension("json.broken"));
+            Self::default()
+        })
+    }
+
+    /// The settings in `text` (none in an empty one, as the portable archive
+    /// has it). A field that cannot be read, such as a choice a later
+    /// version has, takes its default and leaves the others alone; `None`
+    /// when it is not JSON at all.
+    fn parse(text: &str) -> Option<Self> {
+        // Notepad of old puts a byte order mark before it.
+        let text = text.trim_start_matches('\u{feff}');
+        if text.trim().is_empty() {
+            return Some(Self::default());
+        }
+        if let Ok(prefs) = serde_json::from_str(text) {
+            return Some(prefs);
+        }
+        let fields: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).ok()?;
+        let readable = fields
+            .into_iter()
+            .filter(|(name, value)| {
+                let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
+                let good = serde_json::from_value::<Self>(alone.into()).is_ok();
+                if !good {
+                    log::warn!("settings: {name} is not understood: {value}");
+                }
+                good
+            })
+            .collect::<serde_json::Map<_, _>>();
+        serde_json::from_value(readable.into()).ok()
     }
 
     pub fn save(&self) {
@@ -329,6 +363,22 @@ mod tests {
         assert_eq!(prefs.page, Page::Demos);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
+    }
+
+    #[test]
+    fn a_bad_field_does_not_cost_the_others() {
+        let text = r#"{"sort":"by_a_later_version","font_size":"big","favorites":["1.2.3.4:27960"],"theme":"dark"}"#;
+        let prefs = Prefs::parse(text).unwrap();
+        assert_eq!(prefs.favorites, ["1.2.3.4:27960"]);
+        assert_eq!(prefs.theme, "dark");
+        assert_eq!(prefs.sort, Prefs::default().sort);
+        assert_eq!(prefs.font_size, Prefs::default().font_size);
+        assert_eq!(Prefs::parse("").unwrap(), Prefs::default());
+        assert_eq!(
+            Prefs::parse("\u{feff}{\"theme\":\"dark\"}").unwrap().theme,
+            "dark"
+        );
+        assert!(Prefs::parse("{ not json").is_none());
     }
 
     #[test]
