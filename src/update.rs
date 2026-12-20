@@ -9,8 +9,9 @@
 //! Files are replaced one by one: each is written beside its target as
 //! `.qznew`, then renamed over it. A target that cannot be replaced (a
 //! running program, such as the official launcher) is first renamed to
-//! `.old`, which Windows allows for a running exe; `.old` files are removed
-//! by the next update.
+//! `.qzold`, which Windows allows for a running exe; `.qzold` files are
+//! removed by the next update. The suffixes are the launcher's own: a `.old`
+//! file is the user's.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -53,17 +54,30 @@ impl Progress {
     }
 }
 
+/// Why an update ended early.
+enum Stop {
+    /// The user stopped it; the game is as it was.
+    Cancelled,
+    Failed(String),
+}
+
+impl From<String> for Stop {
+    fn from(error: String) -> Self {
+        Stop::Failed(error)
+    }
+}
+
 /// Installs `version` into `install`; reports to `sink` and returns when
-/// finished. `cancel` stops the download (not the unpacking, which is quick
-/// and must not leave the game half replaced).
+/// finished. `cancel` stops it until the unpacking, which is quick and must
+/// not leave the game half replaced.
 pub fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
     let result = run(install, version, &cancel, &sink);
     sink(match result {
         Ok(()) => Progress::Done {
             version: version.to_owned(),
         },
-        Err(_) if cancel.load(Ordering::Relaxed) => Progress::Cancelled,
-        Err(e) => {
+        Err(Stop::Cancelled) => Progress::Cancelled,
+        Err(Stop::Failed(e)) => {
             log::warn!("update to {version}: {e}");
             Progress::Failed(e)
         }
@@ -75,14 +89,19 @@ fn run(
     version: &str,
     cancel: &AtomicBool,
     sink: &dyn Fn(Progress),
-) -> Result<(), String> {
+) -> Result<(), Stop> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
     sink(Progress::Preparing);
-    let (status, body) = crate::win::https_get(&releases::files_url(version), 15_000, 1 << 20)?;
+    let manifest = crate::win::https_get(&releases::files_url(version), 15_000, 1 << 20);
+    if cancelled() {
+        return Err(Stop::Cancelled);
+    }
+    let (status, body) = manifest?;
     if status != 200 {
-        return Err(crate::tr!(
+        return Err(Stop::Failed(crate::tr!(
             format!("The files of version {version} are not available (HTTP {status})"),
             format!("Файлы версии {version} недоступны (HTTP {status})")
-        ));
+        )));
     }
     let entry = releases::parse_files(&String::from_utf8_lossy(&body))
         .into_iter()
@@ -97,18 +116,26 @@ fn run(
     std::fs::create_dir_all(&install.dir).map_err(|e| e.to_string())?;
     let part = install.dir.join("qz_launcher-download.part");
     let result = download(version, &entry, &part, cancel, sink);
+    // Also when it was cancelled as the last piece came, or while the file
+    // was checked: nothing is replaced yet.
+    if cancelled() {
+        let _ = std::fs::remove_file(&part);
+        return Err(Stop::Cancelled);
+    }
     if let Err(e) = result {
         let _ = std::fs::remove_file(&part);
-        return Err(e);
+        return Err(e.into());
     }
 
     if install.running() {
         let _ = std::fs::remove_file(&part);
-        return Err(crate::tr!(
-            "Close the game before updating it",
-            "Закройте игру перед обновлением"
-        )
-        .into());
+        return Err(Stop::Failed(
+            crate::tr!(
+                "Close the game before updating it",
+                "Закройте игру перед обновлением"
+            )
+            .into(),
+        ));
     }
     let unpacked = unpack(&part, &install.dir, sink);
     let _ = std::fs::remove_file(&part);
@@ -178,8 +205,8 @@ fn download(
 fn unpack(archive: &Path, dir: &Path, sink: &dyn Fn(Progress)) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("unreadable archive: {e}"))?;
-    remove_old_files(dir);
     let total = zip.len();
+    let mut cleaned = std::collections::HashSet::new();
     for i in 0..total {
         sink(Progress::Installing { done: i, total });
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
@@ -194,23 +221,33 @@ fn unpack(archive: &Path, dir: &Path, sink: &dyn Fn(Progress)) -> Result<(), Str
         }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let fresh = with_suffix(&target, "qznew");
-        {
-            let mut out = std::fs::File::create(&fresh).map_err(|e| e.to_string())?;
-            let mut buf = vec![0u8; 256 * 1024];
-            loop {
-                let n = entry.read(&mut buf).map_err(|e| e.to_string())?;
-                if n == 0 {
-                    break;
-                }
-                out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            if cleaned.insert(parent.to_path_buf()) {
+                remove_leftovers(parent);
             }
         }
-        replace(&fresh, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        let fresh = with_suffix(&target, FRESH);
+        write_entry(&mut entry, &fresh)
+            .and_then(|()| replace(&fresh, &target))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&fresh);
+                format!("{}: {e}", target.display())
+            })?;
     }
     sink(Progress::Installing { done: total, total });
     Ok(())
+}
+
+/// Writes a file of the archive as `path`.
+fn write_entry(entry: &mut impl Read, path: &Path) -> std::io::Result<()> {
+    let mut out = std::fs::File::create(path)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = entry.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        out.write_all(&buf[..n])?;
+    }
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -220,38 +257,37 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Puts `fresh` in place of `target`; a target in use is moved aside first.
+/// The suffix of a file being written, and of one moved aside.
+const FRESH: &str = "qznew";
+const ASIDE: &str = "qzold";
+
+/// Puts `fresh` in place of `target`; a target in use is moved aside first,
+/// and back when `fresh` cannot take its place.
 fn replace(fresh: &Path, target: &Path) -> std::io::Result<()> {
     match std::fs::rename(fresh, target) {
-        Ok(()) => Ok(()),
         Err(_) if target.exists() => {
-            let old = with_suffix(target, "old");
-            let _ = std::fs::remove_file(&old);
-            std::fs::rename(target, &old)?;
-            std::fs::rename(fresh, target)
+            let aside = with_suffix(target, ASIDE);
+            let _ = std::fs::remove_file(&aside);
+            std::fs::rename(target, &aside)?;
+            std::fs::rename(fresh, target).inspect_err(|_| {
+                if let Err(e) = std::fs::rename(&aside, target) {
+                    log::error!("cannot put {} back: {e}", target.display());
+                }
+            })
         }
-        Err(e) => {
-            let _ = std::fs::remove_file(fresh);
-            Err(e)
-        }
+        done => done,
     }
 }
 
-/// Removes the `.old` files a previous update moved aside, and its leftovers.
-fn remove_old_files(dir: &Path) {
-    for sub in [
-        dir.to_path_buf(),
-        dir.join("bin"),
-        dir.join(crate::game::BASE),
-    ] {
-        let Ok(entries) = std::fs::read_dir(&sub) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".old") || name.ends_with(".qznew") {
-                let _ = std::fs::remove_file(entry.path());
-            }
+/// Removes what an earlier update left in `dir`: files moved aside, and
+/// those it did not finish.
+fn remove_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.extension().is_some_and(|e| e == ASIDE || e == FRESH) {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -301,6 +337,47 @@ mod tests {
             steps.borrow().last(),
             Some(&Progress::Installing { done: 2, total: 2 })
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removes_only_its_own_leftovers() {
+        let dir = temp_dir("leftovers");
+        let archive = dir.join("a.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            z.start_file("baseqz/pak01.pk3", options).unwrap();
+            z.write_all(b"new pak").unwrap();
+            z.finish().unwrap();
+        }
+        let game = dir.join("game");
+        std::fs::create_dir_all(game.join("baseqz")).unwrap();
+        let file = |name: &str| game.join("baseqz").join(name);
+        for name in [
+            "autoexec.cfg.old",
+            "pak01.pk3.old",
+            "pak00.pk3.qzold",
+            "pak00.pk3.qznew",
+        ] {
+            std::fs::write(file(name), b"x").unwrap();
+        }
+        unpack(&archive, &game, &|_| {}).unwrap();
+        assert!(file("autoexec.cfg.old").exists(), "the user's own");
+        assert!(file("pak01.pk3.old").exists(), "the user's own");
+        assert!(!file("pak00.pk3.qzold").exists());
+        assert!(!file("pak00.pk3.qznew").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_replaced_stays() {
+        let dir = temp_dir("replace");
+        let target = dir.join("game.exe");
+        std::fs::write(&target, b"old exe").unwrap();
+        // Nothing to put in its place: both renames fail.
+        assert!(replace(&dir.join("game.exe.qznew"), &target).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"old exe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
