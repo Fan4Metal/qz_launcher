@@ -45,12 +45,12 @@ pub fn load() -> (Vec<MyServer>, Option<String>) {
 }
 
 fn load_from(file: &Path) -> (Vec<MyServer>, Option<String>) {
-    let text = match std::fs::read_to_string(file) {
+    let text = match std::fs::read(file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
         Err(e) => return (Vec::new(), Some(format!("{}: {e}", file.display()))),
     };
-    match serde_json::from_str::<File>(&text) {
+    match serde_json::from_slice::<File>(&text) {
         Ok(list) => (list.servers, None),
         Err(e) => {
             // Kept for the user to mend: the next save would replace it.
@@ -103,6 +103,11 @@ mod tests {
         assert!(read.is_empty() && problem.is_some() && !file.exists());
         let kept = std::fs::read_to_string(file.with_extension("json.broken")).unwrap();
         assert_eq!(kept, "{ not json");
+
+        // Not UTF-8 is broken as well.
+        std::fs::write(&file, b"{ \xCC").unwrap();
+        let (_, problem) = load_from(&file);
+        assert!(problem.is_some() && !file.exists());
         std::fs::remove_dir_all(d).unwrap();
     }
 
