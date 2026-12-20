@@ -136,14 +136,18 @@ fn scan(text: &str) -> (Vec<Word>, Vec<(Range<usize>, Tok)>) {
             c if c.is_ascii_whitespace() => i += 1,
             _ => {
                 let start = i;
+                let quoted = in_quote.is_some();
+                // A comment ends a word outside quotes only: inside them it
+                // is text, and stopping there would never move on.
                 while i < bytes.len()
                     && !bytes[i].is_ascii_whitespace()
                     && !matches!(bytes[i], b';' | b'"')
-                    && !(bytes[i] == b'/' && matches!(bytes.get(i + 1), Some(b'/' | b'*')))
+                    && (quoted
+                        || bytes[i] != b'/'
+                        || !matches!(bytes.get(i + 1), Some(b'/' | b'*')))
                 {
                     i += 1;
                 }
-                let quoted = in_quote.is_some();
                 let (idx, cmd) = if quoted {
                     (&mut quote_index, &mut quote_command)
                 } else {
@@ -713,6 +717,28 @@ mod tests {
         assert_eq!(
             runs("// seta cg_fov 90"),
             vec![("// seta cg_fov 90", Tok::Comment)]
+        );
+    }
+
+    /// Inside quotes `//` and `/*` are text; the scan used to stand still
+    /// on them for ever, and the window with it.
+    #[test]
+    fn slashes_in_quotes_are_text() {
+        assert_eq!(
+            runs("say \"http://a.b/c\" // x"),
+            vec![
+                ("say", Tok::Command),
+                ("\"http://a.b/c\"", Tok::String),
+                ("// x", Tok::Comment),
+            ]
+        );
+        let text = "echo \"// a /* b\"; cg_fov 90";
+        let words: Vec<&str> = scan(text).0.into_iter().map(|w| &text[w.range]).collect();
+        assert_eq!(words, ["echo", "//", "a", "/*", "b", "cg_fov", "90"]);
+        // Outside them a comment still ends a word.
+        assert_eq!(
+            runs("cg_fov//x"),
+            vec![("cg_fov", Tok::Variable), ("//x", Tok::Comment)]
         );
     }
 
