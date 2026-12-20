@@ -89,18 +89,61 @@ impl QzApp {
         if self.config_history.is_some() {
             self.open_config_history(path.clone());
         }
-        self.work(move |tx| {
-            let text = files::read_config(&path, EDIT_LIMIT).map_err(|e| e.to_string());
-            let _ = tx.send_blocking(Msg::ConfigText(path, text));
-        });
+        self.read_config_text(path);
         cx.notify();
     }
 
-    /// Reads the selected config again (changed on disk); its edits are
-    /// dropped, so call it only with none.
-    pub fn reload_config(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.selected_config.take() {
-            self.select_config(path, cx);
+    fn read_config_text(&mut self, path: PathBuf) {
+        self.config_reading += 1;
+        let reading = self.config_reading;
+        self.work(move |tx| {
+            let text = files::read_config(&path, EDIT_LIMIT).map_err(|e| e.to_string());
+            let _ = tx.send_blocking(Msg::ConfigText(reading, path, text));
+        });
+    }
+
+    /// Reads the config shown again, as its file may have changed; what it
+    /// shows stays until then, and edits are kept.
+    pub fn reread_config(&mut self) {
+        if !self.config_dirty
+            && let Some((path, _)) = &self.config_doc
+        {
+            self.read_config_text(path.clone());
+        }
+    }
+
+    /// The text of the selected config, read for the first time or again.
+    pub fn take_config_text(&mut self, path: PathBuf, text: Result<files::ConfigText, String>) {
+        let again = self.config_doc.is_some();
+        // Edited since the reading began.
+        if self.config_dirty {
+            return;
+        }
+        if again {
+            match &text {
+                // Busy for a moment; a file that is gone the scan tells.
+                Err(e) => {
+                    log::debug!("cannot read {} again: {e}", path.display());
+                    return;
+                }
+                Ok(_)
+                    if self
+                        .config_doc
+                        .as_ref()
+                        .is_some_and(|(_, old)| *old == text) =>
+                {
+                    return;
+                }
+                Ok(file) => self.config_editing &= file.locked.is_none(),
+            }
+        }
+        self.config_pending = Some(match &text {
+            Ok(file) => file.text.clone(),
+            Err(_) => String::new(),
+        });
+        self.config_doc = Some((path, text));
+        if again {
+            self.compare_config_version();
         }
     }
 
@@ -262,6 +305,8 @@ impl QzApp {
         if let Some((_, Ok(file))) = &mut self.config_doc {
             file.text = text;
         }
+        // A reading begun before has the old text.
+        self.config_reading += 1;
         self.config_dirty = false;
         self.scan_files();
         cx.notify();

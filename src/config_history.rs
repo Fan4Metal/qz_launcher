@@ -156,7 +156,7 @@ impl QzApp {
     }
 
     /// Works out the comparison of the chosen version.
-    fn compare_config_version(&mut self) {
+    pub fn compare_config_version(&mut self) {
         let current = self.current_config_text().unwrap_or_default();
         let Some(view) = &mut self.config_history else {
             return;
@@ -222,7 +222,7 @@ impl QzApp {
                     view.versions = None;
                     view.since = false;
                 }
-                self.reload_config(cx);
+                self.reread_config();
                 self.reload_config_history();
                 self.scan_files();
             }

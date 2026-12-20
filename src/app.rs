@@ -65,7 +65,7 @@ pub enum Msg {
     Demos(Vec<Entry>),
     /// The configs, and those autoexec.cfg runs (see `files::startup_chain`).
     Configs(Vec<Entry>, HashMap<String, String>),
-    ConfigText(PathBuf, Result<ConfigText, String>),
+    ConfigText(u64, PathBuf, Result<ConfigText, String>),
     /// The launcher's own update (`self_update.rs`).
     Launcher(self_update::Event),
     /// The versions of a config (`config_history.rs`).
@@ -172,6 +172,9 @@ pub struct QzApp {
     pub config_doc: Option<(PathBuf, Result<ConfigText, String>)>,
     /// Text read but not yet put into the editor (that needs the window).
     pub config_pending: Option<String>,
+    /// The last reading of the selected config: the text of an earlier one,
+    /// or of one begun before a save, is out of date.
+    pub config_reading: u64,
     /// The editor's text differs from the file's.
     pub config_dirty: bool,
     /// The config is being edited; it opens read-only.
@@ -228,6 +231,14 @@ impl QzApp {
         subscriptions.push(cx.observe_window_appearance(window, |this, window, cx| {
             if this.prefs.theme() == ThemePref::System {
                 theme::apply(this.prefs.look(), window, cx);
+            }
+        }));
+
+        // Back from another program, such as the Notepad a config was opened
+        // in: the files may have changed.
+        subscriptions.push(cx.observe_window_activation(window, |this, window, _| {
+            if window.is_window_active() && matches!(this.prefs.page, Page::Demos | Page::Configs) {
+                this.scan_files();
             }
         }));
 
@@ -401,6 +412,7 @@ impl QzApp {
             config_names,
             config_doc: None,
             config_pending: None,
+            config_reading: 0,
             config_dirty: false,
             config_editing: false,
             config_history: None,
@@ -523,8 +535,19 @@ impl QzApp {
                         self.selected_demo = None;
                     }
                 }
-                Msg::Configs(list, startup) => {
+                Msg::Configs(mut list, startup) => {
                     *self.config_names.borrow_mut() = list.iter().map(|c| c.name.clone()).collect();
+                    // An edited config whose file is gone stays with its
+                    // edits: saving writes it again.
+                    if self.config_dirty
+                        && let Some(entry) = self
+                            .configs
+                            .iter()
+                            .find(|c| self.selected_config.as_ref() == Some(&c.path))
+                        && !list.iter().any(|c| c.path == entry.path)
+                    {
+                        list.push(entry.clone());
+                    }
                     self.configs = list;
                     self.config_startup = startup;
                     // The scan may have kept new versions.
@@ -533,7 +556,10 @@ impl QzApp {
                         .selected_config
                         .as_ref()
                         .is_some_and(|p| self.configs.iter().any(|c| &c.path == p));
-                    if !keep {
+                    if keep {
+                        // It may have been changed outside.
+                        self.reread_config();
+                    } else {
                         let first = crate::files::ConfigGroups::of(&self.configs)
                             .first()
                             .map(|c| c.path.clone());
@@ -551,13 +577,9 @@ impl QzApp {
                     }
                 }
                 Msg::History(path, versions) => self.take_config_history(path, versions),
-                Msg::GameExited => {
-                    // The game may have rewritten the config shown.
-                    if !self.config_dirty && !self.config_editing {
-                        self.reload_config(cx);
-                    }
-                    self.scan_files();
-                }
+                // The game may have rewritten the config shown, which the scan
+                // reads again.
+                Msg::GameExited => self.scan_files(),
                 Msg::Recycled(result) => {
                     if let Err(e) = result {
                         self.notify_error(tr!(
@@ -575,15 +597,9 @@ impl QzApp {
                         self.prefs.save();
                     }
                 }
-                Msg::ConfigText(path, text) => {
-                    if self.selected_config.as_ref() == Some(&path) {
-                        self.config_pending = Some(match &text {
-                            Ok(file) => file.text.clone(),
-                            Err(_) => String::new(),
-                        });
-                        self.config_doc = Some((path, text));
-                        self.config_dirty = false;
-                        self.config_editing = false;
+                Msg::ConfigText(reading, path, text) => {
+                    if reading == self.config_reading {
+                        self.take_config_text(path, text);
                     }
                 }
             }
