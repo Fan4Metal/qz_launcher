@@ -74,24 +74,34 @@ impl Install {
         self.base().join(LAUNCHER_TOML)
     }
 
+    /// `launcher.toml`, empty when there is none. A char a byte, so that a
+    /// file that is not UTF-8 is written back as it was; what the launcher
+    /// reads and writes in it is ASCII.
+    fn read_toml(&self) -> std::io::Result<String> {
+        match std::fs::read(self.toml_file()) {
+            Ok(bytes) => Ok(bytes.into_iter().map(char::from).collect()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// The installed version, as `launcher.toml` records it.
     pub fn version(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.toml_file()).ok()?;
+        let text = self.read_toml().ok()?;
         toml_value(&text, "version").filter(|v| !v.is_empty())
     }
 
     /// Records `version` as installed, keeping the file's other lines.
     pub fn set_version(&self, version: &str) -> std::io::Result<()> {
-        let file = self.toml_file();
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let text = toml_set(&text, "version", version);
+        let text = toml_set(&self.read_toml()?, "version", version);
+        let bytes: Vec<u8> = text.chars().map(|c| c as u8).collect();
         std::fs::create_dir_all(self.base())?;
-        std::fs::write(file, text)
+        crate::files::replace_file(&self.toml_file(), &bytes)
     }
 
     /// The favourites of the official launcher (`favorites = "a,b"`).
     pub fn official_favorites(&self) -> Vec<String> {
-        std::fs::read_to_string(self.toml_file())
+        self.read_toml()
             .ok()
             .and_then(|t| toml_value(&t, "favorites"))
             .map(|v| {
@@ -275,6 +285,26 @@ mod tests {
         assert_eq!(updated.lines().count(), TOML.lines().count());
         let fresh = toml_set("", "version", "1.0.0");
         assert_eq!(fresh, "version = \"1.0.0\"\n");
+    }
+
+    #[test]
+    fn a_launcher_toml_not_in_utf8_keeps_its_lines() {
+        let dir = std::env::temp_dir().join(format!("qz_launcher_toml_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let install = Install { dir: dir.clone() };
+        install.set_version("4.0.0").unwrap();
+        assert_eq!(install.version().as_deref(), Some("4.0.0"));
+        // A letter of an old code page.
+        let theirs = b"name = \"\xCC\"\nversion = \"4.0.0\"\nfavorites = \"1.2.3.4:27960\"\n";
+        std::fs::write(install.toml_file(), theirs).unwrap();
+        install.set_version("4.0.1").unwrap();
+        assert_eq!(install.version().as_deref(), Some("4.0.1"));
+        assert_eq!(
+            std::fs::read(install.toml_file()).unwrap(),
+            b"name = \"\xCC\"\nversion = \"4.0.1\"\nfavorites = \"1.2.3.4:27960\"\n"
+        );
+        assert_eq!(install.official_favorites(), ["1.2.3.4:27960"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -299,7 +299,7 @@ pub fn write_config(path: &Path, text: &str, like: &ConfigText) -> std::io::Resu
 }
 
 /// Writes `bytes` as `path` through a temporary file beside it.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".qznew");
     let tmp = PathBuf::from(tmp);
