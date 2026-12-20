@@ -195,6 +195,34 @@ pub fn info(addr: SocketAddr) -> Result<(Info, u32), String> {
     Ok((parse_info(&answer)?, ping))
 }
 
+/// The bots of a list of players: the game puts `(Bot) ` before their names.
+fn count_bots(players: &[Player]) -> u32 {
+    players
+        .iter()
+        .filter(|p| p.name.starts_with("(Bot) "))
+        .count() as u32
+}
+
+impl Info {
+    /// With the bots counted among `players` when the server tells of fewer:
+    /// some count most of theirs as real players.
+    pub fn with_bots_of(mut self, players: &[Player]) -> Self {
+        self.bots = self.bots.max(count_bots(players));
+        self
+    }
+}
+
+/// [`info`] with its bots checked against the list of players, which is
+/// asked for only when someone is said to be playing.
+pub fn checked_info(addr: SocketAddr) -> Result<(Info, u32), String> {
+    let (info, ping) = info(addr)?;
+    if info.players <= info.bots {
+        return Ok((info, ping));
+    }
+    let players = players(addr).unwrap_or_default();
+    Ok((info.with_bots_of(&players), ping))
+}
+
 /// The players on a server.
 pub fn players(addr: SocketAddr) -> Result<Vec<Player>, String> {
     let mut request = HEADER.to_vec();
@@ -211,6 +239,25 @@ mod tests {
     fn cstr(out: &mut Vec<u8>, s: &str) {
         out.extend_from_slice(s.as_bytes());
         out.push(0);
+    }
+
+    #[test]
+    fn bots_passed_off_as_players_are_counted() {
+        let player = |name: &str| Player {
+            name: name.into(),
+            score: 0,
+            time: 1.0,
+        };
+        let info = |bots| Info {
+            players: 3,
+            bots,
+            ..Default::default()
+        };
+        let list = ["(Bot) gamer", "(Bot) ^1r1sk", "Metal (Bot)"].map(player);
+        assert_eq!(info(1).with_bots_of(&list).bots, 2);
+        // No list, or one without them: as the server says.
+        assert_eq!(info(1).with_bots_of(&[]).bots, 1);
+        assert_eq!(info(3).with_bots_of(&list).bots, 3);
     }
 
     #[test]

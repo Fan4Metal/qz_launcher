@@ -93,7 +93,7 @@ impl QzApp {
                 .map(|s| s.query_addr())
                 .unwrap_or(addr.into());
             self.work(move |tx| {
-                let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::info(query)));
+                let _ = tx.send_blocking(Msg::Direct(addr, crate::a2s::checked_info(query)));
             });
         }
     }
@@ -112,7 +112,13 @@ impl QzApp {
                             || mine.iter().any(|m| m.config.addr == s.addr)
                     });
                 }
+                // One of those asked directly has answered already: its bots
+                // are checked, Steam's number of them is not.
+                let direct = !self.asking.contains(&server.addr)
+                    && (self.favorites.contains(&server.addr)
+                        || self.my_server(server.addr).is_some());
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
+                    Some(known) if direct && known.ping.is_some() => known.source = Source::Steam,
                     Some(known) => *known = server,
                     None => self.servers.push(server),
                 }
@@ -300,14 +306,17 @@ impl QzApp {
                 .map(|s| s.query_addr())
                 .unwrap_or(addr.into());
             self.work(move |tx| {
-                let _ = tx.send_blocking(Msg::Players(addr, crate::a2s::players(query)));
-            });
-            self.work(move |tx| match crate::a2s::info(query) {
-                Ok((info, ping)) => {
-                    let _ = tx.send_blocking(Msg::Info(addr, info, ping));
+                let players = crate::a2s::players(query);
+                let list = players.clone().unwrap_or_default();
+                let _ = tx.send_blocking(Msg::Players(addr, players));
+                match crate::a2s::info(query) {
+                    Ok((info, ping)) => {
+                        let info = info.with_bots_of(&list);
+                        let _ = tx.send_blocking(Msg::Info(addr, info, ping));
+                    }
+                    // The row keeps what was known of the server.
+                    Err(e) => log::debug!("{addr}: {e}"),
                 }
-                // The row keeps what was known of the server.
-                Err(e) => log::debug!("{addr}: {e}"),
             });
         }
     }
