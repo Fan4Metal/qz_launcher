@@ -617,13 +617,14 @@ impl QzApp {
             return div().h(line_height).into_any_element();
         };
         let selected = self.console.selection.in_line(seq, line.text.len());
+        let (palette, selection) = (Palette::console(cx), theme::console_selection(cx));
         let runs = cut_runs(line, selected.as_ref())
             .into_iter()
             .map(|(len, tone, inside)| TextRun {
                 len,
                 font: font.clone(),
-                color: theme::tone_color(tone),
-                background_color: inside.then(theme::console_selection),
+                color: theme::tone_color(tone, &palette),
+                background_color: inside.then_some(selection),
                 underline: None,
                 strikethrough: None,
             })
@@ -756,7 +757,7 @@ impl QzApp {
         found
     }
 
-    /// The output of the chosen own server, dark in both themes.
+    /// The output of the chosen own server, dark in every theme.
     fn render_output(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.console.painted.borrow_mut().clear();
         // Seen now.
@@ -777,9 +778,9 @@ impl QzApp {
                 .relative()
                 .w_full()
                 .rounded(px(7.))
-                .bg(theme::console_bg())
+                .bg(theme::console_bg(cx))
                 .border_1()
-                .border_color(Palette::console().stroke)
+                .border_color(Palette::console(cx).stroke)
                 .overflow_hidden()
                 .cursor(CursorStyle::IBeam)
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::console_mouse_down))
@@ -810,7 +811,7 @@ impl QzApp {
                             .justify_center()
                             .text_xs()
                             .text_center()
-                            .text_color(theme::tone_color(Tone::Muted))
+                            .text_color(Palette::console(cx).ink3)
                             // In a box of its own width, or it does not wrap.
                             .child(div().w_full().child(tr!(
                                 "The server's answers show here. The first command connects by itself.",

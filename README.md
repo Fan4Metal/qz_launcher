@@ -15,7 +15,7 @@
 
 </div>
 
-QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and keeps it up to date. The window opens at once and shows the Quake Live server list with the players of each server, the game's releases with their notes, the recorded demos and the configs of `baseqz`. The interface is built with [GPUI](https://www.gpui.rs/) and is available in English and Russian, in a light and a dark theme.
+QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and keeps it up to date. The window opens at once and shows the Quake Live server list with the players of each server, the game's releases with their notes, the recorded demos and the configs of `baseqz`. The interface is built with [GPUI](https://www.gpui.rs/) and is available in English and Russian, in eight dark and three light colour themes.
 
 ![QZ Launcher: the server list with a server's card and its players](images/screenshot.png)
 
@@ -31,7 +31,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Play** with Vulkan or OpenGL.
-- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the theme; loading all servers at start), **Game** (its folder, the renderer, an extra command line; the demos' own options) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
+- **Settings** (`Ctrl+,`), in three categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the light or dark mode, or that of Windows, and the colour theme of each: Quake, Black, Midnight, Graphite, Dimmed, Plum, Forest and Espresso for the dark one, Quake, Frost and Sepia for the light one, each with an accent colour of its own; loading all servers at start), **Game** (its folder, the renderer, an extra command line; the demos' own options) and **Updates** (the launcher's update check, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
 
 ## Installation
@@ -116,7 +116,7 @@ The help comes from the game's source code, the same text its console shows (in 
 
 ## Settings and command line
 
-The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, the versions of the configs are kept in the `history` folder, and the player's own servers with their RCON passwords, in plain text, in `my_servers.json`. The language, the font size, the theme, loading all servers at start, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
+The settings are kept in `%APPDATA%\QZ Launcher\settings.json`, or in `qz_launcher.json` next to the exe of a portable copy; the list of releases and their notes are cached in the `cache` folder beside them, the versions of the configs are kept in the `history` folder, and the player's own servers with their RCON passwords, in plain text, in `my_servers.json`. The language, the font size, the mode and the colour themes, loading all servers at start, the game's folder, an extra command line for the game (for example `+set r_mode -1`, added to every start before the launcher's own commands), the demos' own options and the update check of the launcher are set in **Settings**, the gear in the title bar; the renderer, the favourites and the filters are changed in the window itself.
 
 | Command | Action |
 |---|---|
@@ -148,7 +148,7 @@ python tools/make_release.py --install  # the same, then installs the build over
 - `steam.rs` — the Steam client's server list; `a2s.rs` — the A2S queries; `servers.rs` — the server model, modes, filter and sorting; `geo.rs` — the country of an address.
 - `my_servers.rs` — the player's own servers; `server_form.rs` — their dialog; `player_menu.rs` — the menu of their players; `console.rs` — the RCON consoles; `rcon/` — the RCON client, the server's output and the suggestions.
 - `releases.rs` — releases and notes; `update.rs` — downloading and installing a build; `game.rs` — the installation and starting the game; `files.rs` — demos and configs; `config_editor.rs` — the config editor's colours, completion and help; `cvars.rs` — the game's commands and variables.
-- `settings.rs`, `theme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours, languages, the drawn icon, WinHTTP and other Windows calls.
+- `settings.rs`, `theme.rs`, `scheme.rs`, `i18n.rs`, `icon.rs`, `win.rs` — settings, colours and the colour themes, languages, the drawn icon, WinHTTP and other Windows calls.
 
 </details>
 

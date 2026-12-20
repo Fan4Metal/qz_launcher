@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::LangChoice;
-use crate::theme::ThemePref;
+use crate::scheme::Scheme;
+use crate::theme::{Look, ThemePref};
 
 /// The settings file that makes a copy portable.
 pub const PORTABLE_FILE: &str = "qz_launcher.json";
@@ -122,7 +123,11 @@ pub enum ServerTab {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// `system`, `light` or `dark`.
     pub theme: String,
+    /// The colour themes of the light and the dark mode (`Scheme::name`).
+    pub light_theme: String,
+    pub dark_theme: String,
     pub language: String,
     /// The interface font size in points (`theme::FONT_SIZES`).
     pub font_size: u32,
@@ -181,6 +186,8 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: "system".into(),
+            light_theme: Scheme::QuakeLight.name().into(),
+            dark_theme: Scheme::Quake.name().into(),
             language: "system".into(),
             font_size: crate::theme::DEFAULT_FONT,
             game_dir: String::new(),
@@ -237,6 +244,14 @@ impl Prefs {
 
     pub fn theme(&self) -> ThemePref {
         ThemePref::from_name(&self.theme)
+    }
+
+    pub fn look(&self) -> Look {
+        Look {
+            pref: self.theme(),
+            light: Scheme::from_name(&self.light_theme, false),
+            dark: Scheme::from_name(&self.dark_theme, true),
+        }
     }
 
     pub fn lang(&self) -> LangChoice {

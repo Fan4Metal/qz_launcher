@@ -17,6 +17,7 @@ use gpui_kit::*;
 
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
+use crate::scheme::Scheme;
 use crate::self_update::{self, Status};
 use crate::settings::{Renderer, SettingsPage};
 use crate::theme::{self, Palette, ThemePref, sc};
@@ -167,7 +168,7 @@ fn segmented(
                 .cursor_pointer()
                 .when(s.on, |d| {
                     d.bg(palette.accent)
-                        .text_color(gpui_kit::white())
+                        .text_color(palette.on_accent)
                         .font_weight(FontWeight::MEDIUM)
                 })
                 .when(!s.on, |d| {
@@ -370,6 +371,86 @@ impl SettingsView {
             )
     }
 
+    /// The colour themes of `chosen`'s mode: a sample of each, in rows of
+    /// `SCHEMES_IN_ROW`.
+    fn schemes(&self, palette: &Palette, title: &str, chosen: Scheme) -> Div {
+        const SCHEMES_IN_ROW: usize = 4;
+        let sample = |&scheme: &Scheme| {
+            let own = Palette::of(scheme);
+            let on = scheme == chosen;
+            let app = self.app.clone();
+            let bar =
+                |width: f32, color: Hsla| div().w(sc(width)).h(sc(5.)).rounded_full().bg(color);
+            v_flex()
+                .id(SharedString::from(format!("scheme-{scheme:?}")))
+                .flex_1()
+                .min_w_0()
+                .gap(sc(8.))
+                .px(sc(10.))
+                .py(sc(9.))
+                .rounded(px(7.))
+                .cursor_pointer()
+                .bg(rgb(scheme.colors().ground))
+                // As wide either way, or the sample would move when chosen.
+                .border_2()
+                .border_color(if on { palette.accent } else { palette.stroke })
+                .when(!on, |d| d.hover(|d| d.border_color(palette.ink3)))
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(own.ink)
+                                .child(scheme.label()),
+                        )
+                        .when(on, |d| {
+                            d.child(
+                                Icon::new(IconName::Check)
+                                    .size(sc(12.))
+                                    .text_color(own.accent),
+                            )
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .gap(sc(4.))
+                        .child(bar(34., own.accent))
+                        .child(bar(22., own.ink2))
+                        .child(bar(12., own.ink3)),
+                )
+                .on_click(move |_, window, cx| {
+                    app.update(cx, |app, cx| app.set_scheme(scheme, window, cx))
+                        .ok();
+                })
+        };
+        let rows = Scheme::of_mode(chosen.is_dark())
+            .chunks(SCHEMES_IN_ROW)
+            .map(|schemes| {
+                // Empty places keep a short row's samples as wide as the others.
+                let empty = SCHEMES_IN_ROW - schemes.len();
+                h_flex()
+                    .w_full()
+                    .gap(sc(8.))
+                    .children(schemes.iter().map(sample))
+                    .children((0..empty).map(|_| div().flex_1().min_w_0().px(sc(10.)).border_2()))
+            });
+        v_flex()
+            .w_full()
+            .py(sc(10.))
+            .gap(sc(8.))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(palette.ink)
+                    .child(title.to_owned()),
+            )
+            .children(rows)
+    }
+
     fn interface_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
         let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
         let font = theme::font_size();
@@ -495,18 +576,30 @@ impl SettingsView {
             section(
                 palette,
                 tr!("Look", "Оформление"),
-                vec![row(
-                    palette,
-                    tr!("Theme", "Тема"),
-                    Some(hint(
+                vec![
+                    row(
                         palette,
-                        tr!(
-                            "“Windows” follows its light or dark mode",
-                            "«Как в Windows» — по режиму системы"
-                        ),
-                    )),
-                    themes,
-                )],
+                        tr!("Mode", "Режим"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "“Windows” follows its light or dark mode",
+                                "«Как в Windows» — по режиму системы"
+                            ),
+                        )),
+                        themes,
+                    ),
+                    self.schemes(
+                        palette,
+                        tr!("Dark theme", "Тёмная тема"),
+                        state.prefs.look().dark,
+                    ),
+                    self.schemes(
+                        palette,
+                        tr!("Light theme", "Светлая тема"),
+                        state.prefs.look().light,
+                    ),
+                ],
             ),
             section(
                 palette,

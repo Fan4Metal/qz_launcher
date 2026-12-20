@@ -31,6 +31,7 @@ use crate::game::{self, Install};
 use crate::i18n::{Lang, LangChoice};
 use crate::rcon;
 use crate::releases::{self, Release};
+use crate::scheme::Scheme;
 use crate::self_update;
 use crate::servers::{Filter, Mode, Server, SortKey};
 use crate::settings::{Page, Placement, Prefs, Renderer};
@@ -183,7 +184,7 @@ pub struct QzApp {
 
 impl QzApp {
     pub fn new(prefs: Prefs, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        theme::apply(prefs.theme(), window, cx);
+        theme::apply(prefs.look(), window, cx);
 
         // Background results, taken on the main thread in batches.
         let (tx, rx) = smol::channel::unbounded::<Msg>();
@@ -226,7 +227,7 @@ impl QzApp {
         ];
         subscriptions.push(cx.observe_window_appearance(window, |this, window, cx| {
             if this.prefs.theme() == ThemePref::System {
-                theme::apply(ThemePref::System, window, cx);
+                theme::apply(this.prefs.look(), window, cx);
             }
         }));
 
@@ -837,6 +838,8 @@ impl QzApp {
         let defaults = Prefs::default();
         self.set_language(LangChoice::from_name(&defaults.language), cx);
         self.set_font_size(defaults.font_size, window, cx);
+        self.prefs.light_theme = defaults.light_theme;
+        self.prefs.dark_theme = defaults.dark_theme;
         self.set_theme(ThemePref::from_name(&defaults.theme), window, cx);
         self.prefs.renderer = defaults.renderer;
         self.prefs.game_args = defaults.game_args;
@@ -854,7 +857,7 @@ impl QzApp {
         theme::set_font_size(size);
         self.prefs.font_size = theme::font_size();
         self.prefs.save();
-        theme::apply(self.prefs.theme(), window, cx);
+        theme::apply(self.prefs.look(), window, cx);
         self.console.remeasure();
         cx.notify();
     }
@@ -894,8 +897,24 @@ impl QzApp {
     pub fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
         self.prefs.theme = pref.name().into();
         self.prefs.save();
-        theme::apply(pref, window, cx);
+        theme::apply(self.prefs.look(), window, cx);
         cx.notify();
+    }
+
+    /// Chooses the colour theme of its mode, and shows it: a mode set by hand
+    /// follows it, the system's stays.
+    pub fn set_scheme(&mut self, scheme: Scheme, window: &mut Window, cx: &mut Context<Self>) {
+        let (kept, mode) = if scheme.is_dark() {
+            (&mut self.prefs.dark_theme, ThemePref::Dark)
+        } else {
+            (&mut self.prefs.light_theme, ThemePref::Light)
+        };
+        *kept = scheme.name().into();
+        let pref = match self.prefs.theme() {
+            ThemePref::System => ThemePref::System,
+            _ => mode,
+        };
+        self.set_theme(pref, window, cx);
     }
 
     // The launcher's own update.
@@ -1212,7 +1231,7 @@ impl QzApp {
                             .rounded_full()
                             .text_xs()
                             .when(accent_badge, |d| {
-                                d.bg(palette.accent).text_color(gpui_kit::white())
+                                d.bg(palette.accent).text_color(palette.on_accent)
                             })
                             .when(!accent_badge, |d| {
                                 d.bg(palette.hover).text_color(palette.ink3)
@@ -1333,7 +1352,11 @@ impl QzApp {
             .justify_center()
             .gap_2()
             .rounded(px(9.))
-            .text_color(gpui_kit::white())
+            .text_color(if play_enabled {
+                palette.on_accent
+            } else {
+                gpui_kit::white()
+            })
             .font_weight(FontWeight::BOLD)
             .text_size(px(16.))
             .when(play_enabled, |d| {

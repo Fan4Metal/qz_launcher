@@ -27,6 +27,7 @@ mod my_servers;
 mod player_menu;
 mod rcon;
 mod releases;
+mod scheme;
 mod self_update;
 mod server_form;
 mod servers;
@@ -194,7 +195,6 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            theme::install(cx);
             bind_keys(cx);
 
             let bounds = match prefs.window {

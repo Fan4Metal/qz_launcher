@@ -1,20 +1,20 @@
-//! The look: warm greys with Quake Live's red, light and dark. GPUI Kit's
-//! own colours come from `assets/theme.json`; what its theme has no field
-//! for (card layers, strokes, the status and mode colours, Quake's colour
-//! codes) is here, picked by the theme's mode.
+//! The look: a colour theme (`scheme.rs`) for the light and one for the dark
+//! mode, Quake Live's red on warm greys by default. GPUI Kit's own colours
+//! come from `Scheme::config`; what its theme has no field for (card layers,
+//! strokes, the status and mode colours, Quake's colour codes) is here,
+//! picked by the theme shown and its mode.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-use gpui_kit::component::theme::{Theme, ThemeMode, ThemeSet};
-use gpui_kit::{App, Hsla, Pixels, Rgba, Window, WindowAppearance, hsla, px, rgb, rgba};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, Window, WindowAppearance, hsla, px, rgb, rgba};
 
 use crate::rcon::Link;
 use crate::rcon::commands::Kind;
 use crate::rcon::text::Tone;
+use crate::scheme::{Scheme, mix};
 use crate::servers::Mode;
-
-const THEME_JSON: &str = include_str!("../assets/theme.json");
 
 /// Light, dark or as Windows has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,28 +52,18 @@ impl ThemePref {
     }
 }
 
-/// Puts the app's light and dark themes in place of GPUI Kit's.
-pub fn install(cx: &mut App) {
-    let set: ThemeSet = serde_json::from_str(THEME_JSON).expect("assets/theme.json");
-    let mut light = None;
-    let mut dark = None;
-    for config in set.themes {
-        let config = Rc::new(config);
-        if config.mode.is_dark() {
-            dark = Some(config);
-        } else {
-            light = Some(config);
-        }
-    }
-    Theme::update(cx, |theme| {
-        if let Some(light) = light {
-            theme.light_theme = light;
-        }
-        if let Some(dark) = dark {
-            theme.dark_theme = dark;
-        }
-    });
+/// What is chosen: the mode, and the colour theme of each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub pref: ThemePref,
+    pub light: Scheme,
+    pub dark: Scheme,
 }
+
+/// The colour theme on the screen.
+struct Shown(Scheme);
+
+impl Global for Shown {}
 
 /// The sizes the interface was drawn for; `sc` scales them to the font.
 const BASE_FONT: f32 = 14.0;
@@ -98,17 +88,28 @@ pub fn sc(v: f32) -> Pixels {
     px(v * font_size() as f32 / BASE_FONT)
 }
 
-/// Applies `pref`; the system's choice is read from the window.
-pub fn apply(pref: ThemePref, window: &mut Window, cx: &mut App) {
-    let mode = match pref {
-        ThemePref::Light => ThemeMode::Light,
-        ThemePref::Dark => ThemeMode::Dark,
-        ThemePref::System => match window.appearance() {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
-            _ => ThemeMode::Light,
-        },
+/// Applies `look`; the system's choice is read from the window.
+pub fn apply(look: Look, window: &mut Window, cx: &mut App) {
+    let dark = match look.pref {
+        ThemePref::Light => false,
+        ThemePref::Dark => true,
+        ThemePref::System => matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
     };
-    // Always: it also loads the app's theme for a mode that is already set.
+    cx.set_global(Shown(if dark { look.dark } else { look.light }));
+    let (light_theme, dark_theme) = (Rc::new(look.light.config()), Rc::new(look.dark.config()));
+    Theme::update(cx, |theme| {
+        theme.light_theme = light_theme;
+        theme.dark_theme = dark_theme;
+    });
+    // Always: it also loads the themes for a mode that is already set.
+    let mode = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
     Theme::change(mode, Some(window), cx);
     // The theme's own size comes back with every change: the chosen one
     // goes over it (Root makes it the window's rem).
@@ -143,6 +144,8 @@ pub struct Palette {
     pub accent: Hsla,
     /// The accent's second colour, for the Play button's gradient.
     pub accent2: Hsla,
+    /// Text and icons on the accent.
+    pub on_accent: Hsla,
     /// A neutral mark, neither good nor bad (a stable release).
     pub info: Hsla,
     pub good: Hsla,
@@ -153,59 +156,47 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Of the theme on the screen.
     pub fn get(cx: &App) -> Self {
-        if Theme::global(cx).is_dark() {
-            Self::dark()
+        Self::of(cx.global::<Shown>().0)
+    }
+
+    pub fn of(scheme: Scheme) -> Self {
+        let c = scheme.colors();
+        // The washes and the status colours are the mode's, the rest the
+        // theme's.
+        let dark = scheme.is_dark();
+        let pick = |light, dark_one| if dark { dark_one } else { light };
+        Palette {
+            dark,
+            ink: hex(c.ink),
+            ink2: hex(c.ink2),
+            ink3: hex(c.ink3),
+            layer: hexa(pick(0xffffffa6, 0xffffff08)),
+            layer_strong: hexa(pick(0xffffffe0, 0xffffff10)),
+            stroke: hexa(pick(0x00000014, 0xffffff12)),
+            hover: hexa(pick(0x0000000b, 0xffffff0b)),
+            accent: hex(c.accent),
+            accent2: hex(c.accent2),
+            on_accent: hex(scheme.on_accent()),
+            info: hex(pick(0x2560b8, 0x7aaaf7)),
+            good: hex(pick(0x0f7b3a, 0x4fd18b)),
+            warn: hex(pick(0xb26b00, 0xf4b446)),
+            bad: hex(pick(0xc42b1c, 0xff6a5c)),
+            idle: hex(c.idle),
+            mono_bg: hexa(pick(0x0000000a, 0x00000040)),
+        }
+    }
+
+    /// The consoles' colours: dark in every theme, as a terminal is; Quake's
+    /// over a light one.
+    pub fn console(cx: &App) -> Self {
+        let shown = cx.global::<Shown>().0;
+        Self::of(if shown.is_dark() {
+            shown
         } else {
-            Self::light()
-        }
-    }
-
-    fn light() -> Self {
-        Palette {
-            dark: false,
-            ink: hex(0x1d1b19),
-            ink2: hex(0x5e5852),
-            ink3: hex(0x928b84),
-            layer: hexa(0xffffffa6),
-            layer_strong: hexa(0xffffffe0),
-            stroke: hexa(0x00000014),
-            hover: hexa(0x0000000b),
-            accent: hex(0xc0201a),
-            accent2: hex(0xe23b2e),
-            info: hex(0x2560b8),
-            good: hex(0x0f7b3a),
-            warn: hex(0xb26b00),
-            bad: hex(0xc42b1c),
-            idle: hex(0x948e88),
-            mono_bg: hexa(0x0000000a),
-        }
-    }
-
-    fn dark() -> Self {
-        Palette {
-            dark: true,
-            ink: hex(0xf2efeb),
-            ink2: hex(0xb1aaa2),
-            ink3: hex(0x77716b),
-            layer: hexa(0xffffff08),
-            layer_strong: hexa(0xffffff10),
-            stroke: hexa(0xffffff12),
-            hover: hexa(0xffffff0b),
-            accent: hex(0xf0463a),
-            accent2: hex(0xff6b4a),
-            info: hex(0x7aaaf7),
-            good: hex(0x4fd18b),
-            warn: hex(0xf4b446),
-            bad: hex(0xff6a5c),
-            idle: hex(0x7d7770),
-            mono_bg: hexa(0x00000040),
-        }
-    }
-
-    /// The consoles' colours: dark in both themes, as a terminal is.
-    pub fn console() -> Self {
-        Self::dark()
+            Scheme::Quake
+        })
     }
 
     /// The colour of an RCON connection.
@@ -322,21 +313,21 @@ pub fn quake_color(code: char, palette: &Palette) -> Hsla {
 }
 
 /// The console card's background and its selection.
-pub fn console_bg() -> Hsla {
-    hex(0x171513)
+pub fn console_bg(cx: &App) -> Hsla {
+    hex(cx.global::<Shown>().0.colors().console)
 }
 
 /// A neutral grey: the text over it keeps Quake's colours, the red among them.
-pub fn console_selection() -> Hsla {
-    hex(0x3d3934)
+pub fn console_selection(cx: &App) -> Hsla {
+    hex(mix(cx.global::<Shown>().0.colors().console, 0xffffff, 0.17))
 }
 
-/// The colour of a console's text, on `console_bg`.
-pub fn tone_color(tone: Tone) -> Hsla {
-    let palette = Palette::console();
+/// The colour of a console's text, on `console_bg`; `palette` is
+/// `Palette::console`.
+pub fn tone_color(tone: Tone, palette: &Palette) -> Hsla {
     match tone {
         Tone::Plain => palette.ink,
-        Tone::Quake(code) => quake_color(code, &palette),
+        Tone::Quake(code) => quake_color(code, palette),
         Tone::Command => palette.info,
         Tone::Muted => palette.ink3,
         Tone::Good => palette.good,
