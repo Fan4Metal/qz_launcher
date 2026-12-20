@@ -470,7 +470,10 @@ impl QzApp {
             match msg {
                 Msg::Found(install) => {
                     self.finding = false;
-                    if let Some(install) = install {
+                    // A folder chosen while the drives were searched stays.
+                    if let Some(install) = install
+                        && self.install.is_none()
+                    {
                         self.set_install(install, cx);
                     }
                 }
@@ -734,7 +737,31 @@ impl QzApp {
         cx.notify();
     }
 
+    /// Whether the game's folder cannot be changed now, which is told: an
+    /// update goes into it, or a config of it is edited.
+    fn game_dir_is_held(&mut self, cx: &mut Context<Self>) -> bool {
+        let why = if self.update.is_some() {
+            tr!(
+                "Wait for the update to finish",
+                "Дождитесь окончания обновления"
+            )
+        } else if self.config_dirty {
+            tr!(
+                "Save or cancel the changes to the config first",
+                "Сначала сохраните или отмените правки в конфиге"
+            )
+        } else {
+            return false;
+        };
+        self.notify_error(why);
+        cx.notify();
+        true
+    }
+
     pub fn choose_game_dir(&mut self, cx: &mut Context<Self>) {
+        if self.game_dir_is_held(cx) {
+            return;
+        }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -747,6 +774,10 @@ impl QzApp {
             };
             let Some(dir) = paths.pop() else { return };
             this.update(cx, |app, cx| {
+                // Begun while the dialog was open.
+                if app.game_dir_is_held(cx) {
+                    return;
+                }
                 if let Some(install) = Install::at(&dir) {
                     app.set_install(install, cx);
                 } else if game::acceptable_dir(&dir) {
@@ -764,7 +795,7 @@ impl QzApp {
                     ));
                 } else {
                     app.notify_error(tr!(
-                        "This folder holds neither Quake Zero nor nothing: choose the game's folder or an empty one",
+                        "This folder has no Quake Zero in it and is not empty: choose the game's folder or an empty one",
                         "В этой папке нет Quake Zero, и она не пуста: выберите папку игры или пустую"
                     ));
                 }
