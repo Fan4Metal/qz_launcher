@@ -2,6 +2,8 @@
 //! favourites, a search, mode chips and filters, a sortable list, and the
 //! selected server's card with its players and the Connect button.
 
+mod folders;
+
 use std::collections::HashSet;
 use std::net::SocketAddrV4;
 
@@ -76,21 +78,29 @@ pub fn quake_text(text: &str, palette: &Palette) -> StyledText {
 }
 
 impl QzApp {
-    /// Asks again for what the tab shows: the favourites and the own servers
-    /// are few and answer at once, and need no round of Steam's hundreds.
+    /// Saved lists can be refreshed directly without asking Steam.
     pub fn refresh_tab(&mut self, cx: &mut Context<Self>) {
-        match self.server_tab {
+        match self.prefs.active_server_tab() {
             ServerTab::All => self.refresh_servers(cx),
             ServerTab::Favorites => self.ask_directly(self.favorites.iter().copied().collect()),
             ServerTab::Mine => {
                 let mine = self.console.mine.iter().map(|m| m.config.addr);
                 self.ask_directly(mine.collect());
             }
+            ServerTab::Folder(i) => {
+                self.ask_directly(
+                    self.prefs.server_folders[i]
+                        .servers
+                        .iter()
+                        .copied()
+                        .collect(),
+                );
+            }
         }
         cx.notify();
     }
 
-    /// Asks Steam for the list again, and the favourites directly.
+    /// Asks Steam for the list again, and saved servers directly.
     pub fn refresh_servers(&mut self, cx: &mut Context<Self>) {
         if self.steam == Load::Loading {
             return;
@@ -104,14 +114,22 @@ impl QzApp {
                 let _ = tx.send_blocking(Msg::Steam(generation, event));
             });
         });
-        self.query_favorites();
+        self.query_saved_servers();
         cx.notify();
     }
 
-    /// Queries every favourite and own server.
-    pub fn query_favorites(&mut self) {
+    fn saved_addresses(&self) -> HashSet<SocketAddrV4> {
         let mine = self.console.mine.iter().map(|m| m.config.addr);
-        self.ask_directly(self.favorites.iter().copied().chain(mine).collect());
+        self.favorites
+            .iter()
+            .copied()
+            .chain(mine)
+            .chain(self.prefs.folder_servers())
+            .collect()
+    }
+
+    pub fn query_saved_servers(&mut self) {
+        self.ask_directly(self.saved_addresses());
     }
 
     /// Queries servers over A2S, each on its own thread (they are few),
@@ -138,19 +156,20 @@ impl QzApp {
         match event {
             steam::Event::Server(server) => {
                 if std::mem::take(&mut self.steam_fresh) {
-                    // The favourites and the own servers stay, listed by
-                    // Steam again or not, with the names known.
-                    let (favorites, mine) = (&self.favorites, &self.console.mine);
-                    self.servers.retain(|s| {
-                        s.source != Source::Steam
-                            || favorites.contains(&s.addr)
-                            || mine.iter().any(|m| m.config.addr == s.addr)
-                    });
+                    // Keep the names of saved servers even if Steam omits them.
+                    let saved = self.saved_addresses();
+                    self.servers
+                        .retain(|s| s.source != Source::Steam || saved.contains(&s.addr));
                 }
                 // One of those asked directly has answered already: its bots
                 // are checked, Steam's number of them is not.
                 let direct = !self.asking.contains(&server.addr)
                     && (self.favorites.contains(&server.addr)
+                        || self
+                            .prefs
+                            .server_folders
+                            .iter()
+                            .any(|f| f.servers.contains(&server.addr))
                         || self.my_server(server.addr).is_some());
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
                     Some(known) if direct && known.ping.is_some() => known.source = Source::Steam,
@@ -203,8 +222,8 @@ impl QzApp {
     pub fn rebuild_servers(&mut self) {
         let favorites = &self.favorites;
         let mine = &self.console.mine;
-        let tab = self.server_tab;
-        // The favourites and the own are few: only the search applies to them.
+        let tab = self.prefs.active_server_tab();
+        // Only the search applies to saved lists.
         let search = servers::Filter {
             search: self.filter.search.clone(),
             ..Default::default()
@@ -218,6 +237,9 @@ impl QzApp {
                 ServerTab::Favorites => favorites.contains(&s.addr) && search.accepts(s),
                 ServerTab::Mine => {
                     mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
+                }
+                ServerTab::Folder(i) => {
+                    self.prefs.server_folders[i].servers.contains(&s.addr) && search.accepts(s)
                 }
             })
             .map(|(i, _)| i)
@@ -245,7 +267,6 @@ impl QzApp {
     }
 
     pub fn set_tab(&mut self, tab: ServerTab, cx: &mut Context<Self>) {
-        self.server_tab = tab;
         self.prefs.server_tab = tab;
         self.prefs.save();
         self.rebuild_servers();
@@ -422,16 +443,19 @@ impl QzApp {
         }
     }
 
-    fn add_favorite_from_search(&mut self, cx: &mut Context<Self>) {
+    fn add_server_from_search(&mut self, cx: &mut Context<Self>) {
         let text = self.filter.search.clone();
         match servers::parse_addr(&text) {
             Some(addr) => {
-                self.favorites.insert(addr);
-                self.save_favorites();
+                if let ServerTab::Folder(i) = self.prefs.active_server_tab() {
+                    self.prefs.server_folders[i].servers.insert(addr);
+                    self.prefs.save();
+                } else {
+                    self.favorites.insert(addr);
+                    self.prefs.server_tab = ServerTab::Favorites;
+                    self.save_favorites();
+                }
                 self.ask_directly(HashSet::from([addr]));
-                self.server_tab = ServerTab::Favorites;
-                self.prefs.server_tab = ServerTab::Favorites;
-                self.prefs.save();
                 self.rebuild_servers();
             }
             None => self.notify_error(tr!(
@@ -474,15 +498,15 @@ impl QzApp {
             .children(selected.map(|s| self.render_server_card(s, palette, window, cx)))
     }
 
-    /// How many servers of the tab (the favourites or the own) have not
-    /// answered yet.
+    /// How many servers of the tab have not answered yet.
     fn asking_shown(&self) -> usize {
         self.asking
             .iter()
-            .filter(|&addr| match self.server_tab {
+            .filter(|&addr| match self.prefs.active_server_tab() {
                 ServerTab::All => true,
                 ServerTab::Favorites => self.favorites.contains(addr),
                 ServerTab::Mine => self.my_server(*addr).is_some(),
+                ServerTab::Folder(i) => self.prefs.server_folders[i].servers.contains(addr),
             })
             .count()
     }
@@ -496,7 +520,7 @@ impl QzApp {
         let favorites = self.favorites.len();
         let mine = self.console.mine.len();
         let compact = self.servers_compact;
-        let tab = self.server_tab;
+        let tab = self.prefs.active_server_tab();
         let loading = match tab {
             ServerTab::All => self.steam == Load::Loading,
             _ => self.asking_shown() > 0,
@@ -669,6 +693,7 @@ impl QzApp {
                                 cx,
                             )),
                     )
+                    .child(self.folder_button(tab, cx))
                     .child(
                         h_flex()
                             // Wrap before the buttons crowd out the search hint.
@@ -701,16 +726,23 @@ impl QzApp {
                                         this.open_server_form(None, window, cx)
                                     }))
                             } else {
-                                Button::new("add-fav")
+                                Button::new("add-server-address")
                                     .small()
                                     .ghost()
                                     .icon(IconName::Plus)
-                                    .tooltip(tr!(
-                                        "Add the address typed in the search box to the favourites",
-                                        "Добавить адрес из поля поиска в избранное"
-                                    ))
+                                    .tooltip(if matches!(tab, ServerTab::Folder(_)) {
+                                        tr!(
+                                            "Add the address in the search box to this folder",
+                                            "Добавить адрес из поля поиска в эту папку"
+                                        )
+                                    } else {
+                                        tr!(
+                                            "Add the address typed in the search box to the favourites",
+                                            "Добавить адрес из поля поиска в избранное"
+                                        )
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.add_favorite_from_search(cx)
+                                        this.add_server_from_search(cx)
                                     }))
                             })
                             .child(flags)
@@ -753,6 +785,7 @@ impl QzApp {
                                                 "Обновить мои серверы (F5)"
                                             )
                                         }
+                                        ServerTab::Folder(_) => tr!("Refresh this folder (F5)", "Обновить папку (F5)"),
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| this.refresh_tab(cx))),
                             ),
@@ -812,6 +845,7 @@ impl QzApp {
             Load::Ready if steam.is_none() => {
                 let total = match tab {
                     ServerTab::Favorites => favorites,
+                    ServerTab::Folder(i) => self.prefs.server_folders[i].servers.len(),
                     _ => mine,
                 };
                 let left = self.asking_shown();
@@ -1132,7 +1166,7 @@ impl QzApp {
         let mine = self.my_server(addr).is_some();
         let client = self.prefs.game_client;
         let weak = cx.entity().downgrade();
-        move |menu, _, _| {
+        move |menu, window, cx| {
             let action = |label: &'static str,
                           run: fn(&mut QzApp, SocketAddrV4, &mut Window, &mut Context<QzApp>)| {
                 let weak = weak.clone();
@@ -1191,6 +1225,16 @@ impl QzApp {
                         |app, addr, _, cx| app.toggle_favorite(addr, cx),
                     )
                     .icon(q_mark(favorite)),
+                )
+                .submenu_with_icon(
+                    Some(Icon::new(IconName::Folder)),
+                    tr!("Folders", "Папки"),
+                    window,
+                    cx,
+                    {
+                        let app = weak.clone();
+                        move |menu, _, cx| folders::folder_menu(menu, &app, Some(addr), cx)
+                    },
                 )
                 .separator()
                 .when(!name.trim().is_empty(), |menu| {
@@ -1445,9 +1489,20 @@ impl QzApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let mine = self.server_tab == ServerTab::Mine;
+        let tab = self.prefs.active_server_tab();
+        let mine = tab == ServerTab::Mine;
         let no_match = mine && !self.console.mine.is_empty();
-        let (title, text): (&str, String) = match (&self.steam, self.server_tab) {
+        let (title, text): (&str, String) = match (&self.steam, tab) {
+            (_, ServerTab::Folder(i)) if self.prefs.server_folders[i].servers.is_empty() => (
+                tr!("This folder is empty", "Папка пуста"),
+                tr!(
+                    "Right-click a server and choose Folders, or enter an address in the search box and press +.",
+                    "Нажмите правой кнопкой на сервер и выберите «Папки» или введите адрес в поле поиска и нажмите +."
+                ).into(),
+            ),
+            (_, ServerTab::Folder(_)) if self.asking_shown() > 0 => (
+                tr!("Loading servers…", "Загрузка серверов…"), String::new(),
+            ),
             (_, ServerTab::Mine) if !no_match => (
                 tr!("No servers of your own yet", "Своих серверов пока нет"),
                 tr!(
@@ -1480,10 +1535,10 @@ impl QzApp {
                 tr!("Steam's list is unavailable", "Список Steam недоступен"),
                 tr!(
                     format!(
-                        "{e}. Start Steam and log on, then refresh (F5). The favourites are queried directly."
+                        "{e}. Start Steam and log on, then refresh (F5). Saved servers are queried directly."
                     ),
                     format!(
-                        "{e}. Запустите Steam и войдите, затем обновите (F5). Избранное опрашивается напрямую."
+                        "{e}. Запустите Steam и войдите, затем обновите (F5). Сохранённые серверы опрашиваются напрямую."
                     )
                 ),
             ),
@@ -1496,7 +1551,7 @@ impl QzApp {
                 .into(),
             ),
         };
-        let all = self.server_tab == ServerTab::All;
+        let all = tab == ServerTab::All;
         let failed = matches!(self.steam, Load::Failed(_)) && all;
         let idle = self.steam == Load::Idle && all;
         v_flex()

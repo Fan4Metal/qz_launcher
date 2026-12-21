@@ -5,6 +5,8 @@
 //! (even empty). The cache (the release list, so the Updates page shows at
 //! once) lies in a `cache` folder beside it.
 
+use std::collections::BTreeSet;
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -136,6 +138,24 @@ pub enum ServerTab {
     Favorites,
     /// The player's own servers (`my_servers.rs`).
     Mine,
+    /// Index in the saved folder list, in creation order.
+    Folder(usize),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ServerFolder {
+    pub name: String,
+    pub servers: BTreeSet<SocketAddrV4>,
+}
+
+impl ServerFolder {
+    pub fn toggle(&mut self, addr: SocketAddrV4) -> bool {
+        if self.servers.remove(&addr) {
+            false
+        } else {
+            self.servers.insert(addr)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -170,11 +190,12 @@ pub struct Prefs {
     pub page: Page,
     /// The category the Settings window shows.
     pub settings_page: SettingsPage,
-    /// Ask Steam for all the servers at start; off, only the favourites
+    /// Ask Steam for all the servers at start; off, only saved servers
     /// are asked until a refresh.
     pub scan_at_start: bool,
-    /// All servers, the favourites or the player's own.
+    /// The active server list, including a custom folder.
     pub server_tab: ServerTab,
+    pub server_folders: Vec<ServerFolder>,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
     pub sort_reverse: bool,
@@ -228,6 +249,7 @@ impl Default for Prefs {
             settings_page: SettingsPage::Interface,
             scan_at_start: true,
             server_tab: ServerTab::All,
+            server_folders: Vec::new(),
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -250,6 +272,65 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    pub fn active_server_tab(&self) -> ServerTab {
+        match self.server_tab {
+            ServerTab::Folder(i) if i >= self.server_folders.len() => ServerTab::All,
+            tab => tab,
+        }
+    }
+
+    pub fn folder_servers(&self) -> impl Iterator<Item = SocketAddrV4> + '_ {
+        self.server_folders
+            .iter()
+            .flat_map(|f| f.servers.iter().copied())
+    }
+
+    pub fn name_server_folder(
+        &mut self,
+        index: Option<usize>,
+        name: &str,
+    ) -> Result<usize, &'static str> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err(tr!(
+                "Enter a name of 1–40 characters.",
+                "Введите название от 1 до 40 символов."
+            ));
+        }
+        let key = name.to_lowercase();
+        if self
+            .server_folders
+            .iter()
+            .enumerate()
+            .any(|(i, f)| Some(i) != index && f.name.to_lowercase() == key)
+        {
+            return Err(tr!(
+                "This folder already exists.",
+                "Папка с таким названием уже есть."
+            ));
+        }
+        let i = match index {
+            Some(i) => i,
+            None => {
+                self.server_folders.push(ServerFolder::default());
+                self.server_folders.len() - 1
+            }
+        };
+        self.server_folders[i].name = name.to_owned();
+        Ok(i)
+    }
+
+    pub fn delete_server_folder(&mut self, index: usize) {
+        self.server_folders.remove(index);
+        if let ServerTab::Folder(i) = self.server_tab {
+            self.server_tab = match i.cmp(&index) {
+                std::cmp::Ordering::Equal => ServerTab::All,
+                std::cmp::Ordering::Greater => ServerTab::Folder(i - 1),
+                std::cmp::Ordering::Less => self.server_tab,
+            };
+        }
+    }
+
     /// Search only lives in the current window.
     pub fn set_server_filters(&mut self, filter: &crate::servers::Filter) {
         self.modes = filter.modes.iter().map(|m| m.short().to_owned()).collect();
@@ -409,6 +490,49 @@ mod tests {
         assert_eq!(prefs.max_ping, None);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
+        assert!(prefs.server_folders.is_empty());
+    }
+
+    #[test]
+    fn server_folders_share_addresses_but_keep_membership_independent() {
+        let addr = "127.0.0.1:27960".parse().unwrap();
+        let mut prefs = Prefs::default();
+        prefs.favorites.push("127.0.0.1:27960".into());
+        let a = prefs.name_server_folder(None, "  Дуэли ").unwrap();
+        let b = prefs.name_server_folder(None, "Friends").unwrap();
+        assert_eq!(prefs.server_folders[a].name, "Дуэли");
+        assert!(prefs.server_folders[a].toggle(addr));
+        assert!(prefs.server_folders[b].toggle(addr));
+        assert!(!prefs.server_folders[b].servers.insert(addr));
+        assert!(!prefs.server_folders[a].toggle(addr));
+        assert_eq!(prefs.folder_servers().collect::<Vec<_>>(), [addr]);
+        prefs.name_server_folder(Some(b), "Друзья").unwrap();
+        prefs.server_tab = ServerTab::Folder(b);
+        let mut restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(restored, prefs);
+        restored.delete_server_folder(a);
+        assert_eq!(restored.active_server_tab(), ServerTab::Folder(0));
+        assert_eq!(restored.server_folders[0].name, "Друзья");
+        assert!(restored.server_folders[0].servers.contains(&addr));
+        restored.delete_server_folder(0);
+        assert_eq!(restored.server_tab, ServerTab::All);
+        assert_eq!(restored.favorites, prefs.favorites);
+    }
+
+    #[test]
+    fn folder_names_are_unique_and_a_missing_folder_falls_back_to_all() {
+        let mut prefs = Prefs::default();
+        let i = prefs.name_server_folder(None, "Турнир").unwrap();
+        assert!(prefs.name_server_folder(Some(i), "ТУРНИР").is_ok());
+        for invalid in ["  ", " турнир ", &"я".repeat(41)] {
+            assert!(prefs.name_server_folder(None, invalid).is_err());
+        }
+        let j = prefs.name_server_folder(None, "Test").unwrap();
+        assert!(prefs.name_server_folder(Some(j), "Турнир").is_err());
+        assert_eq!(prefs.server_folders[j].name, "Test");
+        assert_eq!(prefs.server_folders.len(), 2);
+        prefs.server_tab = ServerTab::Folder(2);
+        assert_eq!(prefs.active_server_tab(), ServerTab::All);
     }
 
     #[test]

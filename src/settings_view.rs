@@ -613,8 +613,8 @@ impl SettingsView {
                     Some(hint(
                         palette,
                         tr!(
-                            "When off, only the favourites are asked until you refresh the All tab (F5)",
-                            "Если выключено, до обновления вкладки «Все» (F5) опрашивается только избранное"
+                            "When off, only saved servers are queried until you refresh the All tab (F5)",
+                            "Если выключено, до обновления вкладки «Все» (F5) опрашиваются только сохранённые серверы"
                         ),
                     )),
                     scan_at_start,

@@ -46,9 +46,11 @@ At the first start the launcher looks for the game where it is usually installed
 
 ## Servers
 
-The server list comes from the running Steam client: Valve's public master server no longer answers, and the launcher does not use any third-party list. Steam has to be running and signed in; without it the page offers to open Steam, and the favourites are still shown. A full list of about 800 servers arrives in 10–15 seconds, the rows appear as they come. With **Settings** → **Interface** → **Load all servers at start** off, only the favourites are asked at start, and the full list is loaded by a refresh (`F5`) of the **All** tab. On **Favourites** and **My servers** a refresh asks only the servers of that tab, directly and at once, without Steam.
+Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
 
-Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. Some servers pass most of their bots off as players; for the favourites, the own servers and the chosen one, the launcher also counts the names that begin with `(Bot)`. The numbers on the mode and country filters count the servers with real players.
+**Server folders.** Right-click a server and choose **Folders → New folder…** or check an existing folder. A server can belong to several folders. Uncheck one to remove the server from that folder. Open a folder using the button next to **My servers**. In the open folder, type an address in the search box and click **+** to add it. Click the folder name above the list to rename or delete it.
+
+Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. Some servers pass most of their bots off as players; for saved servers and the selected server, the launcher also counts the names that begin with `(Bot)`. The numbers on the mode and country filters count the servers with real players.
 
 On the **All** tab, open **Filters → Maximum ping**. Choose 25, 50, 75, 80, 100 or 125 ms or enter a whole number from 1 to 125. A limit of 80 ms shows only servers with a measured ping of 80 ms or less. Click **×** beside the limit or choose **No limit** to clear the filter.
 
@@ -56,7 +58,7 @@ On the **All** tab, open **Filters → Maximum ping**. Choose 25, 50, 75, 80, 10
 
 **Reset all filters and search**, the funnel with an × next to the filters, clears the search, modes, countries, ping limit and all three visibility options. It keeps your tab, sort order and favourites.
 
-The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers, favourites or my servers) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
+The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the selected tab or folder and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
 
 <details><summary>Where the data comes from</summary>
 

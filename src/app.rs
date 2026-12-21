@@ -124,13 +124,12 @@ pub struct QzApp {
     pub shown: Vec<usize>,
     pub sort: (SortKey, bool),
     pub filter: Filter,
-    pub server_tab: ServerTab,
     pub steam: Load,
     pub steam_generation: u64,
     /// The refresh's first answer clears the previous list's Steam servers.
     pub steam_fresh: bool,
     pub steam_at: Option<Instant>,
-    /// Favourites and own servers asked directly, not answered yet.
+    /// Saved servers asked directly, not answered yet.
     pub asking: HashSet<SocketAddrV4>,
     pub selected_server: Option<SocketAddrV4>,
     /// The server list is too narrow for every column (set while drawing).
@@ -359,7 +358,6 @@ impl QzApp {
             .collect();
         let releases = releases::load_cached_list();
         let selected_release = releases.first().map(|r| r.tag.clone());
-        let server_tab = prefs.server_tab;
         let sort = (prefs.sort, prefs.sort_reverse);
 
         let mut app = Self {
@@ -380,7 +378,6 @@ impl QzApp {
             shown: Vec::new(),
             sort,
             filter,
-            server_tab,
             steam: Load::Idle,
             steam_generation: 0,
             steam_fresh: false,
@@ -437,7 +434,7 @@ impl QzApp {
             if app.prefs.scan_at_start {
                 app.refresh_servers(cx);
             } else {
-                app.query_favorites();
+                app.query_saved_servers();
             }
         }
         app.refresh_releases(cx);
@@ -647,7 +644,7 @@ impl QzApp {
             if added {
                 self.save_favorites();
                 if scans_servers_by_itself() {
-                    self.query_favorites();
+                    self.query_saved_servers();
                 }
             }
             self.prefs.save();
