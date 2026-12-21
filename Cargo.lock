@@ -5361,6 +5361,7 @@ dependencies = [
  "log",
  "lsp-types",
  "png",
+ "regex",
  "serde",
  "serde_json",
  "similar",

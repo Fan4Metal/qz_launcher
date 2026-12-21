@@ -73,6 +73,7 @@ actions!(
 pub const CONTEXT: &str = "QzLauncher";
 /// An RCON console's output, where Ctrl+C copies the selection.
 pub const CONSOLE_CONTEXT: &str = "QzConsole";
+pub const FULL_CONSOLE_CONTEXT: &str = "QzFullConsole";
 
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -83,6 +84,16 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-/", ToggleComment, Some(CONTEXT)),
         KeyBinding::new("ctrl-l", ClearConsole, Some(CONTEXT)),
         KeyBinding::new("ctrl-c", CopyConsole, Some(CONSOLE_CONTEXT)),
+        KeyBinding::new(
+            "ctrl-f",
+            gpui_kit::component::input::Search,
+            Some(FULL_CONSOLE_CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            gpui_kit::component::input::Escape,
+            Some(FULL_CONSOLE_CONTEXT),
+        ),
         // The editor has no key of its own for its completion menu.
         KeyBinding::new(
             "ctrl-space",

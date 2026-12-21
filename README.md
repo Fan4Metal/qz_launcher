@@ -71,6 +71,7 @@ The third tab lists the player's own servers. One is added with the key in the c
 - **A player's menu** opens with a right click on them in the card, or with the **…** in their row: a message only they see (the game shows it as `server whisper: …`), mute and unmute, moving to a team or to the spectators, kick, kick until the match ends, ban, and copying the Steam ID. The launcher asks the server for a fresh list first and sends the command to the slot the player has in it; when they have left, or several have the name, nothing is sent. A ban is lifted in the console: `unban <Steam ID>`.
 - **Spectators** are listed apart, under the players, while the server's console is connected; the eye above the list connects it. In the modes with rounds those out of the round are among them, as the server does not tell the two apart. Nor does it tell the red team from the blue one.
 - The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
+- **Find in the large console** opens with `Ctrl+F` or the magnifying glass. Matches are highlighted regardless of case. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` returns focus to the command line. The scrollbar is on the right. Browsing the large console's history leaves the small console's scroll position unchanged.
 - The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
 
 A lost connection is restored by itself. The server needs `zmq_rcon_enable 1`.
@@ -110,6 +111,7 @@ The help comes from the game's source code, the same text its console shows (in 
 | `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |
 | `Ctrl+L` | Clear the RCON console |
+| `Ctrl+F` | Find in the large RCON console |
 | `↑`, `↓`, `Tab`, `Esc` | In the console's command line: earlier commands or the suggestions, put a suggestion in, hide them |
 | `F1` | About |
 | Double-click a server | Connect |

@@ -19,6 +19,8 @@ lsp-types = "0.97"
 anyhow = "1"
 # The configs' history: what changed between two versions.
 similar = "2"
+# Literal Unicode case-insensitive search with byte offsets in the original text.
+regex = "1"
 # Background work to the main thread (async channels).
 smol = "2"
 # The client's archive; deflate only (miniz_oxide, pure Rust).

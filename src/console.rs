@@ -9,6 +9,8 @@
 //! last frame are kept with their text layouts, for the hit test) and Ctrl+C
 //! copies, as in a terminal.
 
+mod search;
+
 use std::cell::RefCell;
 use std::net::SocketAddrV4;
 use std::ops::Range;
@@ -19,11 +21,15 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{
-    Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp,
+    Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown,
+    MoveUp, Search,
 };
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Selectable, Sizable, WindowExt, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -38,12 +44,15 @@ use crate::servers::{Server, strip_colors};
 use crate::servers_page::quake_text;
 use crate::settings::Page;
 use crate::theme::{self, Palette, sc};
+use search::Matches;
 
 /// The height of the card's console, at 14 px (see `theme::sc`).
 const MINI_HEIGHT: f32 = 190.;
 /// Its text against the large console's: the card is narrow, and smaller
 /// text wraps less.
 const MINI_FONT: f32 = 0.8;
+/// Room for the floating search box above a revealed result.
+const FIND_CLEARANCE: f32 = 48.;
 /// A row of the consoles under the navigation, and how many show before
 /// they scroll; the half one tells that there are more.
 const SIDE_ROW: f32 = 32.;
@@ -53,7 +62,9 @@ const SIDE_ROWS: f32 = 5.5;
 pub struct Mine {
     pub config: MyServer,
     session: Session,
+    /// Browsing old matches must not pull the monitor away from live output.
     view: View,
+    mini: View,
 }
 
 impl Mine {
@@ -72,6 +83,7 @@ impl Mine {
             config,
             session: Session::default(),
             view: View::new(),
+            mini: View::new(),
         }
     }
 }
@@ -112,6 +124,78 @@ impl View {
         }
         self.first = first;
         self.len = len;
+    }
+}
+
+/// GPUI counts only measured rows in the pixel range of a ListState.
+/// Until every row has been measured, use logical rows for long histories
+/// so the thumb can reach the very first line without laying out 10,000 rows.
+#[derive(Clone)]
+struct OutputScroll {
+    list: ListState,
+    row: Pixels,
+}
+
+impl OutputScroll {
+    fn estimated_max(&self) -> Option<Pixels> {
+        let max = self.row * self.list.item_count() as f32 - self.viewport_bounds().size.height;
+        (max > px(0.) && self.list.is_scrolled_to_end().is_none()).then_some(max)
+    }
+
+    fn at_end(&self) -> bool {
+        self.list
+            .is_scrolled_to_end()
+            .unwrap_or_else(|| self.list.logical_scroll_top().item_ix == self.list.item_count())
+    }
+}
+
+impl ScrollbarHandle for OutputScroll {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.list.viewport_bounds()
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        if let Some(max) = self.estimated_max() {
+            let viewport = self.viewport_bounds().size;
+            size(viewport.width, viewport.height + max)
+        } else {
+            self.list.content_size()
+        }
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        if let Some(max) = self.estimated_max() {
+            let top = self.list.logical_scroll_top();
+            let y = self.row * top.item_ix as f32 + top.offset_in_item;
+            point(px(0.), -y.clamp(px(0.), max))
+        } else {
+            self.list.offset()
+        }
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        if let Some(max) = self.estimated_max() {
+            let y = (-offset.y).max(px(0.));
+            if y >= max - px(1.) {
+                self.list.scroll_to_end();
+            } else {
+                let item_ix = (y / self.row) as usize;
+                self.list.scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item: y - self.row * item_ix as f32,
+                });
+            }
+        } else {
+            self.list.set_offset(offset);
+        }
+    }
+
+    fn start_drag(&self) {
+        self.list.scrollbar_drag_started();
+    }
+
+    fn end_drag(&self) {
+        self.list.scrollbar_drag_ended();
     }
 }
 
@@ -162,6 +246,13 @@ struct Completer {
     chosen: usize,
 }
 
+struct FindBar {
+    input: Entity<InputState>,
+    _watch: Subscription,
+    matches: Matches,
+    reveal: bool,
+}
+
 pub struct Consoles {
     pub mine: Vec<Mine>,
     /// The chosen server's console is shown large, in place of the list.
@@ -170,6 +261,7 @@ pub struct Consoles {
     pub problem: Option<String>,
     next_generation: u64,
     command: Entity<InputState>,
+    find: Option<FindBar>,
     completer: Completer,
     selection: Selection,
     painted: Rc<RefCell<Vec<PaintedRow>>>,
@@ -207,6 +299,7 @@ impl Consoles {
             }),
             next_generation: 0,
             command,
+            find: None,
             completer: Completer::default(),
             selection: Selection::default(),
             painted: Rc::default(),
@@ -222,6 +315,7 @@ impl Consoles {
 
     /// Another server's card is shown: what was typed and selected goes.
     pub fn server_changed(&mut self) {
+        self.find = None;
         self.selection = Selection::default();
         self.completer = Completer::default();
         self.reset_command = true;
@@ -231,6 +325,7 @@ impl Consoles {
     pub fn remeasure(&self) {
         for mine in &self.mine {
             mine.view.list.remeasure();
+            mine.mini.list.remeasure();
         }
     }
 
@@ -399,6 +494,7 @@ impl QzApp {
             .retain(|m| Some(m.config.addr) != saved.was && m.config.addr != addr);
         let at = at.unwrap_or(usize::MAX).min(self.console.mine.len());
         self.console.mine.insert(at, Mine::new(server));
+        self.console.find = None;
         self.console.form = None;
         self.save_my_servers();
         self.add_my_rows();
@@ -429,6 +525,7 @@ impl QzApp {
                     weak.update(cx, |app, cx| {
                         app.console.mine.retain(|m| m.config.addr != addr);
                         app.console.full = false;
+                        app.console.find = None;
                         app.save_my_servers();
                         app.rebuild_servers();
                         cx.notify();
@@ -568,6 +665,7 @@ impl QzApp {
     }
 
     fn close_console(&mut self, cx: &mut Context<Self>) {
+        self.console.find = None;
         self.console.full = false;
         cx.notify();
     }
@@ -586,6 +684,174 @@ impl QzApp {
         self.console.selection = Selection::default();
         self.console.sync_views();
         cx.notify();
+    }
+
+    // Find in the large console. Its input never shares the command history.
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bar = self.console.find.get_or_insert_with(|| {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder(tr!("Find in console", "Поиск в консоли"))
+            });
+            let watch = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(bar) = &mut this.console.find
+                {
+                    bar.matches = Matches::new(&input.read(cx).value());
+                    bar.reveal = true;
+                    cx.notify();
+                }
+            });
+            FindBar {
+                input,
+                _watch: watch,
+                matches: Matches::default(),
+                reveal: false,
+            }
+        });
+        bar.input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn close_find(&mut self, cx: &mut Context<Self>) {
+        self.console.find = None;
+        self.console.focus_command = true;
+        cx.notify();
+    }
+
+    fn step_find(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(bar) = &mut self.console.find {
+            bar.matches.step(back);
+            bar.reveal = true;
+            bar.input.update(cx, |input, cx| input.focus(window, cx));
+            cx.notify();
+        }
+    }
+
+    fn render_find(
+        &mut self,
+        palette: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let bar = self.console.find.as_mut()?;
+        let mine = self
+            .console
+            .mine
+            .iter()
+            .find(|m| Some(m.config.addr) == self.selected_server)?;
+        let lines = &mine.session.console;
+        bar.matches.sync(lines);
+        let (index, total) = bar.matches.counter();
+        if bar.reveal
+            && let Some(hit) = bar.matches.current()
+        {
+            bar.reveal = false;
+            let list = &mine.view.list;
+            let ix = (hit.seq - lines.first_seq()) as usize;
+            list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+            // Once GPUI has measured the nearby rows, show some context
+            // above the hit and keep it clear of the floating search box.
+            cx.on_next_frame(window, |this, _, cx| {
+                let Some(hit) = this.console.find.as_ref().and_then(|b| b.matches.current()) else {
+                    return;
+                };
+                let Some(mine) = this.my_selected() else {
+                    return;
+                };
+                let rows = this.console.painted.borrow();
+                let Some(row) = rows.iter().find(|r| r.seq == hit.seq) else {
+                    return;
+                };
+                let list = &mine.view.list;
+                let viewport = list.viewport_bounds();
+                let Some(pos) = row.layout.position_for_index(hit.range.start) else {
+                    return;
+                };
+                let y = pos.y - viewport.top();
+                if y < sc(FIND_CLEARANCE) || y + row.layout.line_height() > viewport.size.height {
+                    list.scroll_by(y - viewport.size.height * 0.35);
+                    cx.notify();
+                }
+            });
+        }
+        let searching = !bar.input.read(cx).value().is_empty();
+        Some(
+            h_flex()
+                .id("console-find-popup")
+                .absolute()
+                .top_1p5()
+                .right_4()
+                .w(sc(300.))
+                .p_1p5()
+                .gap_0p5()
+                .rounded(px(7.))
+                .bg(cx.theme().popover)
+                .border_1()
+                .border_color(cx.theme().border)
+                .shadow_lg()
+                .occlude()
+                .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                    this.step_find(action.shift, window, cx);
+                    cx.stop_propagation();
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&bar.input).small().cleanable(true)),
+                )
+                .when(searching, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .px_1()
+                            .text_xs()
+                            .text_color(if total == 0 {
+                                palette.bad
+                            } else {
+                                palette.ink2
+                            })
+                            .child(format!("{index}/{total}")),
+                    )
+                })
+                .child(
+                    Button::new("find-prev")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::ChevronUp)
+                        .tooltip(tr!("Previous (Shift+Enter)", "Предыдущее (Shift+Enter)"))
+                        .disabled(total == 0)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step_find(true, window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("find-next")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::ChevronDown)
+                        .tooltip(tr!("Next (Enter)", "Следующее (Enter)"))
+                        .disabled(total == 0)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step_find(false, window, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("find-close")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::X)
+                        .tooltip(tr!("Close search (Esc)", "Закрыть поиск (Esc)"))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_find(cx))),
+                )
+                .into_any_element(),
+        )
     }
 
     // The output.
@@ -618,13 +884,27 @@ impl QzApp {
         };
         let selected = self.console.selection.in_line(seq, line.text.len());
         let (palette, selection) = (Palette::console(cx), theme::console_selection(cx));
-        let runs = cut_runs(line, selected.as_ref())
+        let hits = self
+            .console
+            .find
+            .iter()
+            .flat_map(|bar| bar.matches.in_line(seq));
+        let runs = cut_runs(line, selected.as_ref(), hits)
             .into_iter()
-            .map(|(len, tone, inside)| TextRun {
+            .map(|(len, tone, mark)| TextRun {
                 len,
                 font: font.clone(),
-                color: theme::tone_color(tone, &palette),
-                background_color: inside.then_some(selection),
+                color: match mark {
+                    Mark::Current => rgb(0x17130a).into(),
+                    Mark::Match => rgb(0xffedb5).into(),
+                    _ => theme::tone_color(tone, &palette),
+                },
+                background_color: match mark {
+                    Mark::Selected => Some(selection),
+                    Mark::Current => Some(rgb(0xffcf61).into()),
+                    Mark::Match => Some(rgb(0x67501e).into()),
+                    Mark::None => None,
+                },
                 underline: None,
                 strikethrough: None,
             })
@@ -760,12 +1040,36 @@ impl QzApp {
     /// The output of the chosen own server, dark in every theme.
     fn render_output(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.console.painted.borrow_mut().clear();
+        let full = self.console.full;
         // Seen now.
         let mine = self.my_selected_mut()?;
         mine.session.unseen = false;
-        let list_state = mine.view.list.clone();
+        let list_state = if full {
+            mine.view.list.clone()
+        } else {
+            mine.mini.sync(&mine.session.console);
+            mine.mini.list.clone()
+        };
         let empty = mine.session.console.is_empty();
-        let at_end = list_state.is_scrolled_to_end().unwrap_or(true);
+        // The first few lines have too little preceding text to scroll
+        // a result below the popup. Only inset those searches.
+        let first = mine.session.console.first_seq();
+        let inset = full
+            && self
+                .console
+                .find
+                .as_ref()
+                .and_then(|bar| bar.matches.current())
+                .is_some_and(|hit| hit.seq < first + 3);
+        let scroll = OutputScroll {
+            list: list_state.clone(),
+            row: (cx.theme().mono_font_size * 1.4).round(),
+        };
+        let at_end = if full {
+            scroll.at_end()
+        } else {
+            list_state.is_scrolled_to_end().unwrap_or(true)
+        };
         let to_end = list_state.clone();
         Some(
             div()
@@ -798,8 +1102,19 @@ impl QzApp {
                     )
                     .size_full()
                     .px_2()
-                    .py_1p5(),
+                    .when(full, |l| l.pr_4())
+                    .py_1p5()
+                    .when(inset, |l| l.pt(sc(FIND_CLEARANCE))),
                 )
+                .when(full, |d| {
+                    let palette = Palette::console(cx);
+                    d.child(Scrollbar::vertical(&scroll)
+                        .mode(ScrollbarMode::Always)
+                        .styles(|s| s
+                            .thumb(|t| t.bg(palette.ink3))
+                            .thumb_hover(|t| t.bg(palette.ink2))
+                            .thumb_active(|t| t.bg(palette.ink))))
+                })
                 .when(empty, |d| {
                     d.child(
                         div()
@@ -821,7 +1136,7 @@ impl QzApp {
                 })
                 .when(!at_end, |d| {
                     d.child(
-                        div().absolute().bottom_2().right_2().child(
+                        div().absolute().bottom_2().right_2().when(full, |d| d.right_5()).child(
                             Button::new("console-to-end")
                                 .xsmall()
                                 .primary()
@@ -882,10 +1197,15 @@ impl QzApp {
         }
         // Without a connection one is made, and the command waits for it.
         self.rcon_connect(addr, cx);
+        let full = self.console.full;
         if let Some(mine) = self.my_server_mut(addr) {
             mine.session.send(&line);
             mine.view.sync(&mine.session.console);
-            mine.view.list.scroll_to_end();
+            if full {
+                mine.view.list.scroll_to_end();
+            } else {
+                mine.mini.list.scroll_to_end();
+            }
         }
         self.console.selection = Selection::default();
         self.set_command("", window, cx);
@@ -1493,9 +1813,24 @@ impl QzApp {
                     .into_any_element()
             })
             .collect();
+        let find = self.render_find(palette, window, cx);
         let output = self.render_output(cx);
         let command = self.render_command_line(true, palette, window, cx);
         v_flex()
+            .id("full-console")
+            .key_context(crate::FULL_CONSOLE_CONTEXT)
+            .capture_action(cx.listener(|this, _: &Search, window, cx| {
+                this.open_find(window, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.console.find.is_some() {
+                    this.close_find(cx);
+                    cx.stop_propagation();
+                } else {
+                    cx.propagate();
+                }
+            }))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1529,6 +1864,17 @@ impl QzApp {
                             .gap_1p5()
                             .children(chips),
                     )
+                    .child(
+                        Button::new("console-find")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Search)
+                            .selected(find.is_some())
+                            .tooltip(tr!("Find in console (Ctrl+F)", "Поиск в консоли (Ctrl+F)"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_find(window, cx)),
+                            ),
+                    )
                     .child(if active {
                         Button::new("console-link")
                             .small()
@@ -1552,29 +1898,61 @@ impl QzApp {
                     })
                     .child(menu),
             )
-            .children(output.map(|o| o.flex_1().min_h_0()))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .children(output.map(|o| o.size_full()))
+                    .children(find),
+            )
             .child(command)
             .into_any_element()
     }
 }
 
-/// The runs of `line` cut where the selection begins and ends: the length,
-/// the tone, and whether it is selected.
-fn cut_runs(line: &Line, selected: Option<&Range<usize>>) -> Vec<(usize, Tone, bool)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    None,
+    Match,
+    Current,
+    Selected,
+}
+
+/// Walk the colour runs and non-overlapping hits together. A drag selection
+/// takes precedence over search highlighting without changing copied text.
+fn cut_runs<'a>(
+    line: &Line,
+    selected: Option<&Range<usize>>,
+    hits: impl Iterator<Item = (&'a Range<usize>, bool)>,
+) -> Vec<(usize, Tone, Mark)> {
     let mut runs = Vec::with_capacity(line.spans.len() + 2);
+    let mut hits = hits.peekable();
     for (range, tone) in line.ranges() {
-        let mut cuts = vec![range.start, range.end];
-        if let Some(sel) = selected {
-            cuts.extend(
-                [sel.start, sel.end]
-                    .into_iter()
-                    .filter(|at| range.start < *at && *at < range.end),
-            );
-        }
-        cuts.sort_unstable();
-        for pair in cuts.windows(2).filter(|p| p[0] < p[1]) {
-            let inside = selected.is_some_and(|s| s.start <= pair[0] && pair[1] <= s.end);
-            runs.push((pair[1] - pair[0], tone, inside));
+        let mut at = range.start;
+        while at < range.end {
+            while hits.next_if(|(hit, _)| hit.end <= at).is_some() {}
+            let mut end = range.end;
+            let mut mark = Mark::None;
+            if let Some(&(hit, active)) = hits.peek() {
+                if hit.start > at {
+                    end = end.min(hit.start);
+                } else {
+                    end = end.min(hit.end);
+                    mark = if active { Mark::Current } else { Mark::Match };
+                }
+            }
+            if let Some(sel) = selected {
+                if sel.start > at {
+                    end = end.min(sel.start);
+                } else if sel.contains(&at) {
+                    end = end.min(sel.end);
+                    mark = Mark::Selected;
+                }
+            }
+            runs.push((end - at, tone, mark));
+            at = end;
         }
     }
     runs
@@ -1597,7 +1975,36 @@ fn selected_text(selection: &Selection, lines: &Scrollback) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Scrollback, Selection, Spot, Tone, cut_runs, selected_text};
+    use super::{
+        Line, Mark, OutputScroll, Scrollback, Selection, Spot, Tone, View, cut_runs, selected_text,
+    };
+    use gpui_kit::component::scroll::ScrollbarHandle;
+    use gpui_kit::{point, px};
+
+    #[test]
+    fn scrollbar_reaches_unmeasured_rows_without_moving_the_monitor() {
+        let mut lines = Scrollback::new(10_000);
+        for _ in 0..10_000 {
+            lines.push(Line::from_quake("test"));
+        }
+        let mut full = View::new();
+        let mut mini = View::new();
+        full.sync(&lines);
+        mini.sync(&lines);
+        let scroll = OutputScroll {
+            list: full.list,
+            row: px(20.),
+        };
+        assert!(scroll.at_end());
+        scroll.set_offset(point(px(0.), px(-40_005.)));
+        let top = scroll.list.logical_scroll_top();
+        assert_eq!((top.item_ix, top.offset_in_item), (2000, px(5.)));
+        assert_eq!(scroll.offset().y, px(-40_005.));
+        assert!(!scroll.at_end());
+        assert_eq!(mini.list.logical_scroll_top().item_ix, lines.len());
+        scroll.set_offset(point(px(0.), px(-200_000.)));
+        assert!(scroll.at_end());
+    }
 
     fn select(from: (u64, usize), to: (u64, usize)) -> Selection {
         let spot = |(seq, offset)| Some(Spot { seq, offset });
@@ -1626,14 +2033,31 @@ mod tests {
     #[test]
     fn runs_are_cut_at_the_selection() {
         let line = Line::from_quake("ab^1cdef");
-        let runs = cut_runs(&line, Some(&(1..4)));
+        let runs = cut_runs(&line, Some(&(1..4)), std::iter::empty());
         assert_eq!(
             runs,
             [
-                (1, Tone::Plain, false),
-                (1, Tone::Plain, true),
-                (2, Tone::Quake('1'), true),
-                (2, Tone::Quake('1'), false),
+                (1, Tone::Plain, Mark::None),
+                (1, Tone::Plain, Mark::Selected),
+                (2, Tone::Quake('1'), Mark::Selected),
+                (2, Tone::Quake('1'), Mark::None),
+            ]
+        );
+    }
+
+    #[test]
+    fn hits_cross_colours_and_selection_wins() {
+        let line = Line::from_quake("ab^1cdef");
+        let hits = [(&(1..4), true), (&(4..6), false)];
+        assert_eq!(
+            cut_runs(&line, Some(&(3..5)), hits.into_iter()),
+            [
+                (1, Tone::Plain, Mark::None),
+                (1, Tone::Plain, Mark::Current),
+                (1, Tone::Quake('1'), Mark::Current),
+                (1, Tone::Quake('1'), Mark::Selected),
+                (1, Tone::Quake('1'), Mark::Selected),
+                (1, Tone::Quake('1'), Mark::Match),
             ]
         );
     }
