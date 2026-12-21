@@ -52,6 +52,10 @@ Steam counts bots among the players. The list shows the real players first and t
 
 On the **All** tab, open **Filters → Maximum ping**. Choose 25, 50, 75, 80, 100 or 125 ms or enter a whole number from 1 to 125. A limit of 80 ms shows only servers with a measured ping of 80 ms or less. Click **×** beside the limit or choose **No limit** to clear the filter.
 
+**Right-click a server row** to connect with the selected client, view or refresh the server, change its favourite status, or copy its name, address or `connect` command. For your own servers you can open the RCON console or edit the address and password. Other servers can be added to **My servers**.
+
+**Reset all filters and search**, the funnel with an × next to the filters, clears the search, modes, countries, ping limit and all three visibility options. It keeps your tab, sort order and favourites.
+
 The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers, favourites or my servers) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
 
 <details><summary>Where the data comes from</summary>

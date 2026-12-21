@@ -11,7 +11,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Icon, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -253,53 +253,48 @@ impl QzApp {
     }
 
     fn toggle_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
-        if let Some(at) = self.filter.modes.iter().position(|m| *m == mode) {
-            self.filter.modes.remove(at);
-        } else {
-            self.filter.modes.push(mode);
-        }
-        self.prefs.modes = self
-            .filter
-            .modes
-            .iter()
-            .map(|m| m.short().to_owned())
-            .collect();
-        self.prefs.save();
-        self.rebuild_servers();
-        cx.notify();
+        self.set_filters(
+            |f| {
+                if let Some(at) = f.modes.iter().position(|m| *m == mode) {
+                    f.modes.remove(at);
+                } else {
+                    f.modes.push(mode);
+                }
+            },
+            cx,
+        );
     }
 
     /// Adds `country` to the filter or takes it out; `None` clears it.
     fn toggle_country(&mut self, country: Option<Country>, cx: &mut Context<Self>) {
-        match country {
-            None => self.filter.countries.clear(),
-            Some(c) => match self.filter.countries.iter().position(|x| *x == c) {
-                Some(at) => {
-                    self.filter.countries.remove(at);
-                }
-                None => self.filter.countries.push(c),
+        self.set_filters(
+            |f| match country {
+                None => f.countries.clear(),
+                Some(c) => match f.countries.iter().position(|x| *x == c) {
+                    Some(at) => {
+                        f.countries.remove(at);
+                    }
+                    None => f.countries.push(c),
+                },
             },
-        }
-        self.prefs.countries = self
-            .filter
-            .countries
-            .iter()
-            .map(|c| c.code().to_owned())
-            .collect();
+            cx,
+        );
+    }
+
+    fn set_filters(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
+        f(&mut self.filter);
+        self.prefs.set_server_filters(&self.filter);
         self.prefs.save();
         self.rebuild_servers();
         cx.notify();
     }
 
-    fn set_filters(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
-        f(&mut self.filter);
-        self.prefs.hide_empty = self.filter.hide_empty;
-        self.prefs.hide_full = self.filter.hide_full;
-        self.prefs.hide_password = self.filter.hide_password;
-        self.prefs.max_ping = self.filter.max_ping;
-        self.prefs.save();
-        self.rebuild_servers();
-        cx.notify();
+    fn reset_server_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.filter.search.is_empty() {
+            self.server_search
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.set_filters(|f| *f = servers::Filter::default(), cx);
     }
 
     fn edit_ping_limit(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -677,7 +672,7 @@ impl QzApp {
                         h_flex()
                             // Wrap before the buttons crowd out the search hint.
                             .flex_auto()
-                            .flex_basis(sc(290.))
+                            .flex_basis(sc(326.))
                             .min_w_0()
                             .gap_2()
                             .child(
@@ -718,6 +713,20 @@ impl QzApp {
                                     }))
                             })
                             .child(flags)
+                            .child(
+                                Button::new("reset-server-filters")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::FunnelX)
+                                    .tooltip(tr!(
+                                        "Reset all filters and search",
+                                        "Сбросить все фильтры и поиск"
+                                    ))
+                                    .disabled(self.filter == servers::Filter::default())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reset_server_filters(window, cx);
+                                    })),
+                            )
                             .child(
                                 Button::new("refresh-servers")
                                     .small()
@@ -1100,6 +1109,127 @@ impl QzApp {
             )
     }
 
+    fn copy_server_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        self.notify_info(tr!(
+            format!("Copied: {text}"),
+            format!("Скопировано: {text}")
+        ));
+        cx.notify();
+    }
+
+    /// Bind actions to the clicked address. The list can reorder while
+    /// Steam is answering, and the card may belong to a different server.
+    fn server_menu(
+        &self,
+        server: Server,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static + use<>
+    {
+        let addr = server.addr;
+        let favorite = self.favorites.contains(&addr);
+        let mine = self.my_server(addr).is_some();
+        let client = self.prefs.game_client;
+        let weak = cx.entity().downgrade();
+        move |menu, _, _| {
+            let action = |label: &'static str,
+                          run: fn(&mut QzApp, SocketAddrV4, &mut Window, &mut Context<QzApp>)| {
+                let weak = weak.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    weak.update(cx, |app, cx| run(app, addr, window, cx)).ok();
+                })
+            };
+            let copy = |label: &'static str, text: String| {
+                let weak = weak.clone();
+                PopupMenuItem::new(label)
+                    .icon(IconName::Copy)
+                    .on_click(move |_, _, cx| {
+                        weak.update(cx, |app, cx| app.copy_server_text(&text, cx))
+                            .ok();
+                    })
+            };
+            let name = server.plain_name();
+            menu.label(addr.to_string())
+                .item(
+                    action(
+                        tr!("Connect", "Подключиться"),
+                        |app, addr, _, cx| app.play(Some(addr), cx),
+                    )
+                    .icon(IconName::Play),
+                )
+                .when(client == GameClient::QuakeZero, |menu| {
+                    menu.item(
+                        PopupMenuItem::new(tr!("Open in Steam", "Открыть в Steam"))
+                            .icon(IconName::ExternalLink)
+                            .on_click(move |_, _, _| {
+                                crate::win::shell_open(steam::launch_uri(Some(addr)))
+                            }),
+                    )
+                })
+                .item(
+                    action(
+                        tr!("Server details", "Карточка сервера"),
+                        |app, addr, _, cx| app.select_server(addr, cx),
+                    )
+                    .icon(IconName::Info),
+                )
+                .item(
+                    action(
+                        tr!("Refresh server", "Обновить сервер"),
+                        |app, addr, _, cx| app.query_server(addr, cx),
+                    )
+                    .icon(IconName::RefreshCw),
+                )
+                .item(
+                    action(
+                        if favorite {
+                            tr!("Remove from the favourites", "Убрать из избранного")
+                        } else {
+                            tr!("Add to the favourites", "Добавить в избранное")
+                        },
+                        |app, addr, _, cx| app.toggle_favorite(addr, cx),
+                    )
+                    .icon(q_mark(favorite)),
+                )
+                .separator()
+                .when(!name.trim().is_empty(), |menu| {
+                    menu.item(copy(
+                        tr!("Copy the server name", "Скопировать имя сервера"),
+                        name,
+                    ))
+                })
+                .item(copy(
+                    tr!("Copy the address", "Скопировать адрес"),
+                    addr.to_string(),
+                ))
+                .item(copy(
+                    tr!("Copy the connect command", "Скопировать команду connect"),
+                    format!("connect {addr}"),
+                ))
+                .separator()
+                .when(mine, |menu| {
+                    menu.item(
+                        action(
+                            tr!("Open RCON console", "Открыть консоль RCON"),
+                            |app, addr, _, cx| app.open_console(addr, cx),
+                        )
+                        .icon(IconName::SquareTerminal),
+                    )
+                })
+                .item(
+                    action(
+                        if mine {
+                            tr!("Address and password…", "Адрес и пароль…")
+                        } else {
+                            tr!("Add to my servers…", "Добавить в мои серверы…")
+                        },
+                        |app, addr, window, cx| app.open_server_form(Some(addr), window, cx),
+                    )
+                    .icon(IconName::KeyRound),
+                )
+        }
+    }
+
     fn render_server_row(
         &mut self,
         row: usize,
@@ -1122,7 +1252,7 @@ impl QzApp {
         let unreachable = server.ping.is_none();
         let compact = self.servers_compact;
         h_flex()
-            .id(("server", row))
+            .id(SharedString::from(format!("server-{addr}")))
             .relative()
             .w_full()
             .h(sc(ROW_HEIGHT))
@@ -1298,6 +1428,7 @@ impl QzApp {
                     this.select_server(addr, cx);
                 }
             }))
+            .context_menu(self.server_menu(server, cx))
             .into_any_element()
     }
 
@@ -1582,12 +1713,7 @@ impl QzApp {
                 .icon(IconName::Copy)
                 .tooltip(tooltip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                    this.notify_info(tr!(
-                        format!("Copied: {text}"),
-                        format!("Скопировано: {text}")
-                    ));
-                    cx.notify();
+                    this.copy_server_text(&text, cx);
                 }))
         };
         let name = server.plain_name();
@@ -1715,7 +1841,7 @@ impl QzApp {
                             )
                             .child(copy_button(
                                 "copy-addr",
-                                tr!("Copy the address", "Скопировать адрес"),
+                                tr!("Copy the connect command", "Скопировать команду connect"),
                                 format!("connect {addr}"),
                             ))
                             .when(self.prefs.game_client == GameClient::QuakeZero, |d| {

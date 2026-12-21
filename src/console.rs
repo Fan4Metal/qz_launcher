@@ -684,7 +684,7 @@ impl QzApp {
     }
 
     /// The large console of an own server, connected if it was not.
-    fn open_console(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+    pub(crate) fn open_console(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
         if self.selected_server != Some(addr) {
             self.select_server(addr, cx);
         }

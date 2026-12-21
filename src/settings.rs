@@ -247,6 +247,20 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// Search only lives in the current window.
+    pub fn set_server_filters(&mut self, filter: &crate::servers::Filter) {
+        self.modes = filter.modes.iter().map(|m| m.short().to_owned()).collect();
+        self.countries = filter
+            .countries
+            .iter()
+            .map(|c| c.code().to_owned())
+            .collect();
+        self.hide_empty = filter.hide_empty;
+        self.hide_full = filter.hide_full;
+        self.hide_password = filter.hide_password;
+        self.max_ping = filter.max_ping;
+    }
+
     /// The settings file; the defaults when there is none or it is broken.
     pub fn load() -> Self {
         let Some(file) = location().file.as_ref() else {
@@ -407,6 +421,33 @@ mod tests {
             "dark"
         );
         assert!(Prefs::parse("{ not json").is_none());
+    }
+
+    #[test]
+    fn resetting_server_filters_preserves_the_tab_sort_and_favorites() {
+        use crate::servers::{Filter, Mode, SortKey};
+        let mut prefs = Prefs {
+            server_tab: ServerTab::Favorites,
+            sort: SortKey::Ping,
+            sort_reverse: true,
+            favorites: vec!["1.2.3.4:27960".into()],
+            ..Prefs::default()
+        };
+        let before = prefs.clone();
+        prefs.set_server_filters(&Filter {
+            search: "bloodrun".into(),
+            modes: vec![Mode::Duel],
+            countries: vec![crate::geo::Country::parse("RU").unwrap()],
+            hide_empty: true,
+            hide_full: true,
+            hide_password: true,
+            max_ping: Some(80),
+        });
+        assert_eq!(prefs.max_ping, Some(80));
+        assert!(!prefs.modes.is_empty() && !prefs.countries.is_empty());
+        assert!(prefs.hide_empty && prefs.hide_full && prefs.hide_password);
+        prefs.set_server_filters(&Filter::default());
+        assert_eq!(prefs, before);
     }
 
     #[test]
