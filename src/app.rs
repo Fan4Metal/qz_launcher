@@ -34,7 +34,7 @@ use crate::releases::{self, Release};
 use crate::scheme::Scheme;
 use crate::self_update;
 use crate::servers::{Filter, Mode, Server, SortKey};
-use crate::settings::{Page, Placement, Prefs, Renderer};
+use crate::settings::{GameClient, Page, Placement, Prefs, Renderer};
 use crate::settings_view::SettingsView;
 use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
@@ -679,9 +679,23 @@ impl QzApp {
         });
     }
 
-    /// Starts the game with `args`.
-    pub fn play(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
-        self.start_game(args, false, cx);
+    /// Play and both ways of joining a server use the client on the card.
+    pub fn play(&mut self, server: Option<SocketAddrV4>, cx: &mut Context<Self>) {
+        match self.prefs.game_client {
+            GameClient::QuakeLive => crate::win::shell_open(steam::launch_uri(server)),
+            GameClient::QuakeZero => {
+                let args = match server {
+                    Some(addr) => vec!["+connect".into(), addr.to_string()],
+                    None => Vec::new(),
+                };
+                self.start_game(args, false, cx);
+            }
+        }
+    }
+
+    /// Configs and demos come from Quake Zero's baseqz folder.
+    pub fn play_config_file(&mut self, name: String, cx: &mut Context<Self>) {
+        self.start_game(vec!["+exec".into(), name], false, cx);
     }
 
     /// Plays the demo `name` with the demos' own options.
@@ -888,6 +902,7 @@ impl QzApp {
         self.prefs.light_theme = defaults.light_theme;
         self.prefs.dark_theme = defaults.dark_theme;
         self.set_theme(ThemePref::from_name(&defaults.theme), window, cx);
+        self.prefs.game_client = defaults.game_client;
         self.prefs.renderer = defaults.renderer;
         self.prefs.game_args = defaults.game_args;
         self.prefs.demo_window = defaults.demo_window;
@@ -1319,22 +1334,51 @@ impl QzApp {
             .child(self.render_game_card(palette, cx))
     }
 
-    /// Quake Zero's settings and launch, plus a separate Steam launch.
+    /// One Play button for the selected client. Only Quake Zero has
+    /// a local installation and renderer managed by the launcher.
     fn render_game_card(
         &mut self,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let client = self.prefs.game_client;
+        let zero = client == GameClient::QuakeZero;
+        let app = cx.entity().downgrade();
+        let client_menu = Button::new("game-client")
+            .ghost()
+            .small()
+            .compact()
+            .font_weight(FontWeight::SEMIBOLD)
+            .label(client.name())
+            .dropdown_caret(true)
+            .tooltip(tr!("Switch game client", "Сменить клиент игры"))
+            .dropdown_menu(move |menu, _, _| {
+                [GameClient::QuakeZero, GameClient::QuakeLive]
+                    .into_iter()
+                    .fold(menu, |menu, choice| {
+                        let app = app.clone();
+                        menu.item(
+                            PopupMenuItem::new(choice.name())
+                                .checked(choice == client)
+                                .on_click(move |_, _, cx| {
+                                    app.update(cx, |this, cx| {
+                                        this.prefs.game_client = choice;
+                                        this.prefs.save();
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }),
+                        )
+                    })
+            });
         let renderer = self.prefs.renderer;
-        let has_game = self.install.as_ref().is_some_and(Install::has_game);
+        let install = self.install.as_ref().filter(|_| zero);
+        let has_game = install.is_some_and(Install::has_game);
         let version = self.installed_version.clone();
         let update = self.available_update().map(|r| r.version().to_owned());
-        let dir = self.install.as_ref().map(|i| i.dir.clone());
+        let dir = install.map(|i| i.dir.clone());
         let weak = cx.entity().downgrade();
-        let missing_data = self
-            .install
-            .as_ref()
-            .is_some_and(|i| i.has_game() && !i.has_data());
+        let missing_data = has_game && install.is_some_and(|i| !i.has_data());
 
         let renderer_button =
             |id: &'static str, label: &'static str, r: Renderer, cx: &mut Context<Self>| {
@@ -1344,54 +1388,58 @@ impl QzApp {
                 b.on_click(cx.listener(move |this, _, _, cx| this.set_renderer(r, cx)))
             };
 
-        let status: AnyElement = if self.finding {
-            div()
-                .text_xs()
-                .text_color(palette.ink3)
-                .child(tr!("Looking for the game…", "Ищем игру…"))
-                .into_any_element()
-        } else if dir.is_none() {
-            v_flex()
-                .gap_2()
-                .child(div().text_xs().text_color(palette.ink2).child(tr!(
-                    "The game's folder was not found",
-                    "Папка игры не найдена"
-                )))
-                .child(
-                    Button::new("choose-dir")
-                        .small()
-                        .outline()
-                        .icon(IconName::FolderOpen)
-                        .label(tr!("Choose a folder…", "Выбрать папку…"))
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
-                )
-                .into_any_element()
-        } else {
-            let text = match &version {
-                Some(v) => v.clone(),
-                None if has_game => tr!("version unknown", "версия неизвестна").into(),
-                None => tr!("not installed", "не установлена").into(),
-            };
-            h_flex()
-                .gap_1p5()
-                .text_xs()
-                .text_color(palette.ink2)
-                .child(text)
-                .children(update.map(|v| {
-                    div()
-                        .id("update-pill")
-                        .px_1p5()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(palette.tint(palette.accent))
-                        .text_color(palette.accent)
-                        .child(tr!(format!("↑ {v}"), format!("↑ {v}")))
-                        .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Updates, cx)))
-                }))
-                .into_any_element()
-        };
+        let status = zero.then(|| {
+            if self.finding {
+                div()
+                    .text_xs()
+                    .text_color(palette.ink3)
+                    .child(tr!("Looking for the game…", "Ищем игру…"))
+                    .into_any_element()
+            } else if dir.is_none() {
+                v_flex()
+                    .gap_2()
+                    .child(div().text_xs().text_color(palette.ink2).child(tr!(
+                        "The game's folder was not found",
+                        "Папка игры не найдена"
+                    )))
+                    .child(
+                        Button::new("choose-dir")
+                            .small()
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .label(tr!("Choose a folder…", "Выбрать папку…"))
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
+                    )
+                    .into_any_element()
+            } else {
+                let text = match &version {
+                    Some(v) => v.clone(),
+                    None if has_game => tr!("version unknown", "версия неизвестна").into(),
+                    None => tr!("not installed", "не установлена").into(),
+                };
+                h_flex()
+                    .gap_1p5()
+                    .text_xs()
+                    .text_color(palette.ink2)
+                    .child(text)
+                    .children(update.map(|v| {
+                        div()
+                            .id("update-pill")
+                            .px_1p5()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(palette.tint(palette.accent))
+                            .text_color(palette.accent)
+                            .child(tr!(format!("↑ {v}"), format!("↑ {v}")))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.set_page(Page::Updates, cx)),
+                            )
+                    }))
+                    .into_any_element()
+            }
+        });
 
-        let play_enabled = has_game && self.update.is_none();
+        let play_enabled = !zero || (has_game && self.update.is_none());
         let play = h_flex()
             .id("play")
             .h(sc(46.))
@@ -1416,7 +1464,7 @@ impl QzApp {
                     .shadow_md()
                     .hover(|d| d.opacity(0.92))
                     .active(|d| d.opacity(0.8))
-                    .on_click(cx.listener(|this, _, _, cx| this.play(Vec::new(), cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.play(None, cx)))
             })
             .when(!play_enabled, |d| d.bg(palette.idle.opacity(0.35)))
             .child(gpui_kit::component::Icon::new(IconName::Play).size(px(18.)))
@@ -1434,15 +1482,10 @@ impl QzApp {
                     .justify_between()
                     .child(
                         v_flex()
+                            .items_start()
                             .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(palette.ink)
-                                    .child("Quake Zero"),
-                            )
-                            .child(status),
+                            .child(client_menu)
+                            .children(status),
                     )
                     .when_some(dir, |d, dir| {
                         let open = dir.clone();
@@ -1488,29 +1531,18 @@ impl QzApp {
                     "В baseqz нет pak00.pk3 из Quake Live"
                 )))
             })
-            .child(
-                h_flex()
-                    .gap_1()
-                    .p_0p5()
-                    .rounded(px(7.))
-                    .bg(palette.hover)
-                    .child(renderer_button("vulkan", "Vulkan", Renderer::Vulkan, cx))
-                    .child(renderer_button("opengl", "OpenGL", Renderer::OpenGl, cx)),
-            )
+            .when(zero, |d| {
+                d.child(
+                    h_flex()
+                        .gap_1()
+                        .p_0p5()
+                        .rounded(px(7.))
+                        .bg(palette.hover)
+                        .child(renderer_button("vulkan", "Vulkan", Renderer::Vulkan, cx))
+                        .child(renderer_button("opengl", "OpenGL", Renderer::OpenGl, cx)),
+                )
+            })
             .child(play)
-            .child(
-                Button::new("play-steam")
-                    .small()
-                    .outline()
-                    .w_full()
-                    .icon(IconName::ExternalLink)
-                    .label(tr!("Quake Live on Steam", "Quake Live в Steam"))
-                    .tooltip(tr!(
-                        "Launch Quake Live through Steam",
-                        "Запустить Quake Live через Steam"
-                    ))
-                    .on_click(|_, _, _| crate::win::shell_open(steam::launch_uri(None))),
-            )
     }
 }
 

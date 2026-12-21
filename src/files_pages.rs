@@ -1222,10 +1222,7 @@ impl QzApp {
                                             let exec = exec.clone();
                                             move |this, _, _, cx| {
                                                 if this.save_config(cx) {
-                                                    this.play(
-                                                        vec!["+exec".into(), exec.clone()],
-                                                        cx,
-                                                    )
+                                                    this.play_config_file(exec.clone(), cx)
                                                 }
                                             }
                                         })),

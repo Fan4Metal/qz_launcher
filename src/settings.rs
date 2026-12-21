@@ -100,7 +100,25 @@ impl SettingsPage {
     ];
 }
 
-/// Which renderer the game starts with.
+/// The client used by Play and by the server list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameClient {
+    #[default]
+    QuakeZero,
+    QuakeLive,
+}
+
+impl GameClient {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::QuakeZero => "Quake Zero",
+            Self::QuakeLive => "Quake Live (Steam)",
+        }
+    }
+}
+
+/// Which renderer Quake Zero starts with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Renderer {
@@ -133,6 +151,7 @@ pub struct Prefs {
     pub font_size: u32,
     /// The game's folder (with `bin` and `baseqz`); empty until found or chosen.
     pub game_dir: String,
+    pub game_client: GameClient,
     pub renderer: Renderer,
     /// Offer preview releases ("experimental") as updates.
     pub experimental: bool,
@@ -191,6 +210,7 @@ impl Default for Prefs {
             language: "system".into(),
             font_size: crate::theme::DEFAULT_FONT,
             game_dir: String::new(),
+            game_client: GameClient::default(),
             renderer: Renderer::Vulkan,
             experimental: false,
             favorites: Vec::new(),
@@ -361,6 +381,7 @@ mod tests {
         let prefs: Prefs = serde_json::from_str(r#"{"theme":"dark","page":"demos"}"#).unwrap();
         assert_eq!(prefs.theme, "dark");
         assert_eq!(prefs.page, Page::Demos);
+        assert_eq!(prefs.game_client, GameClient::QuakeZero);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
     }
@@ -385,6 +406,7 @@ mod tests {
     fn round_trips() {
         let prefs = Prefs {
             favorites: vec!["1.2.3.4:27960".into()],
+            game_client: GameClient::QuakeLive,
             renderer: Renderer::OpenGl,
             ..Prefs::default()
         };

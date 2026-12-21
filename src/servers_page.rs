@@ -19,6 +19,7 @@ use crate::app::{Load, Msg, QzApp, ServerTab};
 use crate::flags;
 use crate::geo::Country;
 use crate::servers::{self, Mode, Server, SortKey, Source, play_time};
+use crate::settings::GameClient;
 use crate::steam;
 use crate::theme::{self, Palette, q_mark, sc};
 
@@ -319,10 +320,6 @@ impl QzApp {
                 }
             });
         }
-    }
-
-    pub fn connect(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
-        self.play(vec!["+connect".into(), addr.to_string()], cx);
     }
 
     fn add_favorite_from_search(&mut self, cx: &mut Context<Self>) {
@@ -1157,7 +1154,7 @@ impl QzApp {
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 if event.click_count() >= 2 {
-                    this.connect(addr, cx);
+                    this.play(Some(addr), cx);
                 } else {
                     this.select_server(addr, cx);
                 }
@@ -1582,16 +1579,16 @@ impl QzApp {
                                 tr!("Copy the address", "Скопировать адрес"),
                                 format!("connect {addr}"),
                             ))
-                            .child(
-                                Button::new("steam-join")
+                            .when(self.prefs.game_client == GameClient::QuakeZero, |d| {
+                                d.child(Button::new("steam-join")
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::ExternalLink)
                                     .tooltip(tr!("Open in Steam", "Открыть в Steam"))
                                     .on_click(move |_, _, _| {
                                         crate::win::shell_open(steam::launch_uri(Some(addr)));
-                                    }),
-                            ),
+                                    }))
+                            }),
                     )
                     .child(
                         h_flex()
@@ -1602,8 +1599,9 @@ impl QzApp {
                                     .flex_1()
                                     .icon(IconName::Play)
                                     .label(tr!("Connect", "Подключиться"))
+                                    .tooltip(self.prefs.game_client.name())
                                     .on_click(
-                                        cx.listener(move |this, _, _, cx| this.connect(addr, cx)),
+                                        cx.listener(move |this, _, _, cx| this.play(Some(addr), cx)),
                                     ),
                             )
                             .child(
