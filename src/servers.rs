@@ -350,9 +350,13 @@ pub struct Filter {
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
+    /// Inclusive limit in milliseconds. An unmeasured server cannot meet it.
+    pub max_ping: Option<u32>,
 }
 
 impl Filter {
+    pub const PING_RANGE: std::ops::RangeInclusive<u32> = 1..=125;
+
     pub fn accepts(&self, server: &Server) -> bool {
         if self.hide_empty && server.humans() == 0 {
             return false;
@@ -361,6 +365,11 @@ impl Filter {
             return false;
         }
         if self.hide_password && server.password {
+            return false;
+        }
+        if let Some(max) = self.max_ping
+            && server.ping.is_none_or(|ping| ping > max)
+        {
             return false;
         }
         if !self.modes.is_empty() && !self.modes.contains(&server.mode().group()) {
@@ -524,6 +533,30 @@ mod tests {
         assert!(f.accepts(&s));
         s.players = 0;
         f.hide_empty = true;
+        assert!(!f.accepts(&s));
+    }
+
+    #[test]
+    fn ping_limit_is_inclusive_and_requires_a_measurement() {
+        assert!(!Filter::PING_RANGE.contains(&0));
+        assert!(Filter::PING_RANGE.contains(&1));
+        assert!(Filter::PING_RANGE.contains(&125));
+        assert!(!Filter::PING_RANGE.contains(&126));
+        let mut f = Filter::default();
+        let mut s = server("Arena", 3, None);
+        assert!(f.accepts(&s));
+        f.max_ping = Some(80);
+        assert!(!f.accepts(&s));
+        for ping in [0, 79, 80, 81, 200] {
+            s.ping = Some(ping);
+            assert_eq!(f.accepts(&s), ping <= 80);
+        }
+        f.max_ping = None;
+        assert!(f.accepts(&s));
+        f.max_ping = Some(125);
+        s.ping = Some(125);
+        assert!(f.accepts(&s));
+        f.search = "duel".into();
         assert!(!f.accepts(&s));
     }
 

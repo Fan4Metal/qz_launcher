@@ -50,6 +50,8 @@ The server list comes from the running Steam client: Valve's public master serve
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. Some servers pass most of their bots off as players; for the favourites, the own servers and the chosen one, the launcher also counts the names that begin with `(Bot)`. The numbers on the mode and country filters count the servers with real players.
 
+On the **All** tab, open **Filters → Maximum ping**. Choose 25, 50, 75, 80, 100 or 125 ms or enter a whole number from 1 to 125. A limit of 80 ms shows only servers with a measured ping of 80 ms or less. Click **×** beside the limit or choose **No limit** to clear the filter.
+
 The country row shows the countries with the most servers that have players, as many as fit in one line (up to ten); **More** lists every country of the list with its servers (and those with players), and **×** shows all countries again. Several modes and several countries can be chosen at once. The filters, the tab (all servers, favourites or my servers) and the sort column are kept between runs. The search also finds a country by its name. When the list is narrow (a small window with a server's card open), the map column is left out and the country is shown by its flag; the map is on the card.
 
 <details><summary>Where the data comes from</summary>

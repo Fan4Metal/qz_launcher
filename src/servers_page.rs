@@ -7,11 +7,11 @@ use std::net::SocketAddrV4;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -26,6 +26,40 @@ use crate::theme::{self, Palette, q_mark, sc};
 const ROW_HEIGHT: f32 = 38.;
 /// The server card's width, at 14 px (see `theme::sc`).
 const CARD_WIDTH: f32 = 330.;
+const PING_LIMITS: [u32; 6] = [25, 50, 75, 80, 100, 125];
+
+fn ping_limit_label(ms: u32) -> String {
+    tr!(format!("Ping ≤ {ms} ms"), format!("Пинг ≤ {ms} мс"))
+}
+
+fn ping_limit_menu(mut menu: PopupMenu, current: Option<u32>, app: WeakEntity<QzApp>) -> PopupMenu {
+    let choice = |label: String, limit: Option<u32>| {
+        let app = app.clone();
+        PopupMenuItem::new(label)
+            .checked(current == limit)
+            .on_click(move |_, _, cx| {
+                app.update(cx, |this, cx| this.set_filters(|f| f.max_ping = limit, cx))
+                    .ok();
+            })
+    };
+    menu = menu
+        .item(choice(tr!("No limit", "Без ограничения").into(), None))
+        .separator();
+    for ms in PING_LIMITS {
+        menu = menu.item(choice(
+            tr!(format!("{ms} ms"), format!("{ms} мс")),
+            Some(ms),
+        ));
+    }
+    menu.separator().item(
+        PopupMenuItem::new(tr!("Custom limit…", "Свой предел…"))
+            .checked(current.is_some_and(|ms| !PING_LIMITS.contains(&ms)))
+            .on_click(move |_, window, cx| {
+                app.update(cx, |this, cx| this.edit_ping_limit(window, cx))
+                    .ok();
+            }),
+    )
+}
 
 /// A name in Quake's colours, on one line.
 pub fn quake_text(text: &str, palette: &Palette) -> StyledText {
@@ -257,14 +291,85 @@ impl QzApp {
         cx.notify();
     }
 
-    fn set_flags(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
+    fn set_filters(&mut self, f: impl FnOnce(&mut servers::Filter), cx: &mut Context<Self>) {
         f(&mut self.filter);
         self.prefs.hide_empty = self.filter.hide_empty;
         self.prefs.hide_full = self.filter.hide_full;
         self.prefs.hide_password = self.filter.hide_password;
+        self.prefs.max_ping = self.filter.max_ping;
         self.prefs.save();
         self.rebuild_servers();
         cx.notify();
+    }
+
+    fn edit_ping_limit(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self
+            .filter
+            .max_ping
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(value)
+                .placeholder("80")
+        });
+        let field = input.clone();
+        let weak = cx.entity().downgrade();
+        let invalid = std::rc::Rc::new(std::cell::Cell::new(false));
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            let (field, weak, invalid) = (field.clone(), weak.clone(), invalid.clone());
+            let palette = Palette::get(cx);
+            alert
+                .width(sc(320.))
+                .title(tr!("Maximum ping", "Максимальный пинг"))
+                .child(
+                    v_flex()
+                        .gap_1p5()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(div().flex_1().min_w_0().child(Input::new(&field)))
+                                .child(tr!("ms", "мс")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if invalid.get() {
+                                    palette.bad
+                                } else {
+                                    palette.ink2
+                                })
+                                .child(tr!(
+                                    "Enter a whole number from 1 to 125.",
+                                    "Введите целое число от 1 до 125."
+                                )),
+                        ),
+                )
+                .confirm()
+                .ok_text(tr!("Apply", "Применить"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .on_ok(move |_, window, cx| {
+                    let Some(ms) = field
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|ms| servers::Filter::PING_RANGE.contains(ms))
+                    else {
+                        invalid.set(true);
+                        field.update(cx, |input, cx| input.focus(window, cx));
+                        window.refresh();
+                        return false;
+                    };
+                    weak.update(cx, |this, cx| {
+                        this.set_filters(|f| f.max_ping = Some(ms), cx)
+                    })
+                    .ok();
+                    true
+                })
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
     }
 
     pub fn save_favorites(&mut self) {
@@ -415,7 +520,7 @@ impl QzApp {
                 *counts.entry(s.mode().group()).or_insert(0u32) += 1;
             }
         }
-        let chips: Vec<AnyElement> = Mode::FILTER
+        let mut chips: Vec<AnyElement> = Mode::FILTER
             .iter()
             .map(|&mode| {
                 let on = self.filter.modes.contains(&mode);
@@ -458,6 +563,28 @@ impl QzApp {
             })
             .collect();
 
+        if let Some(ms) = self.filter.max_ping {
+            chips.push(
+                h_flex()
+                    .id("clear-ping-limit")
+                    .h(px(26.))
+                    .px_2p5()
+                    .gap_1()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_xs()
+                    .border_1()
+                    .border_color(palette.accent)
+                    .bg(palette.tint(palette.accent))
+                    .text_color(palette.accent)
+                    .child(ping_limit_label(ms))
+                    .child(Icon::new(IconName::X).size(sc(12.)))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_filters(|f| f.max_ping = None, cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
         let country_row = self.render_country_row(palette, cx);
 
         let filter = self.filter.clone();
@@ -467,13 +594,13 @@ impl QzApp {
             .ghost()
             .icon(IconName::SlidersHorizontal)
             .tooltip(tr!("Filters", "Фильтры"))
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, window, cx| {
                 let item = |label: &'static str, checked: bool, f: fn(&mut servers::Filter)| {
                     let w = weak.clone();
                     PopupMenuItem::new(label)
                         .checked(checked)
                         .on_click(move |_, _, cx| {
-                            w.update(cx, |this, cx| this.set_flags(f, cx)).ok();
+                            w.update(cx, |this, cx| this.set_filters(f, cx)).ok();
                         })
                 };
                 menu.item(item(
@@ -491,6 +618,17 @@ impl QzApp {
                     filter.hide_password,
                     |f| f.hide_password = !f.hide_password,
                 ))
+                .when(tab == ServerTab::All, |menu| {
+                    let app = weak.clone();
+                    let current = filter.max_ping;
+                    let label = current
+                        .map(ping_limit_label)
+                        .unwrap_or_else(|| tr!("Maximum ping", "Максимальный пинг").to_owned());
+                    menu.separator()
+                        .submenu(label, window, cx, move |menu, _, _| {
+                            ping_limit_menu(menu, current, app.clone())
+                        })
+                })
             });
 
         let toolbar = v_flex()

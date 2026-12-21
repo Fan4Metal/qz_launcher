@@ -350,6 +350,7 @@ impl QzApp {
             hide_empty: prefs.hide_empty,
             hide_full: prefs.hide_full,
             hide_password: prefs.hide_password,
+            max_ping: prefs.max_ping.filter(|ms| Filter::PING_RANGE.contains(ms)),
         };
         let favorites = prefs
             .favorites

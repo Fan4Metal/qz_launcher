@@ -183,6 +183,7 @@ pub struct Prefs {
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
+    pub max_ping: Option<u32>,
     /// The modes of the server filter, by short name; empty shows all.
     pub modes: Vec<String>,
     /// The countries of the server filter, by ISO code; empty shows all.
@@ -231,6 +232,7 @@ impl Default for Prefs {
             hide_empty: false,
             hide_full: false,
             hide_password: false,
+            max_ping: None,
             modes: Vec::new(),
             countries: Vec::new(),
             mini_console: true,
@@ -386,6 +388,7 @@ mod tests {
         assert_eq!(prefs.page, Page::Demos);
         assert_eq!(prefs.game_client, GameClient::QuakeZero);
         assert!(prefs.console_timestamps);
+        assert_eq!(prefs.max_ping, None);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
     }
@@ -412,6 +415,7 @@ mod tests {
             favorites: vec!["1.2.3.4:27960".into()],
             game_client: GameClient::QuakeLive,
             console_timestamps: false,
+            max_ping: Some(80),
             renderer: Renderer::OpenGl,
             ..Prefs::default()
         };
