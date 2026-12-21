@@ -537,11 +537,13 @@ impl QzApp {
                     )
                     .child(
                         h_flex()
-                            .flex_1()
-                            .min_w(sc(220.))
+                            // Wrap before the buttons crowd out the search hint.
+                            .flex_auto()
+                            .flex_basis(sc(290.))
+                            .min_w_0()
                             .gap_2()
                             .child(
-                                div().flex_1().max_w(sc(320.)).child(
+                                div().flex_1().min_w_0().max_w(sc(360.)).mr_auto().child(
                                     Input::new(&self.server_search)
                                         .small()
                                         .prefix(
@@ -552,7 +554,6 @@ impl QzApp {
                                         .cleanable(true),
                                 ),
                             )
-                            .child(div().flex_1())
                             .child(if tab == ServerTab::Mine {
                                 Button::new("add-mine")
                                     .small()
