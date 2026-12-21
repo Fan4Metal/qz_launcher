@@ -194,7 +194,13 @@ impl Session {
         let Some((client, _)) = &self.client else {
             return false;
         };
-        client.send(command);
+        // Expand minqlx shorthand only on the wire. Keep the user's input
+        // in the console and history, including when a command is recalled.
+        if command.starts_with('!') {
+            client.send(&format!("qlx {command}"));
+        } else {
+            client.send(command);
+        }
         self.asked = true;
         self.show_command(command);
         true
@@ -869,6 +875,45 @@ mod tests {
         // The user's own is shown.
         s.apply(lines(&list), SHOW, t0 + QUIET);
         assert_eq!(s.console.len(), shown + 1);
+    }
+
+    #[test]
+    fn minqlx_shorthand_expands_only_on_the_wire() {
+        use crate::rcon::zmtp;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut s = Session::default();
+        s.connect(
+            "127.0.0.1".into(),
+            listener.local_addr().unwrap().port(),
+            "pw".into(),
+            Arc::new(|_| {}),
+            1,
+        );
+        assert!(s.send("!info 3"));
+        assert_eq!(s.history_step(true).as_deref(), Some("!info 3"));
+        assert_eq!(texts(&s).last().unwrap(), "› !info 3");
+
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        zmtp::tests::serve_plain(&mut peer, |_, p| p == "pw", false).unwrap();
+        for expected in ["register", "players", "qlx !info 3"] {
+            assert_eq!(
+                zmtp::read_message(&mut peer).unwrap(),
+                [expected.as_bytes()]
+            );
+        }
+        for (input, expected) in [
+            ("!time", "qlx !time"),
+            ("qlx !id", "qlx !id"),
+            ("say !time", "say !time"),
+            ("status", "status"),
+        ] {
+            assert!(s.send(input));
+            assert_eq!(
+                zmtp::read_message(&mut peer).unwrap(),
+                [expected.as_bytes()]
+            );
+        }
     }
 
     #[test]
