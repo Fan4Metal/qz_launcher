@@ -72,12 +72,23 @@ actions!(
 
 /// The key context of the app's view.
 pub const CONTEXT: &str = "QzLauncher";
+pub const SERVERS_CONTEXT: &str = "QzServers";
 /// An RCON console's output, where Ctrl+C copies the selection.
 pub const CONSOLE_CONTEXT: &str = "QzConsole";
 pub const FULL_CONSOLE_CONTEXT: &str = "QzFullConsole";
 
-fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
+// The root owns focus before the user clicks into a list or console.
+fn page_keys(page: settings::Page) -> KeyContext {
+    let mut keys = KeyContext::default();
+    keys.add(CONTEXT);
+    if page == settings::Page::Servers {
+        keys.add(SERVERS_CONTEXT);
+    }
+    keys
+}
+
+fn launcher_keys() -> Vec<KeyBinding> {
+    vec![
         KeyBinding::new("f1", About, Some(CONTEXT)),
         KeyBinding::new("ctrl-,", OpenSettings, Some(CONTEXT)),
         KeyBinding::new("f5", Refresh, Some(CONTEXT)),
@@ -89,7 +100,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new(
             "ctrl-f",
             gpui_kit::component::input::Search,
-            Some(FULL_CONSOLE_CONTEXT),
+            Some(SERVERS_CONTEXT),
         ),
         KeyBinding::new(
             "escape",
@@ -106,7 +117,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-2", GoUpdates, Some(CONTEXT)),
         KeyBinding::new("ctrl-3", GoDemos, Some(CONTEXT)),
         KeyBinding::new("ctrl-4", GoConfigs, Some(CONTEXT)),
-    ]);
+    ]
 }
 
 /// `--servers [favorites]`: prints a Steam server list, to check it
@@ -208,7 +219,7 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            bind_keys(cx);
+            cx.bind_keys(launcher_keys());
 
             let bounds = match prefs.window {
                 Some(p) if p.width >= 900.0 && p.height >= 560.0 => {
@@ -242,4 +253,27 @@ fn main() {
             })
             .detach_and_log_err(cx);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CONSOLE_CONTEXT, FULL_CONSOLE_CONTEXT, launcher_keys, page_keys, settings::Page};
+    use gpui_kit::{KeyContext, Keymap, Keystroke};
+
+    #[test]
+    fn find_is_bound_only_on_servers_with_or_without_console_focus() {
+        let keymap = Keymap::new(launcher_keys());
+        let find = [Keystroke::parse("ctrl-f").unwrap()];
+        let bound =
+            |contexts: &[KeyContext]| !keymap.bindings_for_input(&find, contexts).0.is_empty();
+        for page in Page::ALL {
+            assert_eq!(bound(&[page_keys(page)]), page == Page::Servers);
+        }
+        for child in ["Input", CONSOLE_CONTEXT, FULL_CONSOLE_CONTEXT] {
+            assert!(bound(&[
+                page_keys(Page::Servers),
+                KeyContext::parse(child).unwrap()
+            ]));
+        }
+    }
 }

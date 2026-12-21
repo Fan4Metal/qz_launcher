@@ -22,8 +22,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{
-    Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown,
-    MoveUp, Search,
+    Copy as InputCopy, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveUp,
 };
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
@@ -762,7 +761,7 @@ impl QzApp {
     }
 
     // Find in the large console. Its input never shares the command history.
-    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_console_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.console.find.get_or_insert_with(|| {
             let input = cx.new(|cx| {
                 InputState::new(window, cx).placeholder(tr!("Find in console", "Поиск в консоли"))
@@ -1955,10 +1954,6 @@ impl QzApp {
                 this.save_console_log(selected, cx);
                 cx.stop_propagation();
             }))
-            .capture_action(cx.listener(|this, _: &Search, window, cx| {
-                this.open_find(window, cx);
-                cx.stop_propagation();
-            }))
             .capture_action(cx.listener(|this, _: &Escape, _, cx| {
                 if this.console.find.is_some() {
                     this.close_find(cx);
@@ -2007,9 +2002,9 @@ impl QzApp {
                             .icon(IconName::Search)
                             .selected(find.is_some())
                             .tooltip(tr!("Find in console (Ctrl+F)", "Поиск в консоли (Ctrl+F)"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_find(window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_console_find(window, cx)
+                            })),
                     )
                     .child(
                         Button::new("console-server-card")

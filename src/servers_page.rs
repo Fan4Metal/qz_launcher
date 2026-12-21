@@ -468,13 +468,17 @@ impl QzApp {
 
     // Rendering.
 
+    pub(crate) fn showing_full_console(&self) -> bool {
+        self.console.full && self.my_selected().is_some()
+    }
+
     pub fn render_servers(
         &mut self,
         palette: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let full = self.console.full && self.my_selected().is_some();
+        let full = self.showing_full_console();
         let selected = self
             .selected_server
             .filter(|_| !full || self.prefs.console_server_card)

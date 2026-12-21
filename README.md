@@ -127,7 +127,7 @@ The help comes from the game's source code, the same text its console shows (in 
 | `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |
 | `Ctrl+L` | Clear the RCON console |
-| `Ctrl+F` | Find in the large RCON console |
+| `Ctrl+F` | Focus server search and select the query. In the large RCON console, search the log |
 | `↑`, `↓`, `Tab`, `Esc` | In the console's command line: earlier commands or the suggestions, put a suggestion in, hide them |
 | `F1` | About |
 | Double-click a server | Connect |

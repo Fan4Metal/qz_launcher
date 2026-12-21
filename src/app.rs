@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{EditorState, InputEvent, InputState};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState, Search};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, WindowExt, h_flex, v_flex};
@@ -1595,7 +1595,7 @@ impl Render for QzApp {
         v_flex()
             .id("qz-root")
             .track_focus(&self.focus)
-            .key_context(crate::CONTEXT)
+            .key_context(crate::page_keys(self.prefs.page))
             .size_full()
             .bg(cx.theme().background)
             .text_color(palette.ink)
@@ -1605,6 +1605,22 @@ impl Render for QzApp {
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
+            .when(self.prefs.page == Page::Servers, |root| {
+                root.capture_action(cx.listener(|this, _: &Search, window, cx| {
+                    if window.has_active_dialog(cx) {
+                        return;
+                    }
+                    if this.showing_full_console() {
+                        this.open_console_find(window, cx);
+                    } else {
+                        this.server_search.update(cx, |input, cx| {
+                            input.focus(window, cx);
+                            input.select_all(window, cx);
+                        });
+                    }
+                    cx.stop_propagation();
+                }))
+            })
             .on_action(cx.listener(|this, _: &ClearConsole, _, cx| {
                 if this.prefs.page == Page::Servers {
                     this.clear_console(cx);
