@@ -7,6 +7,7 @@
 //! Taken from QL Console (`../ql_console_gpui`), which is not developed
 //! further.
 
+pub mod bans;
 mod client;
 pub mod commands;
 pub mod orders;

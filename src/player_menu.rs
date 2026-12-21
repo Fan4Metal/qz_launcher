@@ -465,8 +465,8 @@ impl QzApp {
                 })
                 .description(if ban {
                     tr!(
-                        "The server will not let them in again. The ban is lifted with unban and their Steam ID, which the console and listaccess show.",
-                        "Сервер больше не пустит этого игрока. Бан снимается командой unban со Steam ID: его покажут консоль и команда listaccess."
+                        "The server will deny them access until you lift the ban under Banned players in the RCON menu.",
+                        "Сервер больше не пустит этого игрока. Снять бан можно в меню RCON в разделе «Забаненные игроки»."
                     )
                 } else {
                     tr!(

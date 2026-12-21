@@ -9,6 +9,7 @@
 //! last frame are kept with their text layouts, for the hit test) and Ctrl+C
 //! copies, as in a terminal.
 
+mod bans;
 mod search;
 
 use std::cell::RefCell;
@@ -1745,6 +1746,13 @@ impl QzApp {
                     .checked(options.clean),
                 )
                 .separator()
+                .item(
+                    item(
+                        tr!("Banned players…", "Забаненные игроки…"),
+                        QzApp::open_bans,
+                    )
+                    .icon(IconName::Ban),
+                )
                 .item(item(
                     tr!("Address and password…", "Адрес и пароль…"),
                     |a, addr, window, cx| a.open_server_form(Some(addr), window, cx),

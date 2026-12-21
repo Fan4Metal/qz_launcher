@@ -164,7 +164,7 @@ impl Drop for Client {
 
 /// A printable identity, as QL echoes it ("RCON command from <id>"), unique
 /// enough that two consoles on one server do not take each other's replies.
-fn identity() -> String {
+pub(super) fn identity() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(
@@ -342,6 +342,16 @@ fn keep(pending: &mut Vec<String>, command: String) {
         pending.remove(0);
     }
     pending.push(command);
+}
+
+/// A bounded request, separate from the live console. In particular a
+/// confirmed moderation action must not be queued for a later reconnect.
+pub(super) fn connect_once(target: &Target) -> Result<TcpStream, Failure> {
+    let stream = connect(target, &identity())?;
+    stream
+        .set_read_timeout(Some(CONNECT_TIMEOUT))
+        .map_err(|e| Failure::Other(e.to_string()))?;
+    Ok(stream)
 }
 
 /// Connects and authenticates.

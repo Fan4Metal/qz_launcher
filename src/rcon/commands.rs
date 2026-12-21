@@ -656,6 +656,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "забанить навсегда: ban <id>",
     ),
     (
+        "listaccess",
+        "list permissions and bans: listaccess [page from 0]",
+        "права и баны: listaccess [страница с 0]",
+    ),
+    (
         "unban",
         "lift a ban: unban <Steam ID>",
         "снять бан: unban <Steam ID>",

@@ -79,6 +79,8 @@ pub struct Session {
     /// being typed.
     history_pos: usize,
     players: BTreeMap<String, Player>,
+    /// Last seen in this server's player lists, including players who left.
+    pub known_names: HashMap<u64, String>,
     quiet: Option<Quiet>,
     /// A command of the user's went to this connection.
     asked: bool,
@@ -122,6 +124,7 @@ impl Default for Session {
             history: Vec::new(),
             history_pos: 0,
             players: BTreeMap::new(),
+            known_names: HashMap::new(),
             quiet: None,
             asked: false,
             orders: Vec::new(),
@@ -498,6 +501,9 @@ impl Session {
         let mut unseen = echoed.is_some() || matches!(raw.trim(), "" | "\"");
         unseen |= self.take_dump(&raw) && self.in_unseen_dump;
         if let Some(player) = text::parse_players_line(&raw) {
+            if let Ok(id) = player.steam_id.parse() {
+                self.known_names.insert(id, player.name.clone());
+            }
             self.players.insert(player.steam_id.clone(), player);
             self.row_at = Some(now);
             unseen |= self.in_unseen_list;
@@ -542,7 +548,7 @@ impl Session {
 }
 
 /// Why a connection failed, for the console.
-fn failure_text(failure: &Failure) -> String {
+pub(super) fn failure_text(failure: &Failure) -> String {
     let secs = client::CONNECT_TIMEOUT.as_secs();
     match failure {
         Failure::Auth(reason) if !reason.is_empty() => tr!(
@@ -643,7 +649,8 @@ mod tests {
         assert_eq!(s.tick(t0, SHOW), Some(t0 + SETTLED));
         assert_eq!(texts(&s)[1..], ["map: campgrounds"]);
         assert_eq!(s.players().len(), 1);
-        // Listed again: who left is forgotten.
+        // Departed players leave the active list, but their names stay
+        // available for identifying a ban on this server.
         s.apply(
             lines(&[
                 "zmq RCON command from x: players",
@@ -654,6 +661,7 @@ mod tests {
         );
         assert_eq!(s.players().len(), 1);
         assert_eq!(s.players()[0].name, "Player Two");
+        assert_eq!(s.known_names[&76561190000000001], "Player One");
     }
 
     #[test]

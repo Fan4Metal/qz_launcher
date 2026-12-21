@@ -1215,6 +1215,13 @@ impl QzApp {
                         )
                         .icon(IconName::SquareTerminal),
                     )
+                    .item(
+                        action(
+                            tr!("Banned players…", "Забаненные игроки…"),
+                            QzApp::open_bans,
+                        )
+                        .icon(IconName::Ban),
+                    )
                 })
                 .item(
                     action(
