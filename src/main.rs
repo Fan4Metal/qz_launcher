@@ -65,6 +65,7 @@ actions!(
         SaveConfig,
         ToggleComment,
         ClearConsole,
+        SaveConsoleLog,
         CopyConsole
     ]
 );
@@ -84,6 +85,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-/", ToggleComment, Some(CONTEXT)),
         KeyBinding::new("ctrl-l", ClearConsole, Some(CONTEXT)),
         KeyBinding::new("ctrl-c", CopyConsole, Some(CONSOLE_CONTEXT)),
+        KeyBinding::new("ctrl-s", SaveConsoleLog, Some(FULL_CONSOLE_CONTEXT)),
         KeyBinding::new(
             "ctrl-f",
             gpui_kit::component::input::Search,

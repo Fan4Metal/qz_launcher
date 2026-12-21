@@ -73,6 +73,7 @@ The third tab lists the player's own servers. One is added with the key in the c
 - The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
 - **Find in the large console** opens with `Ctrl+F` or the magnifying glass. Matches are highlighted regardless of case. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` returns focus to the command line. The scrollbar is on the right. Browsing the large console's history leaves the small console's scroll position unchanged.
 - **Timestamps and new lines in the large console.** The local time each line was added appears on the left (`14:32:05`). Toggle it under **… → Show timestamps**. Search and copy only use the message text. While you read earlier output, the down arrow shows how many new lines have arrived, for example `+12`. Returning to the latest line resets the count.
+- **Saving the log.** In the large console, choose **… → Save log…** or press `Ctrl+S`. The UTF-8 text file contains the selected server's history (up to 10,000 lines) as it stood when the dialog opened. Timestamps are included if shown. Before sharing a log, check commands and server replies for passwords.
 - The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
 
 A lost connection is restored by itself. The server needs `zmq_rcon_enable 1`.
@@ -107,7 +108,7 @@ The help comes from the game's source code, the same text its console shows (in 
 |---|---|
 | `Ctrl+1` … `Ctrl+4` | Servers, Updates, Demos, Configs |
 | `F5` | Refresh the page |
-| `Ctrl+S` | Save the config |
+| `Ctrl+S` | Save the config or the log of the large RCON console |
 | `Ctrl+Space` | Suggestions in the config editor |
 | `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |

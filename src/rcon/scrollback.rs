@@ -10,6 +10,13 @@ struct Entry {
     time: [u16; 3],
 }
 
+impl Entry {
+    fn timestamp(&self) -> String {
+        let [h, m, s] = self.time;
+        format!("{h:02}:{m:02}:{s:02}")
+    }
+}
+
 pub struct Scrollback {
     lines: VecDeque<Entry>,
     /// The sequence number of `lines[0]`; numbers never repeat.
@@ -63,8 +70,21 @@ impl Scrollback {
     }
 
     pub fn timestamp(&self, i: usize) -> Option<String> {
-        let [h, m, s] = self.lines.get(i)?.time;
-        Some(format!("{h:02}:{m:02}:{s:02}"))
+        self.lines.get(i).map(Entry::timestamp)
+    }
+
+    /// The retained output in display order, independent of wrapping and selection.
+    pub fn log_text(&self, timestamps: bool) -> String {
+        let mut text = String::new();
+        for entry in &self.lines {
+            if timestamps {
+                text.push_str(&entry.timestamp());
+                text.push(' ');
+            }
+            text.push_str(&entry.line.text);
+            text.push_str("\r\n");
+        }
+        text
     }
 }
 
@@ -72,6 +92,19 @@ impl Scrollback {
 mod tests {
     use super::super::text::Tone;
     use super::*;
+
+    #[test]
+    fn log_contains_only_retained_messages_with_optional_times() {
+        let mut sb = Scrollback::new(2);
+        sb.push_at(Line::from_quake("old"), [12, 0, 0]);
+        sb.push_at(Line::from_quake("^2Игрок ^7вошёл"), [12, 0, 1]);
+        sb.push_at(Line::plain(Tone::Command, "› status"), [12, 0, 2]);
+        assert_eq!(sb.log_text(false), "Игрок вошёл\r\n› status\r\n");
+        let snapshot = sb.log_text(true);
+        sb.clear();
+        assert_eq!(snapshot, "12:00:01 Игрок вошёл\r\n12:00:02 › status\r\n");
+        assert!(sb.log_text(true).is_empty());
+    }
 
     #[test]
     fn times_stay_with_their_lines_and_out_of_the_text() {

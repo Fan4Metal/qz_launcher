@@ -704,6 +704,44 @@ impl QzApp {
         cx.notify();
     }
 
+    fn save_console_log(&self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        let Some(mine) = self.my_server(addr) else {
+            return;
+        };
+        if mine.session.console.is_empty() {
+            return;
+        }
+        // The server can keep sending lines while the save dialog is open.
+        let text = mine.session.console.log_text(self.prefs.console_timestamps);
+        let date = crate::files::local_time_seconds(std::time::SystemTime::now())
+            .replace(' ', "_")
+            .replace(':', "-");
+        let name = format!("rcon_{}_{}_{date}.txt", addr.ip(), addr.port());
+        let dialog = cx.prompt_for_new_path(std::path::Path::new(""), Some(&name));
+        cx.spawn(async move |this, cx| {
+            let result = match dialog.await {
+                Ok(Ok(None)) => return,
+                Ok(Ok(Some(path))) => smol::fs::write(path, text)
+                    .await
+                    .map_err(anyhow::Error::from),
+                Ok(Err(err)) => Err(err),
+                Err(err) => Err(err.into()),
+            };
+            this.update(cx, |app, cx| {
+                match result {
+                    Ok(()) => app.notify_info(tr!("RCON log saved", "Журнал RCON сохранён")),
+                    Err(err) => app.notify_error(tr!(
+                        format!("Could not save the RCON log: {err}"),
+                        format!("Не удалось сохранить журнал RCON: {err}")
+                    )),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     // Find in the large console. Its input never shares the command history.
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.console.find.get_or_insert_with(|| {
@@ -1618,6 +1656,7 @@ impl QzApp {
         let options = self.output_options();
         let full = self.console.full;
         let timestamps = self.prefs.console_timestamps;
+        let empty = mine.session.console.is_empty();
         let weak = cx.entity().downgrade();
         Button::new(id)
             .ghost()
@@ -1640,6 +1679,15 @@ impl QzApp {
                     item(
                         tr!("Connect", "Подключиться"),
                         |a, addr, _, cx| a.rcon_connect(addr, cx),
+                    )
+                })
+                .when(full, |menu| {
+                    menu.item(
+                        item(
+                            tr!("Save log… (Ctrl+S)", "Сохранить журнал… (Ctrl+S)"),
+                            |a, addr, _, cx| a.save_console_log(addr, cx),
+                        )
+                        .disabled(empty),
                     )
                 })
                 .item(item(
@@ -1877,6 +1925,10 @@ impl QzApp {
         v_flex()
             .id("full-console")
             .key_context(crate::FULL_CONSOLE_CONTEXT)
+            .capture_action(cx.listener(move |this, _: &crate::SaveConsoleLog, _, cx| {
+                this.save_console_log(selected, cx);
+                cx.stop_propagation();
+            }))
             .capture_action(cx.listener(|this, _: &Search, window, cx| {
                 this.open_find(window, cx);
                 cx.stop_propagation();
