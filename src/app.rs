@@ -1319,7 +1319,7 @@ impl QzApp {
             .child(self.render_game_card(palette, cx))
     }
 
-    /// The game's card: version, renderer, folder, and the Play button.
+    /// Quake Zero's settings and launch, plus a separate Steam launch.
     fn render_game_card(
         &mut self,
         palette: &Palette,
@@ -1498,6 +1498,19 @@ impl QzApp {
                     .child(renderer_button("opengl", "OpenGL", Renderer::OpenGl, cx)),
             )
             .child(play)
+            .child(
+                Button::new("play-steam")
+                    .small()
+                    .outline()
+                    .w_full()
+                    .icon(IconName::ExternalLink)
+                    .label(tr!("Quake Live on Steam", "Quake Live в Steam"))
+                    .tooltip(tr!(
+                        "Launch Quake Live through Steam",
+                        "Запустить Quake Live через Steam"
+                    ))
+                    .on_click(|_, _, _| crate::win::shell_open(steam::launch_uri(None))),
+            )
     }
 }
 

@@ -27,6 +27,14 @@ pub const APP_ID: u32 = 282440;
 /// How long a refresh may take; Steam usually completes in 5-15 s.
 const TIMEOUT: Duration = Duration::from_secs(40);
 
+/// Open Quake Live from the game card or join a server from its card.
+pub fn launch_uri(server: Option<std::net::SocketAddrV4>) -> String {
+    match server {
+        Some(addr) => format!("steam://connect/{addr}"),
+        None => format!("steam://rungameid/{APP_ID}"),
+    }
+}
+
 /// What a refresh reports, in this order: servers as they answer, then the end.
 pub enum Event {
     Server(Server),
@@ -403,6 +411,13 @@ fn c_text(p: *const c_char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_and_server_cards_open_distinct_steam_targets() {
+        assert_eq!(launch_uri(None), "steam://rungameid/282440");
+        let server = "127.0.0.1:27961".parse().unwrap();
+        assert_eq!(launch_uri(Some(server)), "steam://connect/127.0.0.1:27961");
+    }
 
     #[test]
     fn server_item_has_the_sdk_layout() {

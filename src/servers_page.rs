@@ -1589,7 +1589,7 @@ impl QzApp {
                                     .icon(IconName::ExternalLink)
                                     .tooltip(tr!("Open in Steam", "Открыть в Steam"))
                                     .on_click(move |_, _, _| {
-                                        crate::win::shell_open(format!("steam://connect/{addr}"));
+                                        crate::win::shell_open(steam::launch_uri(Some(addr)));
                                     }),
                             ),
                     )
