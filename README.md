@@ -117,7 +117,8 @@ The help comes from the game's source code, the same text its console shows (in 
 
 | Key | Action |
 |---|---|
-| `Ctrl+1` … `Ctrl+4` | Servers, Updates, Demos, Configs |
+| `Ctrl+1` | Open the server list and keep RCON connections active |
+| `Ctrl+2` … `Ctrl+4` | Updates, Demos, Configs |
 | `F5` | Refresh the page |
 | `Ctrl+S` | Save the config or the log of the large RCON console |
 | `Ctrl+Space` | Suggestions in the config editor |

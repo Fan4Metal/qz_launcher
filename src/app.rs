@@ -829,8 +829,13 @@ impl QzApp {
 
     // The window.
 
-    pub fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.prefs.page = page;
+        // The Servers navigation item and Ctrl+1 always lead to the list.
+        if page == Page::Servers {
+            self.close_console(cx);
+            return;
+        }
         if page == Page::Demos || page == Page::Configs {
             self.scan_files();
         }
@@ -1243,7 +1248,7 @@ impl QzApp {
                         (!self.configs.is_empty()).then(|| self.configs.len().to_string())
                     }
                 };
-                let selected = p == page;
+                let selected = p == page && !(p == Page::Servers && self.console.full);
                 let accent_badge = p == Page::Updates && update_ready;
                 h_flex()
                     .id(SharedString::from(format!("nav-{label}")))

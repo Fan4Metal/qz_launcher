@@ -686,6 +686,7 @@ impl QzApp {
 
     /// The large console of an own server, connected if it was not.
     pub(crate) fn open_console(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        self.prefs.page = Page::Servers;
         if self.selected_server != Some(addr) {
             self.select_server(addr, cx);
         }
@@ -694,7 +695,7 @@ impl QzApp {
         self.rcon_connect(addr, cx);
     }
 
-    fn close_console(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_console(&mut self, cx: &mut Context<Self>) {
         self.console.find = None;
         self.console.full = false;
         cx.notify();
@@ -1583,7 +1584,6 @@ impl QzApp {
                     )
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_page(Page::Servers, cx);
                         this.open_console(addr, cx);
                     }))
                     .into_any_element()
