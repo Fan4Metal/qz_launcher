@@ -72,6 +72,7 @@ The third tab lists the player's own servers. One is added with the key in the c
 - **Spectators** are listed apart, under the players, while the server's console is connected; the eye above the list connects it. In the modes with rounds those out of the round are among them, as the server does not tell the two apart. Nor does it tell the red team from the blue one.
 - The command line suggests the server's commands and variables, the values of some, and the players for commands such as `kick`. The output keeps Quake's colours; a drag selects it and `Ctrl+C` copies.
 - **Find in the large console** opens with `Ctrl+F` or the magnifying glass. Matches are highlighted regardless of case. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` returns focus to the command line. The scrollbar is on the right. Browsing the large console's history leaves the small console's scroll position unchanged.
+- **Timestamps and new lines in the large console.** The local time each line was added appears on the left (`14:32:05`). Toggle it under **… → Show timestamps**. Search and copy only use the message text. While you read earlier output, the down arrow shows how many new lines have arrived, for example `+12`. Returning to the latest line resets the count.
 - The **…** menu disconnects, clears the console, shows the server's echo of each command or its output as it comes, changes the password and removes the server.
 
 A lost connection is restored by itself. The server needs `zmq_rcon_enable 1`.

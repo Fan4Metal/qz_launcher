@@ -4,8 +4,14 @@ use std::collections::VecDeque;
 
 use super::text::Line;
 
+struct Entry {
+    line: Line,
+    /// Kept separate so selection, copying and search use the original text.
+    time: [u16; 3],
+}
+
 pub struct Scrollback {
-    lines: VecDeque<Line>,
+    lines: VecDeque<Entry>,
     /// The sequence number of `lines[0]`; numbers never repeat.
     first: u64,
     cap: usize,
@@ -21,7 +27,11 @@ impl Scrollback {
     }
 
     pub fn push(&mut self, line: Line) {
-        self.lines.push_back(line);
+        self.push_at(line, crate::win::local_hms());
+    }
+
+    fn push_at(&mut self, line: Line, time: [u16; 3]) {
+        self.lines.push_back(Entry { line, time });
         while self.lines.len() > self.cap {
             self.lines.pop_front();
             self.first += 1;
@@ -49,7 +59,12 @@ impl Scrollback {
 
     /// Line `i` of those kept, the oldest first.
     pub fn line(&self, i: usize) -> Option<&Line> {
-        self.lines.get(i)
+        Some(&self.lines.get(i)?.line)
+    }
+
+    pub fn timestamp(&self, i: usize) -> Option<String> {
+        let [h, m, s] = self.lines.get(i)?.time;
+        Some(format!("{h:02}:{m:02}:{s:02}"))
     }
 }
 
@@ -57,6 +72,19 @@ impl Scrollback {
 mod tests {
     use super::super::text::Tone;
     use super::*;
+
+    #[test]
+    fn times_stay_with_their_lines_and_out_of_the_text() {
+        let mut sb = Scrollback::new(2);
+        sb.push_at(Line::plain(Tone::Plain, "gone"), [23, 59, 58]);
+        sb.push_at(Line::from_quake("^1red"), [23, 59, 59]);
+        sb.push_at(Line::plain(Tone::Plain, "next day"), [0, 1, 2]);
+        assert_eq!(sb.timestamp(0).as_deref(), Some("23:59:59"));
+        assert_eq!(sb.timestamp(1).as_deref(), Some("00:01:02"));
+        assert_eq!(sb.line(0).unwrap().text, "red");
+        sb.clear();
+        assert_eq!(sb.timestamp(0), None);
+    }
 
     #[test]
     fn the_numbers_follow_evictions_and_clearing() {

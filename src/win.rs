@@ -12,6 +12,15 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// Local wall clock, independent of the user's date and time format.
+pub fn local_hms() -> [u16; 3] {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    let mut time = SYSTEMTIME::default();
+    unsafe { GetLocalTime(&mut time) };
+    [time.wHour, time.wMinute, time.wSecond]
+}
+
 /// Show `text` in a system message box with an error icon, waiting until
 /// it is closed. It needs no window of the app, so it works from any thread
 /// and while the app is failing (the panic hook).

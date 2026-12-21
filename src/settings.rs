@@ -193,6 +193,8 @@ pub struct Prefs {
     pub console_hide_echo: bool,
     /// The consoles take off the `print "…"` around the server's lines.
     pub console_clean: bool,
+    /// Local time beside each line in the large RCON console.
+    pub console_timestamps: bool,
     pub window: Option<Placement>,
     /// Check for a newer launcher at start, once a day (`self_update.rs`);
     /// off until the installer's task or Settings turn it on.
@@ -234,6 +236,7 @@ impl Default for Prefs {
             mini_console: true,
             console_hide_echo: true,
             console_clean: true,
+            console_timestamps: true,
             window: None,
             check_updates: false,
             last_update_check: 0,
@@ -382,6 +385,7 @@ mod tests {
         assert_eq!(prefs.theme, "dark");
         assert_eq!(prefs.page, Page::Demos);
         assert_eq!(prefs.game_client, GameClient::QuakeZero);
+        assert!(prefs.console_timestamps);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
     }
@@ -407,6 +411,7 @@ mod tests {
         let prefs = Prefs {
             favorites: vec!["1.2.3.4:27960".into()],
             game_client: GameClient::QuakeLive,
+            console_timestamps: false,
             renderer: Renderer::OpenGl,
             ..Prefs::default()
         };

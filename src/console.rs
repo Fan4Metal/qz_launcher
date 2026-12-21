@@ -94,6 +94,8 @@ struct View {
     /// The first line's sequence number and the lines, as last spliced.
     first: u64,
     len: usize,
+    /// Sequence number after the last line seen at the bottom of this view.
+    seen_end: u64,
 }
 
 impl View {
@@ -102,6 +104,25 @@ impl View {
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
             first: 0,
             len: 0,
+            seen_end: 0,
+        }
+    }
+
+    fn at_end(&self) -> bool {
+        self.list
+            .is_scrolled_to_end()
+            .unwrap_or_else(|| self.list.logical_scroll_top().item_ix == self.list.item_count())
+    }
+
+    /// None hides the jump button. Scrolling up through old history first
+    /// shows a plain arrow, then counts only lines added since leaving the end.
+    fn pending(&mut self) -> Option<usize> {
+        let end = self.first + self.len as u64;
+        if self.at_end() {
+            self.seen_end = end;
+            None
+        } else {
+            Some((end - self.seen_end.max(self.first)) as usize)
         }
     }
 
@@ -111,6 +132,9 @@ impl View {
         let (first, len) = (lines.first_seq(), lines.len());
         if (first, len) == (self.first, self.len) {
             return;
+        }
+        if self.at_end() || len == 0 {
+            self.seen_end = first + len as u64;
         }
         let gone = (first.saturating_sub(self.first)).min(self.len as u64) as usize;
         if gone > 0 {
@@ -140,12 +164,6 @@ impl OutputScroll {
     fn estimated_max(&self) -> Option<Pixels> {
         let max = self.row * self.list.item_count() as f32 - self.viewport_bounds().size.height;
         (max > px(0.) && self.list.is_scrolled_to_end().is_none()).then_some(max)
-    }
-
-    fn at_end(&self) -> bool {
-        self.list
-            .is_scrolled_to_end()
-            .unwrap_or_else(|| self.list.logical_scroll_top().item_ix == self.list.item_count())
     }
 }
 
@@ -877,9 +895,14 @@ impl QzApp {
         let line_height = (size * 1.4).round();
         let found = self.my_selected().and_then(|m| {
             let lines = &m.session.console;
-            Some((lines.first_seq() + ix as u64, lines.line(ix)?))
+            let time = if self.console.full && self.prefs.console_timestamps {
+                lines.timestamp(ix)
+            } else {
+                None
+            };
+            Some((lines.first_seq() + ix as u64, lines.line(ix)?, time))
         });
-        let Some((seq, line)) = found else {
+        let Some((seq, line, time)) = found else {
             return div().h(line_height).into_any_element();
         };
         let selected = self.console.selection.in_line(seq, line.text.len());
@@ -918,6 +941,21 @@ impl QzApp {
             .min_h(line_height)
             .text_size(size)
             .line_height(line_height)
+            .when_some(time, |row, time| {
+                // A fixed gutter keeps wrapped text aligned and the text
+                // layout's byte offsets independent of the clock.
+                row.pl(size * 5.2).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_size((size * 0.9).round())
+                        .line_height(line_height)
+                        .text_color(palette.ink3)
+                        .child(time),
+                )
+            })
             .child(styled)
             .child(
                 // `TextLayout::bounds` panics before its prepaint: the row's
@@ -1044,11 +1082,17 @@ impl QzApp {
         // Seen now.
         let mine = self.my_selected_mut()?;
         mine.session.unseen = false;
-        let list_state = if full {
-            mine.view.list.clone()
+        let view = if full {
+            &mut mine.view
         } else {
             mine.mini.sync(&mine.session.console);
-            mine.mini.list.clone()
+            &mut mine.mini
+        };
+        let list_state = view.list.clone();
+        let pending = if full {
+            view.pending()
+        } else {
+            (list_state.is_scrolled_to_end() == Some(false)).then_some(0)
         };
         let empty = mine.session.console.is_empty();
         // The first few lines have too little preceding text to scroll
@@ -1064,11 +1108,6 @@ impl QzApp {
         let scroll = OutputScroll {
             list: list_state.clone(),
             row: (cx.theme().mono_font_size * 1.4).round(),
-        };
-        let at_end = if full {
-            scroll.at_end()
-        } else {
-            list_state.is_scrolled_to_end().unwrap_or(true)
         };
         let to_end = list_state.clone();
         Some(
@@ -1134,13 +1173,14 @@ impl QzApp {
                             ))),
                     )
                 })
-                .when(!at_end, |d| {
+                .when_some(pending, |d, count| {
                     d.child(
                         div().absolute().bottom_2().right_2().when(full, |d| d.right_5()).child(
                             Button::new("console-to-end")
                                 .xsmall()
                                 .primary()
                                 .icon(IconName::ArrowDown)
+                                .when(count > 0, |b| b.label(format!("+{count}")))
                                 .tooltip(tr!("To the latest", "К последним"))
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     to_end.scroll_to_end();
@@ -1576,6 +1616,8 @@ impl QzApp {
         let addr = mine.config.addr;
         let active = mine.session.link.is_active();
         let options = self.output_options();
+        let full = self.console.full;
+        let timestamps = self.prefs.console_timestamps;
         let weak = cx.entity().downgrade();
         Button::new(id)
             .ghost()
@@ -1605,6 +1647,22 @@ impl QzApp {
                     |a, _, _, cx| a.clear_console(cx),
                 ))
                 .separator()
+                .when(full, |menu| {
+                    menu.item(
+                        item(
+                            tr!("Show timestamps", "Показывать время сообщений"),
+                            |a, _, _, cx| {
+                                a.prefs.console_timestamps = !a.prefs.console_timestamps;
+                                a.prefs.save();
+                                for mine in &a.console.mine {
+                                    mine.view.list.remeasure();
+                                }
+                                cx.notify();
+                            },
+                        )
+                        .checked(timestamps),
+                    )
+                })
                 .item(
                     item(
                         tr!("Hide the echo of commands", "Скрывать эхо команд"),
@@ -1979,7 +2037,40 @@ mod tests {
         Line, Mark, OutputScroll, Scrollback, Selection, Spot, Tone, View, cut_runs, selected_text,
     };
     use gpui_kit::component::scroll::ScrollbarHandle;
-    use gpui_kit::{point, px};
+    use gpui_kit::{ListOffset, point, px};
+
+    #[test]
+    fn pending_lines_follow_new_output_not_scroll_distance() {
+        let mut lines = Scrollback::new(4);
+        let mut view = View::new();
+        let mut other = View::new();
+        for text in ["first", "second", "third"] {
+            lines.push(Line::from_quake(text));
+        }
+        view.sync(&lines);
+        other.sync(&lines);
+        view.list.scroll_to(ListOffset::default());
+        assert_eq!(view.pending(), Some(0));
+        for text in ["fourth", "fifth"] {
+            lines.push(Line::from_quake(text));
+        }
+        view.sync(&lines);
+        other.sync(&lines);
+        assert_eq!(view.pending(), Some(2));
+        assert_eq!(other.pending(), None);
+        view.sync(&lines);
+        assert_eq!(view.pending(), Some(2));
+        view.list.scroll_to_end();
+        assert_eq!(view.pending(), None);
+        view.list.scroll_to(ListOffset::default());
+        assert_eq!(view.pending(), Some(0));
+        lines.push(Line::from_quake("sixth"));
+        view.sync(&lines);
+        assert_eq!(view.pending(), Some(1));
+        lines.clear();
+        view.sync(&lines);
+        assert_eq!(view.pending(), None);
+    }
 
     #[test]
     fn scrollbar_reaches_unmeasured_rows_without_moving_the_monitor() {
@@ -1992,18 +2083,18 @@ mod tests {
         full.sync(&lines);
         mini.sync(&lines);
         let scroll = OutputScroll {
-            list: full.list,
+            list: full.list.clone(),
             row: px(20.),
         };
-        assert!(scroll.at_end());
+        assert_eq!(full.pending(), None);
         scroll.set_offset(point(px(0.), px(-40_005.)));
         let top = scroll.list.logical_scroll_top();
         assert_eq!((top.item_ix, top.offset_in_item), (2000, px(5.)));
         assert_eq!(scroll.offset().y, px(-40_005.));
-        assert!(!scroll.at_end());
+        assert_eq!(full.pending(), Some(0));
         assert_eq!(mini.list.logical_scroll_top().item_ix, lines.len());
         scroll.set_offset(point(px(0.), px(-200_000.)));
-        assert!(scroll.at_end());
+        assert_eq!(full.pending(), None);
     }
 
     fn select(from: (u64, usize), to: (u64, usize)) -> Selection {
