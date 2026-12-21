@@ -583,8 +583,19 @@ impl QzApp {
         order: Order,
         cx: &mut Context<Self>,
     ) {
-        self.rcon_connect(addr, cx);
+        // Show the plugin's reply even when the mini console is folded.
+        let check = order == Order::CheckSilence;
+        if check && !self.console.full && !self.prefs.mini_console {
+            self.open_console(addr, cx);
+        } else {
+            self.rcon_connect(addr, cx);
+        }
+        let full = self.console.full;
         if let Some(mine) = self.my_server_mut(addr) {
+            if check {
+                let view = if full { &mine.view } else { &mine.mini };
+                view.list.scroll_to_end();
+            }
             mine.session.order(name, order, Instant::now());
         }
         self.run_console_ticks(cx);

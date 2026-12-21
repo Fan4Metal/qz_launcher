@@ -6,6 +6,27 @@
 
 use super::text::Player;
 use crate::servers::strip_colors;
+use std::num::NonZeroU16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SilenceUnit {
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl SilenceUnit {
+    fn keyword(self, amount: NonZeroU16) -> &'static str {
+        match (self, amount.get()) {
+            (Self::Minutes, 1) => "minute",
+            (Self::Hours, 1) => "hour",
+            (Self::Days, 1) => "day",
+            (Self::Minutes, _) => "minutes",
+            (Self::Hours, _) => "hours",
+            (Self::Days, _) => "days",
+        }
+    }
+}
 
 /// A team of `put`, by the letter the game reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +58,13 @@ pub enum Order {
     },
     Mute,
     Unmute,
+    Silence {
+        amount: NonZeroU16,
+        unit: SilenceUnit,
+        reason: String,
+    },
+    Unsilence,
+    CheckSilence,
     Put(Team),
     Kick,
     /// Out until the match ends.
@@ -47,6 +75,38 @@ pub enum Order {
 }
 
 impl Order {
+    pub fn silence(amount: &str, unit: SilenceUnit, reason: &str) -> Result<Self, &'static str> {
+        let amount = amount.trim().parse::<NonZeroU16>().map_err(|_| {
+            tr!(
+                "Enter a whole number from 1 to 65535.",
+                "Введите целое число от 1 до 65535."
+            )
+        })?;
+        // minqlx takes the rest of the command as an unquoted reason.
+        let reason = reason.trim();
+        if reason.chars().count() > 160 {
+            return Err(tr!(
+                "Use up to 160 characters for the reason.",
+                "В причине допустимо до 160 символов."
+            ));
+        }
+        if reason.contains([';', '"'])
+            || reason.contains("//")
+            || reason.contains("/*")
+            || reason.chars().any(char::is_control)
+        {
+            return Err(tr!(
+                "Enter one line without quotes, semicolons or comment markers.",
+                "Введите одну строку без кавычек, точки с запятой и знаков комментария."
+            ));
+        }
+        Ok(Self::Silence {
+            amount,
+            unit,
+            reason: reason.to_owned(),
+        })
+    }
+
     /// The command for the player in `slot`, if there is one to send.
     pub fn command(&self, slot: u32) -> Option<String> {
         Some(match self {
@@ -55,6 +115,20 @@ impl Order {
             Order::Tell { color, text } => format!("tell {slot} \"^{color}{}\n\"", message(text)),
             Order::Mute => format!("mute {slot}"),
             Order::Unmute => format!("unmute {slot}"),
+            Order::Silence {
+                amount,
+                unit,
+                reason,
+            } => {
+                let mut cmd = format!("qlx !silence {slot} {amount} {}", unit.keyword(*amount));
+                if !reason.is_empty() {
+                    cmd.push(' ');
+                    cmd.push_str(reason);
+                }
+                cmd
+            }
+            Order::Unsilence => format!("qlx !unsilence {slot}"),
+            Order::CheckSilence => format!("qlx !checksilence {slot}"),
             Order::Put(team) => format!("put {slot} {}", team.letter()),
             Order::Kick => format!("clientkick {slot}"),
             Order::TempBan => format!("tempban {slot}"),
@@ -139,6 +213,33 @@ mod tests {
         );
         assert_eq!(tell(5, "a\" ;quit \"b\nc"), "tell 3 \"^5a' ;quit 'b c\n\"");
         assert_eq!(tell(7, "Привет!\r\n"), "tell 3 \"^7Привет!\n\"");
+    }
+
+    #[test]
+    fn silence_uses_minqlx_units_and_keeps_the_reason_in_one_command() {
+        use SilenceUnit::*;
+        for (amount, unit, expected) in [
+            ("5", Minutes, "qlx !silence 3 5 minutes"),
+            ("15", Minutes, "qlx !silence 3 15 minutes"),
+            ("1", Hours, "qlx !silence 3 1 hour"),
+            ("24", Hours, "qlx !silence 3 24 hours"),
+            ("7", Days, "qlx !silence 3 7 days"),
+        ] {
+            let order = Order::silence(amount, unit, " ").unwrap();
+            assert_eq!(order.command(3).as_deref(), Some(expected));
+        }
+        let order = Order::silence("42", Minutes, "  Спам в чате  ").unwrap();
+        assert_eq!(
+            order.command(0).unwrap(),
+            "qlx !silence 0 42 minutes Спам в чате"
+        );
+        for bad in ["", "0", "-1", "3.5", "65536", "1 hour"] {
+            assert!(Order::silence(bad, Minutes, "").is_err());
+        }
+        for bad in ["a;b", "a\nb", "a\rb", "a\"b", "a // b", "a /* b"] {
+            assert!(Order::silence("1", Days, bad).is_err());
+        }
+        assert!(Order::silence("1", Days, &"я".repeat(161)).is_err());
     }
 
     #[test]

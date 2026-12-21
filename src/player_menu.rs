@@ -12,12 +12,12 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::QzApp;
-use crate::rcon::orders::{Missed, Order, Outcome, Team};
+use crate::rcon::orders::{Missed, Order, Outcome, SilenceUnit, Team};
 use crate::servers::{Mode, strip_colors};
 use crate::theme::{Palette, sc};
 
@@ -62,6 +62,18 @@ fn sent_text(order: &Order, name: &str, steam_id: &str) -> String {
         Order::Unmute => tr!(
             format!("Unmute sent: {name}"),
             format!("Отправлено снятие мьюта: {name}")
+        ),
+        Order::Silence { .. } => tr!(
+            format!("Silence requested for {name}. See RCON for the reply."),
+            format!("Отправлен запрос на запрет общения для {name}. Ответ в RCON.")
+        ),
+        Order::Unsilence => tr!(
+            format!("Unsilence requested for {name}. See RCON for the reply."),
+            format!("Отправлен запрос на снятие запрета для {name}. Ответ в RCON.")
+        ),
+        Order::CheckSilence => tr!(
+            format!("Checking {name} in the RCON console…"),
+            format!("Проверяем ограничение для {name} в консоли RCON…")
         ),
         Order::Put(_) => tr!(
             format!("Move sent: {name}"),
@@ -218,6 +230,31 @@ impl QzApp {
                 })
             };
             let put = order.clone();
+            let silence = {
+                let (weak, name) = (weak.clone(), name.clone());
+                move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+                    use SilenceUnit::*;
+                    let durations = [
+                        (tr!("5 minutes", "5 минут"), Some(5), Minutes),
+                        (tr!("15 minutes", "15 минут"), Some(15), Minutes),
+                        (tr!("1 hour", "1 час"), Some(1), Hours),
+                        (tr!("24 hours", "24 часа"), Some(24), Hours),
+                        (tr!("7 days", "7 дней"), Some(7), Days),
+                        (tr!("Custom duration…", "Свой срок…"), None, Minutes),
+                    ];
+                    durations
+                        .into_iter()
+                        .fold(menu, |menu, (label, amount, unit)| {
+                            let (weak, name) = (weak.clone(), name.clone());
+                            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                                weak.update(cx, |app, cx| {
+                                    app.ask_silence(addr, name.clone(), amount, unit, window, cx)
+                                })
+                                .ok();
+                            }))
+                        })
+                }
+            };
             menu.label(name.clone())
                 .item(
                     ask(
@@ -232,6 +269,25 @@ impl QzApp {
                     order(tr!("Unmute", "Вернуть голос (unmute)"), Order::Unmute)
                         .icon(IconName::Mic),
                 )
+                .submenu_with_icon(
+                    Some(IconName::Clock.into()),
+                    tr!("Silence", "Запретить общение"),
+                    window,
+                    cx,
+                    silence,
+                )
+                .item(
+                    order(tr!("Unsilence", "Снять запрет общения"), Order::Unsilence)
+                        .icon(IconName::MessageSquare),
+                )
+                .item(
+                    order(
+                        tr!("Check silence", "Проверить ограничение"),
+                        Order::CheckSilence,
+                    )
+                    .icon(IconName::Search),
+                )
+                .separator()
                 .submenu_with_icon(
                     Some(IconName::ArrowLeftRight.into()),
                     tr!("Move to", "Перевести"),
@@ -303,6 +359,87 @@ impl QzApp {
             }
             Err(missed) => self.notify_error(missed_text(missed, &name)),
         }
+    }
+
+    fn ask_silence(
+        &mut self,
+        addr: SocketAddrV4,
+        name: String,
+        amount: Option<u16>,
+        unit: SilenceUnit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let duration = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("Duration", "Срок"))
+                .default_value(amount.map(|n| n.to_string()).unwrap_or_default())
+        });
+        let reason = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("Reason (optional)", "Причина (необязательно)"))
+        });
+        let unit = Rc::new(Cell::new(unit));
+        let error = Rc::new(Cell::new(None::<&'static str>));
+        let weak = cx.entity().downgrade();
+        let field = duration.clone();
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            let (weak, name) = (weak.clone(), name.clone());
+            let (duration, reason) = (field.clone(), reason.clone());
+            let (unit, error) = (unit.clone(), error.clone());
+            let palette = Palette::get(cx);
+            let units = [
+                (SilenceUnit::Minutes, tr!("Minutes", "Минуты")),
+                (SilenceUnit::Hours, tr!("Hours", "Часы")),
+                (SilenceUnit::Days, tr!("Days", "Дни")),
+            ];
+            let row = h_flex()
+                .gap_1()
+                .child(div().min_w_0().flex_1().mr_1().child(Input::new(&duration)))
+                .children(units.into_iter().enumerate().map(|(i, (value, label))| {
+                    let unit = unit.clone();
+                    let button = Button::new(("silence-unit", i)).small().label(label);
+                    let button = if value == unit.get() { button.primary() } else { button.outline() };
+                    button.on_click(move |_, window, _| {
+                        unit.set(value);
+                        window.refresh();
+                    })
+                }));
+            alert
+                .width(sc(420.))
+                .title(tr!(format!("Silence {name}"), format!("Запретить общение для {name}")))
+                .child(
+                    v_flex().gap_2()
+                        .child(row)
+                        .child(Input::new(&reason))
+                        .when_some(error.get(), |d, text| {
+                            d.child(div().text_sm().text_color(palette.bad).child(text))
+                        })
+                        .child(div().text_xs().text_color(palette.ink2).child(tr!(
+                            "Requires the minqlx silence plugin. The restriction persists after reconnecting.",
+                            "Нужен плагин silence для minqlx. Запрет сохранится при переподключении."
+                        )))
+                )
+                .confirm()
+                .show_cancel(true)
+                .ok_text(tr!("Silence", "Запретить общение"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    match Order::silence(&duration.read(cx).value(), unit.get(), &reason.read(cx).value()) {
+                        Ok(order) => {
+                            weak.update(cx, |app, cx| app.order_player(addr, name.clone(), order, cx)).ok();
+                            true
+                        }
+                        Err(text) => {
+                            error.set(Some(text));
+                            window.refresh();
+                            false
+                        }
+                    }
+                })
+        });
+        duration.update(cx, |input, cx| input.focus(window, cx));
     }
 
     fn ask_ban(

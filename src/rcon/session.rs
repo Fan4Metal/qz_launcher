@@ -934,6 +934,43 @@ mod tests {
     }
 
     #[test]
+    fn silence_actions_use_the_fresh_slot_and_keep_the_plugin_reply() {
+        let (mut s, listener) = local_session();
+        let mut peer = accept_session(listener);
+        let now = Instant::now();
+        s.apply(Event::Connected, SHOW, now);
+        for order in [
+            Order::silence("30", orders::SilenceUnit::Minutes, "Спам").unwrap(),
+            Order::CheckSilence,
+            Order::Unsilence,
+        ] {
+            assert!(s.order("Player".into(), order, now));
+            expect_command(&mut peer, "players");
+        }
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 9 76561190000000001   Player\"",
+            ]),
+            SHOW,
+            now,
+        );
+        s.tick(now + SETTLED, SHOW);
+        expect_command(&mut peer, "qlx !silence 9 30 minutes Спам");
+        expect_command(&mut peer, "qlx !checksilence 9");
+        expect_command(&mut peer, "qlx !unsilence 9");
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: qlx !checksilence 9",
+                "^6Player^7 is silenced until 12:00.",
+            ]),
+            SHOW,
+            now + SETTLED,
+        );
+        assert_eq!(texts(&s).last().unwrap(), "Player is silenced until 12:00.");
+    }
+
+    #[test]
     fn minqlx_shorthand_expands_only_on_the_wire() {
         let (mut s, listener) = local_session();
         assert!(s.send("!info 3"));
