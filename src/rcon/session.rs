@@ -582,6 +582,8 @@ fn failure_text(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::rcon::zmtp;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
 
     use super::*;
@@ -877,10 +879,8 @@ mod tests {
         assert_eq!(s.console.len(), shown + 1);
     }
 
-    #[test]
-    fn minqlx_shorthand_expands_only_on_the_wire() {
-        use crate::rcon::zmtp;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    fn local_session() -> (Session, TcpListener) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut s = Session::default();
         s.connect(
             "127.0.0.1".into(),
@@ -889,19 +889,58 @@ mod tests {
             Arc::new(|_| {}),
             1,
         );
-        assert!(s.send("!info 3"));
-        assert_eq!(s.history_step(true).as_deref(), Some("!info 3"));
-        assert_eq!(texts(&s).last().unwrap(), "› !info 3");
+        (s, listener)
+    }
 
+    fn accept_session(listener: TcpListener) -> TcpStream {
         let (mut peer, _) = listener.accept().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         zmtp::tests::serve_plain(&mut peer, |_, p| p == "pw", false).unwrap();
-        for expected in ["register", "players", "qlx !info 3"] {
-            assert_eq!(
-                zmtp::read_message(&mut peer).unwrap(),
-                [expected.as_bytes()]
-            );
+        for expected in ["register", "players"] {
+            expect_command(&mut peer, expected);
         }
+        peer
+    }
+
+    fn expect_command(peer: &mut TcpStream, expected: &str) {
+        assert_eq!(zmtp::read_message(peer).unwrap(), [expected.as_bytes()]);
+    }
+
+    #[test]
+    fn whispers_reach_the_player_as_separate_colored_lines() {
+        let (mut s, listener) = local_session();
+        let mut peer = accept_session(listener);
+        let now = Instant::now();
+        s.apply(Event::Connected, SHOW, now);
+        for (color, text) in [(2, "First"), (5, "Second")] {
+            let order = Order::Tell {
+                color,
+                text: text.into(),
+            };
+            assert!(s.order("Test Player".into(), order, now));
+            expect_command(&mut peer, "players");
+        }
+        s.apply(
+            lines(&[
+                "zmq RCON command from x: players",
+                "print \" 3 76561190000000002   Test Player\"",
+            ]),
+            SHOW,
+            now,
+        );
+        s.tick(now + SETTLED, SHOW);
+        expect_command(&mut peer, "tell 3 \"^2First\n\"");
+        expect_command(&mut peer, "tell 3 \"^5Second\n\"");
+    }
+
+    #[test]
+    fn minqlx_shorthand_expands_only_on_the_wire() {
+        let (mut s, listener) = local_session();
+        assert!(s.send("!info 3"));
+        assert_eq!(s.history_step(true).as_deref(), Some("!info 3"));
+        assert_eq!(texts(&s).last().unwrap(), "› !info 3");
+        let mut peer = accept_session(listener);
+        expect_command(&mut peer, "qlx !info 3");
         for (input, expected) in [
             ("!time", "qlx !time"),
             ("qlx !id", "qlx !id"),
@@ -909,10 +948,7 @@ mod tests {
             ("status", "status"),
         ] {
             assert!(s.send(input));
-            assert_eq!(
-                zmtp::read_message(&mut peer).unwrap(),
-                [expected.as_bytes()]
-            );
+            expect_command(&mut peer, expected);
         }
     }
 

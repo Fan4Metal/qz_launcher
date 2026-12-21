@@ -31,7 +31,10 @@ impl Team {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     /// A message only this player sees, as `server whisper: …`.
-    Tell(String),
+    Tell {
+        color: usize,
+        text: String,
+    },
     Mute,
     Unmute,
     Put(Team),
@@ -47,7 +50,9 @@ impl Order {
     /// The command for the player in `slot`, if there is one to send.
     pub fn command(&self, slot: u32) -> Option<String> {
         Some(match self {
-            Order::Tell(text) => format!("tell {slot} \"{}\"", message(text)),
+            // The server forwards the quoted argument to the player's print
+            // command verbatim. The line feed must be inside that argument.
+            Order::Tell { color, text } => format!("tell {slot} \"^{color}{}\n\"", message(text)),
             Order::Mute => format!("mute {slot}"),
             Order::Unmute => format!("unmute {slot}"),
             Order::Put(team) => format!("put {slot} {}", team.letter()),
@@ -120,9 +125,20 @@ mod tests {
 
     #[test]
     fn a_message_stays_one_word_of_the_console() {
-        let tell = |text: &str| Order::Tell(text.into()).command(3).unwrap();
-        assert_eq!(tell(" hi; quit // now "), "tell 3 \"hi; quit // now\"");
-        assert_eq!(tell("a\" ;quit \"b\nc"), "tell 3 \"a' ;quit 'b c\"");
+        let tell = |color, text: &str| {
+            Order::Tell {
+                color,
+                text: text.into(),
+            }
+            .command(3)
+            .unwrap()
+        };
+        assert_eq!(
+            tell(2, " hi; quit // now "),
+            "tell 3 \"^2hi; quit // now\n\""
+        );
+        assert_eq!(tell(5, "a\" ;quit \"b\nc"), "tell 3 \"^5a' ;quit 'b c\n\"");
+        assert_eq!(tell(7, "Привет!\r\n"), "tell 3 \"^7Привет!\n\"");
     }
 
     #[test]

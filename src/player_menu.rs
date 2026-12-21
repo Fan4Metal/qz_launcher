@@ -2,14 +2,18 @@
 //! see, mute, teams, kick and bans. The commands go through
 //! `Session::order`, which finds the player's slot anew each time.
 
+use std::cell::Cell;
 use std::net::SocketAddrV4;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{WindowExt, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::QzApp;
@@ -17,9 +21,10 @@ use crate::rcon::orders::{Missed, Order, Outcome, Team};
 use crate::servers::{Mode, strip_colors};
 use crate::theme::{Palette, sc};
 
-/// The longest message, in characters: the server's command holds 1024
-/// bytes.
+/// Limit both characters and the bytes left after the server adds its wrapper.
 const MAX_MESSAGE: usize = 300;
+const MAX_MESSAGE_BYTES: usize = 1022 - "print \"server whisper: ^2\n\"".len();
+const DEFAULT_MESSAGE_COLOR: usize = 2;
 /// The players are asked for again this long after one was moved or kicked.
 const ASK_AGAIN: Duration = Duration::from_millis(1500);
 
@@ -46,7 +51,7 @@ fn team_label(team: Team) -> &'static str {
 /// What was sent, for the notification.
 fn sent_text(order: &Order, name: &str, steam_id: &str) -> String {
     match order {
-        Order::Tell(_) => tr!(
+        Order::Tell { .. } => tr!(
             format!("Message sent to {name}"),
             format!("Сообщение отправлено: {name}")
         ),
@@ -100,6 +105,77 @@ fn missed_text(missed: Missed, name: &str) -> String {
             "Нет соединения с RCON сервера; ничего не отправлено".into()
         ),
     }
+}
+
+/// Numeric Quake colour codes, in the order used by the game.
+fn message_colors(
+    selected: &Rc<Cell<usize>>,
+    field: &Entity<InputState>,
+    palette: &Palette,
+) -> impl IntoElement + use<> {
+    let colors = [
+        (0x141414, tr!("Black", "Чёрный")),
+        (0xf32929, tr!("Red", "Красный")),
+        (0x30dc48, tr!("Green", "Зелёный")),
+        (0xffdf24, tr!("Yellow", "Жёлтый")),
+        (0x3366ff, tr!("Blue", "Синий")),
+        (0x20e5eb, tr!("Cyan", "Голубой")),
+        (0xf333ed, tr!("Magenta", "Пурпурный")),
+        (0xffffff, tr!("White", "Белый")),
+        (0xff8000, tr!("Orange", "Оранжевый")),
+        (0x9999ff, tr!("Light blue", "Светло-синий")),
+    ];
+    let current = selected.get();
+    h_flex()
+        .gap(sc(4.))
+        .child(
+            div()
+                .mr(sc(4.))
+                .text_sm()
+                .text_color(palette.ink2)
+                .child(format!("{} ^{current}", tr!("Color", "Цвет"))),
+        )
+        .children(colors.into_iter().enumerate().map(|(code, (color, name))| {
+            let selected = selected.clone();
+            let field = field.clone();
+            let tip = format!("{name} (^{code})");
+            let ink = if matches!(code, 0 | 1 | 4) {
+                0xffffff
+            } else {
+                0x141414
+            };
+            let outline = palette.ink;
+            div()
+                .id(("message-color", code))
+                .size(sc(26.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(if current == code {
+                    outline
+                } else {
+                    palette.stroke
+                })
+                .bg(rgb(color))
+                .cursor_pointer()
+                .hover(move |d| d.border_color(outline))
+                .when(current == code, |d| {
+                    d.child(
+                        Icon::new(IconName::Check)
+                            .size(sc(16.))
+                            .text_color(rgb(ink)),
+                    )
+                })
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(move |_, window, cx| {
+                    selected.set(code);
+                    field.update(cx, |input, cx| input.focus(window, cx));
+                    window.refresh();
+                })
+        }))
 }
 
 impl QzApp {
@@ -291,13 +367,17 @@ impl QzApp {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(tr!("Message", "Сообщение"))
-                .validate(|text, _| text.chars().count() <= MAX_MESSAGE)
+                .validate(|text, _| {
+                    text.len() <= MAX_MESSAGE_BYTES && text.chars().count() <= MAX_MESSAGE
+                })
         });
+        let color = Rc::new(Cell::new(DEFAULT_MESSAGE_COLOR));
         let to = name.clone();
         let enter = cx.subscribe_in(&input, window, {
+            let color = color.clone();
             move |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.send_message(addr, to.clone(), window, cx);
+                    this.send_message(addr, to.clone(), color.get(), window, cx);
                 }
             }
         });
@@ -307,6 +387,7 @@ impl QzApp {
         window.open_dialog(cx, move |dialog, _, cx| {
             let palette = Palette::get(cx);
             let (weak, to) = (weak.clone(), name.clone());
+            let color = color.clone();
             dialog
                 .title(tr!(
                     format!("Message to {name}"),
@@ -314,12 +395,16 @@ impl QzApp {
                 ))
                 .width(sc(420.))
                 .child(
-                    v_flex().gap_2().child(Input::new(&field)).child(
-                        div().text_xs().text_color(palette.ink3).child(tr!(
-                            "Only this player sees it, as “server whisper: …”. They cannot answer it.",
-                            "Его увидит только этот игрок, как «server whisper: …». Ответить на него нельзя."
-                        )),
-                    ),
+                    v_flex()
+                        .gap_2()
+                        .child(Input::new(&field))
+                        .child(message_colors(&color, &field, &palette))
+                        .child(
+                            div().text_xs().text_color(palette.ink3).child(tr!(
+                                "Only this player sees it, as “server whisper: …”. They cannot answer it.",
+                                "Его увидит только этот игрок, как «server whisper: …». Ответить на него нельзя."
+                            )),
+                        ),
                 )
                 .footer(
                     h_flex()
@@ -338,7 +423,7 @@ impl QzApp {
                                 .label(tr!("Send", "Отправить"))
                                 .on_click(move |_, window, cx| {
                                     weak.update(cx, |app, cx| {
-                                        app.send_message(addr, to.clone(), window, cx)
+                                        app.send_message(addr, to.clone(), color.get(), window, cx)
                                     })
                                     .ok();
                                 }),
@@ -352,6 +437,7 @@ impl QzApp {
         &mut self,
         addr: SocketAddrV4,
         name: String,
+        color: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -364,6 +450,6 @@ impl QzApp {
         }
         self.console.message = None;
         window.close_dialog(cx);
-        self.order_player(addr, name, Order::Tell(text), cx);
+        self.order_player(addr, name, Order::Tell { color, text }, cx);
     }
 }
