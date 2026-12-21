@@ -1439,6 +1439,23 @@ impl QzApp {
                 v
             });
 
+        let copy_button = |id: &'static str, tooltip: &'static str, text: String| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(IconName::Copy)
+                .tooltip(tooltip)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    this.notify_info(tr!(
+                        format!("Copied: {text}"),
+                        format!("Скопировано: {text}")
+                    ));
+                    cx.notify();
+                }))
+        };
+        let name = server.plain_name();
+        let has_name = !name.trim().is_empty();
         let details = v_flex()
             .id("server-card")
             .flex_1()
@@ -1458,12 +1475,19 @@ impl QzApp {
                                     .min_w_0()
                                     .text_size(px(17.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(if server.name.is_empty() {
-                                        StyledText::new(addr.to_string())
-                                    } else {
+                                    .child(if has_name {
                                         quake_text(&server.name, palette)
+                                    } else {
+                                        StyledText::new(addr.to_string())
                                     }),
                             )
+                            .when(has_name, |d| {
+                                d.child(copy_button(
+                                    "copy-server-name",
+                                    tr!("Copy the server name", "Скопировать имя сервера"),
+                                    name,
+                                ))
+                            })
                             .child(
                                 Button::new("close-card")
                                     .ghost()
@@ -1553,23 +1577,11 @@ impl QzApp {
                                     .text_color(palette.ink2)
                                     .child(addr.to_string()),
                             )
-                            .child(
-                                Button::new("copy-addr")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Copy)
-                                    .tooltip(tr!("Copy the address", "Скопировать адрес"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(format!(
-                                            "connect {addr}"
-                                        )));
-                                        this.notify_info(tr!(
-                                            format!("Copied: connect {addr}"),
-                                            format!("Скопировано: connect {addr}")
-                                        ));
-                                        cx.notify();
-                                    })),
-                            )
+                            .child(copy_button(
+                                "copy-addr",
+                                tr!("Copy the address", "Скопировать адрес"),
+                                format!("connect {addr}"),
+                            ))
                             .child(
                                 Button::new("steam-join")
                                     .ghost()
