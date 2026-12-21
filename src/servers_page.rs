@@ -450,8 +450,10 @@ impl QzApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let full = self.console.full && self.my_selected().is_some();
         let selected = self
             .selected_server
+            .filter(|_| !full || self.prefs.console_server_card)
             .and_then(|a| self.servers.iter().find(|s| s.addr == a).cloned());
         // The list's width: the window less the side bar, the card and the
         // margins. Too narrow for every column, it drops the map and shows
@@ -461,7 +463,6 @@ impl QzApp {
             list -= sc(CARD_WIDTH) + px(12.);
         }
         self.servers_compact = list < sc(720.);
-        let full = self.console.full && self.my_selected().is_some();
         self.servers_width = list;
         h_flex()
             .size_full()
@@ -1571,6 +1572,7 @@ impl QzApp {
         let addr = server.addr;
         let favorite = self.favorites.contains(&addr);
         let mine = self.my_server(addr).is_some();
+        let full = mine && self.console.full;
         let ask_watching = self.my_server(addr).is_some_and(|m| !m.is_connected());
         let console = mine.then(|| self.render_mini_console(palette, window, cx));
         let mode = server.mode();
@@ -1762,7 +1764,12 @@ impl QzApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::X)
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .tooltip(tr!("Hide server card", "Скрыть карточку сервера"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if full {
+                                            this.set_console_card(false, cx);
+                                            return;
+                                        }
                                         this.selected_server = None;
                                         this.console.server_changed();
                                         this.console.full = false;

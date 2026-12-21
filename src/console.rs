@@ -700,6 +700,12 @@ impl QzApp {
         cx.notify();
     }
 
+    pub(crate) fn set_console_card(&mut self, visible: bool, cx: &mut Context<Self>) {
+        self.prefs.console_server_card = visible;
+        self.prefs.save();
+        cx.notify();
+    }
+
     fn set_mini_console(&mut self, open: bool, cx: &mut Context<Self>) {
         self.prefs.mini_console = open;
         self.prefs.save();
@@ -1895,6 +1901,7 @@ impl QzApp {
         };
         let selected = mine.config.addr;
         let active = mine.session.link.is_active();
+        let card = self.prefs.console_server_card;
         let menu = self.console_menu("full-menu", mine, cx);
         let chips: Vec<AnyElement> = self
             .console
@@ -2003,6 +2010,24 @@ impl QzApp {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_find(window, cx)),
                             ),
+                    )
+                    .child(
+                        Button::new("console-server-card")
+                            .small()
+                            .ghost()
+                            .icon(if card {
+                                IconName::PanelRightClose
+                            } else {
+                                IconName::PanelRightOpen
+                            })
+                            .tooltip(if card {
+                                tr!("Hide server card", "Скрыть карточку сервера")
+                            } else {
+                                tr!("Show server card", "Показать карточку сервера")
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_console_card(!card, cx);
+                            })),
                     )
                     .child(if active {
                         Button::new("console-link")

@@ -190,6 +190,8 @@ pub struct Prefs {
     pub countries: Vec<String>,
     /// The RCON console in the card of an own server is unfolded.
     pub mini_console: bool,
+    /// Show the server card beside the large RCON console.
+    pub console_server_card: bool,
     /// The consoles hide the server's echo of each command.
     pub console_hide_echo: bool,
     /// The consoles take off the `print "…"` around the server's lines.
@@ -236,6 +238,7 @@ impl Default for Prefs {
             modes: Vec::new(),
             countries: Vec::new(),
             mini_console: true,
+            console_server_card: true,
             console_hide_echo: true,
             console_clean: true,
             console_timestamps: true,
@@ -402,6 +405,7 @@ mod tests {
         assert_eq!(prefs.page, Page::Demos);
         assert_eq!(prefs.game_client, GameClient::QuakeZero);
         assert!(prefs.console_timestamps);
+        assert!(prefs.console_server_card);
         assert_eq!(prefs.max_ping, None);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
@@ -456,6 +460,7 @@ mod tests {
             favorites: vec!["1.2.3.4:27960".into()],
             game_client: GameClient::QuakeLive,
             console_timestamps: false,
+            console_server_card: false,
             max_ping: Some(80),
             renderer: Renderer::OpenGl,
             ..Prefs::default()
