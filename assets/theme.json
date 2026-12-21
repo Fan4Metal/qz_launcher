@@ -64,6 +64,7 @@
       },
       "highlight": {
         "editor.background": "#00000000",
+        "editor.gutter.background": "#e3e2e0",
         "editor.active_line.background": "#0000000a",
         "editor.line_number": "#b3aca5",
         "editor.active_line_number": "#68625b",

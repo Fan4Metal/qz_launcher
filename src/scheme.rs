@@ -381,6 +381,14 @@ impl Scheme {
         }
 
         let highlight = theme["highlight"].as_object_mut().expect("highlight");
+        if !dark {
+            // An opaque gutter also masks code scrolled under the line numbers.
+            put(
+                highlight,
+                mix(c.ground, c.ink, 0.07),
+                &["editor.gutter.background"],
+            );
+        }
         put(
             highlight,
             mix(c.ink3, c.ground, 0.3),
@@ -440,7 +448,7 @@ fn luminance(c: u32) -> f32 {
 // Not `use super::*`: see CLAUDE.md on gpui_kit's `test` attribute.
 #[cfg(test)]
 mod tests {
-    use super::{Scheme, contrast, css};
+    use super::{Scheme, contrast, css, mix};
 
     fn all() -> impl Iterator<Item = Scheme> {
         Scheme::DARK.into_iter().chain(Scheme::LIGHT)
@@ -473,6 +481,22 @@ mod tests {
             ] {
                 assert_eq!(json[key], css(color), "{s:?}: {key}");
             }
+        }
+    }
+
+    #[test]
+    fn light_editors_separate_the_line_numbers_from_the_code() {
+        for s in Scheme::LIGHT {
+            let c = s.colors();
+            let gutter = mix(c.ground, c.ink, 0.07);
+            let style = s.config().highlight.unwrap();
+            assert_eq!(
+                style.editor_gutter_background,
+                Some(gpui_kit::rgb(gutter).into()),
+                "{s:?}"
+            );
+            assert!(contrast(gutter, c.ground) >= 1.1, "{s:?}");
+            assert!(contrast(gutter, c.ink2) >= 4.5, "{s:?}");
         }
     }
 
