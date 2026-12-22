@@ -10,6 +10,7 @@
 //! copies, as in a terminal.
 
 mod bans;
+mod favorites;
 mod search;
 
 use std::cell::RefCell;
@@ -1202,6 +1203,13 @@ impl QzApp {
             row: self.console_row_height(),
         };
         let to_end = list_state.clone();
+        let markers = self
+            .console
+            .find
+            .as_ref()
+            .filter(|_| full)
+            .map(|bar| bar.matches.markers(first).collect::<Vec<_>>())
+            .unwrap_or_default();
         Some(
             div()
                 .id("rcon-output")
@@ -1245,6 +1253,7 @@ impl QzApp {
                             .thumb(|t| t.bg(palette.ink3))
                             .thumb_hover(|t| t.bg(palette.ink2))
                             .thumb_active(|t| t.bg(palette.ink))))
+                    .when(!markers.is_empty(), |d| d.child(search::marker_strip(markers, scroll)))
                 })
                 .when(empty, |d| {
                     d.child(
@@ -1321,17 +1330,22 @@ impl QzApp {
 
     fn submit_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let line = self.console.command.read(cx).value().trim().to_string();
+        if !line.is_empty() {
+            self.send_command(&line, cx);
+            self.set_command("", window, cx);
+        }
+    }
+
+    /// Also used for quick launch, which leaves an unfinished draft intact.
+    fn send_command(&mut self, line: &str, cx: &mut Context<Self>) {
         let Some(addr) = self.my_selected().map(|m| m.config.addr) else {
             return;
         };
-        if line.is_empty() {
-            return;
-        }
         // Without a connection one is made, and the command waits for it.
         self.rcon_connect(addr, cx);
         let full = self.console.full;
         if let Some(mine) = self.my_server_mut(addr) {
-            mine.session.send(&line);
+            mine.session.send(line);
             mine.view.sync(&mine.session.console);
             if full {
                 mine.view.list.scroll_to_end();
@@ -1340,7 +1354,7 @@ impl QzApp {
             }
         }
         self.console.selection = Selection::default();
-        self.set_command("", window, cx);
+        cx.notify();
     }
 
     /// Up and Down: through the suggestions, else through the history.
@@ -1453,6 +1467,7 @@ impl QzApp {
                                 .min_h(self.console_row_height() + px(6.)),
                         ),
                     )
+                    .child(self.command_favorites(cx))
                     .child(
                         Button::new("rcon-send")
                             .xsmall()

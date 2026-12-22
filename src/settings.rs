@@ -291,6 +291,8 @@ pub struct Prefs {
     pub console_clean: bool,
     /// Local time beside each line in the large RCON console.
     pub console_timestamps: bool,
+    /// Only commands explicitly saved by the user, shared by all RCON consoles.
+    pub favorite_commands: Vec<String>,
     pub window: Option<Placement>,
     /// Check for a newer launcher at start, once a day (`self_update.rs`);
     /// off until the installer's task or Settings turn it on.
@@ -343,6 +345,7 @@ impl Default for Prefs {
             console_hide_echo: true,
             console_clean: true,
             console_timestamps: true,
+            favorite_commands: Vec::new(),
             window: None,
             check_updates: false,
             last_update_check: 0,
@@ -446,6 +449,16 @@ impl Prefs {
         })
     }
 
+    pub fn add_favorite_command(&mut self, line: &str) {
+        let line = line.trim();
+        if !line.is_empty()
+            && !line.contains(['\n', '\r', '\0'])
+            && !self.favorite_commands.iter().any(|cmd| cmd == line)
+        {
+            self.favorite_commands.push(line.to_owned());
+        }
+    }
+
     /// The settings in `text` (none in an empty one, as the portable archive
     /// has it). A field that cannot be read, such as a choice a later
     /// version has, takes its default and leaves the others alone; `None`
@@ -453,6 +466,9 @@ impl Prefs {
     fn parse(text: &str) -> Option<Self> {
         use crate::theme::{CONSOLE_FONT_SIZES, FONT_SIZES};
         let mut prefs = Self::parse_fields(text)?;
+        for line in std::mem::take(&mut prefs.favorite_commands) {
+            prefs.add_favorite_command(&line);
+        }
         if prefs.console_font_size == 0 {
             // Before the separate slider the console followed the UI at -1.
             prefs.console_font_size = prefs
@@ -578,6 +594,22 @@ pub fn write_json(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favorite_commands_are_single_lines_in_saved_order() {
+        let mut prefs = Prefs::parse("{}").unwrap();
+        assert!(prefs.favorite_commands.is_empty());
+        for line in [" ", " status ", "say Привет", "status", "!info 3", "a\nb"] {
+            prefs.add_favorite_command(line);
+        }
+        assert_eq!(prefs.favorite_commands, ["status", "say Привет", "!info 3"]);
+        prefs.favorite_commands.retain(|line| line != "status");
+        let saved = serde_json::to_string(&prefs).unwrap();
+        assert_eq!(
+            Prefs::parse(&saved).unwrap().favorite_commands,
+            ["say Привет", "!info 3"]
+        );
+    }
 
     #[test]
     fn console_size_keeps_legacy_scale_then_round_trips_independently() {
