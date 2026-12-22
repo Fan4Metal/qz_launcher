@@ -30,6 +30,14 @@ pub enum Scheme {
     Forest,
     /// Warm dark browns with caramel.
     Espresso,
+    /// Blue greys with turquoise.
+    Lagoon,
+    /// Soft violet greys with lilac.
+    Lavender,
+    /// Muted olive greys with spring green.
+    Sage,
+    /// Warm rose greys with coral.
+    Coral,
     /// Quake Live's red on warm light greys.
     QuakeLight,
     /// Cool light greys with Windows' blue.
@@ -161,6 +169,58 @@ const ESPRESSO: Colors = Colors {
     accent2: 0xedbb7c,
 };
 
+const LAGOON: Colors = Colors {
+    ground: 0x233239,
+    popover: 0x33444c,
+    ink: 0xe6f1f5,
+    ink2: 0xa9bec8,
+    ink3: 0x8096a1,
+    idle: 0x879da8,
+    window_border: 0x435761,
+    console: 0x1b262d,
+    accent: 0x4db5c8,
+    accent2: 0x7ccedc,
+};
+
+const LAVENDER: Colors = Colors {
+    ground: 0x322e40,
+    popover: 0x433f52,
+    ink: 0xf0edf7,
+    ink2: 0xbdb7ce,
+    ink3: 0x958fa7,
+    idle: 0x9b95ad,
+    window_border: 0x56506a,
+    console: 0x262334,
+    accent: 0xba9bf6,
+    accent2: 0xd2b6ff,
+};
+
+const SAGE: Colors = Colors {
+    ground: 0x2c322a,
+    popover: 0x3d4439,
+    ink: 0xeff1e8,
+    ink2: 0xb4bfae,
+    ink3: 0x8e9785,
+    idle: 0x949d8b,
+    window_border: 0x4e5748,
+    console: 0x20261e,
+    accent: 0x92b36d,
+    accent2: 0xb2cf8a,
+};
+
+const CORAL: Colors = Colors {
+    ground: 0x3a2d2e,
+    popover: 0x4b3d3f,
+    ink: 0xf8ece9,
+    ink2: 0xc9b5b1,
+    ink3: 0xa18d89,
+    idle: 0xa7938f,
+    window_border: 0x604e50,
+    console: 0x2c2123,
+    accent: 0xf68b7c,
+    accent2: 0xffb193,
+};
+
 const QUAKE_LIGHT: Colors = Colors {
     ground: 0xf2f1ef,
     popover: 0xfbfaf9,
@@ -202,7 +262,7 @@ const SEPIA: Colors = Colors {
 
 impl Scheme {
     /// The dark ones, as the settings show them.
-    pub const DARK: [Scheme; 8] = [
+    pub const DARK: [Scheme; 12] = [
         Scheme::Quake,
         Scheme::Black,
         Scheme::Midnight,
@@ -211,6 +271,10 @@ impl Scheme {
         Scheme::Plum,
         Scheme::Forest,
         Scheme::Espresso,
+        Scheme::Lagoon,
+        Scheme::Lavender,
+        Scheme::Sage,
+        Scheme::Coral,
     ];
     pub const LIGHT: [Scheme; 3] = [Scheme::QuakeLight, Scheme::Frost, Scheme::Sepia];
 
@@ -230,6 +294,10 @@ impl Scheme {
             Scheme::Plum => "plum",
             Scheme::Forest => "forest",
             Scheme::Espresso => "espresso",
+            Scheme::Lagoon => "lagoon",
+            Scheme::Lavender => "lavender",
+            Scheme::Sage => "sage",
+            Scheme::Coral => "coral",
             Scheme::Frost => "frost",
             Scheme::Sepia => "sepia",
         }
@@ -255,6 +323,10 @@ impl Scheme {
             Scheme::Plum => tr!("Plum", "Слива"),
             Scheme::Forest => tr!("Forest", "Лес"),
             Scheme::Espresso => tr!("Espresso", "Эспрессо"),
+            Scheme::Lagoon => tr!("Lagoon", "Лагуна"),
+            Scheme::Lavender => tr!("Lavender", "Лаванда"),
+            Scheme::Sage => tr!("Sage", "Шалфей"),
+            Scheme::Coral => tr!("Coral", "Коралл"),
             Scheme::Frost => tr!("Frost", "Иней"),
             Scheme::Sepia => tr!("Sepia", "Сепия"),
         }
@@ -274,6 +346,10 @@ impl Scheme {
             Scheme::Plum => &PLUM,
             Scheme::Forest => &FOREST,
             Scheme::Espresso => &ESPRESSO,
+            Scheme::Lagoon => &LAGOON,
+            Scheme::Lavender => &LAVENDER,
+            Scheme::Sage => &SAGE,
+            Scheme::Coral => &CORAL,
             Scheme::QuakeLight => &QUAKE_LIGHT,
             Scheme::Frost => &FROST,
             Scheme::Sepia => &SEPIA,
@@ -497,6 +573,30 @@ mod tests {
             );
             assert!(contrast(gutter, c.ground) >= 1.1, "{s:?}");
             assert!(contrast(gutter, c.ink2) >= 4.5, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn softer_dark_themes_match_dimmed_contrast() {
+        let reference = Scheme::Dimmed.colors();
+        for s in [
+            Scheme::Lagoon,
+            Scheme::Lavender,
+            Scheme::Sage,
+            Scheme::Coral,
+        ] {
+            let c = s.colors();
+            assert!(s.is_dark());
+            assert!(contrast(c.ground, reference.ground) < 1.05, "{s:?}");
+            for (color, base) in [
+                (c.ink, reference.ink),
+                (c.ink2, reference.ink2),
+                (c.ink3, reference.ink3),
+                (c.accent, reference.accent),
+            ] {
+                let relative = contrast(color, c.ground) / contrast(base, reference.ground);
+                assert!((0.9..=1.1).contains(&relative), "{s:?}: {relative}");
+            }
         }
     }
 
