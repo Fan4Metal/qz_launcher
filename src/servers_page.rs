@@ -6,7 +6,7 @@ mod alerts;
 pub(crate) use alerts::WatchTask;
 mod folders;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddrV4;
 
 use gpui_kit::assets::IconName;
@@ -23,7 +23,7 @@ use crate::app::{Load, Msg, QzApp, ServerTab};
 use crate::flags;
 use crate::geo::Country;
 use crate::servers::{self, Mode, Server, SortKey, Source, play_time};
-use crate::settings::GameClient;
+use crate::settings::{FolderOrder, GameClient};
 use crate::steam;
 use crate::theme::{self, Palette, q_mark, sc};
 
@@ -240,42 +240,51 @@ impl QzApp {
             search: self.filter.search.clone(),
             ..Default::default()
         };
-        let mut rows: Vec<usize> = self
-            .servers
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| match tab {
-                ServerTab::All => self.filter.accepts(s),
-                ServerTab::Favorites => favorites.contains(&s.addr) && search.accepts(s),
-                ServerTab::Watched => {
-                    self.prefs.server_watches.contains_key(&s.addr) && search.accepts(s)
-                }
-                ServerTab::Mine => {
-                    mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
-                }
-                ServerTab::Folder(i) => {
-                    self.prefs.server_folders[i].servers.contains(&s.addr) && search.accepts(s)
-                }
-            })
-            .map(|(i, _)| i)
-            .collect();
-        let (key, reverse) = self.sort;
+        let rows: Vec<usize> = if let ServerTab::Folder(i) = tab {
+            let indices: HashMap<_, _> = self
+                .servers
+                .iter()
+                .enumerate()
+                .map(|(ix, s)| (s.addr, ix))
+                .collect();
+            self.prefs.server_folders[i]
+                .servers
+                .iter()
+                .filter_map(|addr| indices.get(addr).copied())
+                .filter(|&ix| search.accepts(&self.servers[ix]))
+                .collect()
+        } else {
+            self.servers
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| match tab {
+                    ServerTab::All => self.filter.accepts(s),
+                    ServerTab::Favorites => favorites.contains(&s.addr) && search.accepts(s),
+                    ServerTab::Watched => {
+                        self.prefs.server_watches.contains_key(&s.addr) && search.accepts(s)
+                    }
+                    ServerTab::Mine => {
+                        mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
+                    }
+                    ServerTab::Folder(_) => unreachable!(),
+                })
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let Some((key, reverse)) = self.prefs.server_sort() else {
+            self.shown = rows;
+            return;
+        };
         let mut ordered: Vec<Server> = rows.iter().map(|&i| self.servers[i].clone()).collect();
         servers::sort(&mut ordered, key, reverse);
-        rows = ordered
+        self.shown = ordered
             .iter()
             .filter_map(|o| self.servers.iter().position(|s| s.addr == o.addr))
             .collect();
-        self.shown = rows;
     }
 
     fn set_sort(&mut self, key: SortKey, cx: &mut Context<Self>) {
-        self.sort = if self.sort.0 == key {
-            (key, !self.sort.1)
-        } else {
-            (key, false)
-        };
-        (self.prefs.sort, self.prefs.sort_reverse) = self.sort;
+        self.prefs.sort_servers_by(key);
         self.prefs.save();
         self.rebuild_servers();
         cx.notify();
@@ -463,7 +472,7 @@ impl QzApp {
         match servers::parse_addr(&text) {
             Some(addr) => {
                 if let ServerTab::Folder(i) = self.prefs.active_server_tab() {
-                    self.prefs.server_folders[i].servers.insert(addr);
+                    self.prefs.server_folders[i].add(addr);
                     self.prefs.save();
                 } else {
                     self.favorites.insert(addr);
@@ -1099,11 +1108,12 @@ impl QzApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let (key, reverse) = self.sort;
+        let sort = self.prefs.server_sort();
         let compact = self.servers_compact;
         let country_width = if compact { sc(24.) } else { sc(64.) };
         let cell = |id: &'static str, label: &'static str, k: SortKey, cx: &mut Context<Self>| {
-            let active = key == k;
+            let active = sort.is_some_and(|(key, _)| key == k);
+            let reverse = sort.is_some_and(|(_, reverse)| reverse);
             h_flex()
                 .id(id)
                 .gap_1()
@@ -1124,6 +1134,35 @@ impl QzApp {
             .font_weight(FontWeight::SEMIBOLD)
             .border_b_1()
             .border_color(palette.stroke)
+            .when(
+                matches!(self.prefs.active_server_tab(), ServerTab::Folder(_)),
+                |d| {
+                    d.child(
+                        div().w(sc(16.)).flex_none().flex().justify_center().child(
+                            Button::new("folder-order")
+                                .xsmall()
+                                .ghost()
+                                .icon(
+                                    Icon::new(IconName::ListOrdered).when(sort.is_none(), |icon| {
+                                        icon.text_color(palette.accent)
+                                    }),
+                                )
+                                .tooltip(tr!(
+                                    "Manual order · drag rows to reorder",
+                                    "Ручной порядок · перетаскивайте строки"
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let ServerTab::Folder(i) = this.prefs.active_server_tab() {
+                                        this.prefs.server_folders[i].order = FolderOrder::Manual;
+                                        this.prefs.save();
+                                        this.rebuild_servers();
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                    )
+                },
+            )
             .child(div().w(sc(22.)).flex_none())
             .child(div().flex_1().min_w_0().child(cell(
                 "h-name",
@@ -1362,6 +1401,13 @@ impl QzApp {
                 )
             })
             .when(humans == 0 || unreachable, |d| d.opacity(0.62))
+            .map(|d| {
+                if let ServerTab::Folder(i) = self.prefs.active_server_tab() {
+                    folders::drag_row(d, i, row, &server, palette, cx)
+                } else {
+                    d
+                }
+            })
             .child(
                 div()
                     .id(("star", row))

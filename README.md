@@ -58,6 +58,8 @@ The launcher remembers your choices and checks watched servers every 15 seconds 
 
 To add a server to one or more folders, right-click the server and check the folders in the **Folders** menu. Uncheck a folder to remove the server from it. You can also add a server to the open folder by typing its address in the search box and clicking **+** beside the box.
 
+Drag a row to its new position or right-click a server and choose **Folders → Move up** or **Move down**. Each folder remembers its own order. After sorting by a column, click the numbered list icon on the left of the table header to restore manual order. Rows hidden by a search keep their positions.
+
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. Some servers pass most of their bots off as players; for saved servers and the selected server, the launcher also counts the names that begin with `(Bot)`. The numbers on the mode and country filters count the servers with real players.
 
 On the **All** tab, open **Filters → Maximum ping**. Choose 25, 50, 75, 80, 100 or 125 ms or enter a whole number from 1 to 125. A limit of 80 ms shows only servers with a measured ping of 80 ms or less. Click **×** beside the limit or choose **No limit** to clear the filter.

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::LangChoice;
 use crate::scheme::Scheme;
+use crate::servers::SortKey;
 use crate::theme::{Look, ThemePref};
 
 /// The settings file that makes a copy portable.
@@ -204,19 +205,87 @@ impl WatchInterval {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderOrder {
+    /// Old settings stored addresses in a set and sorted the table globally.
+    Inherit,
+    #[default]
+    Manual,
+    Column(SortKey, bool),
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ServerFolder {
     pub name: String,
-    pub servers: BTreeSet<SocketAddrV4>,
+    /// In manual order even while a column sort is active.
+    pub servers: Vec<SocketAddrV4>,
+    #[serde(default = "ServerFolder::legacy_order")]
+    pub order: FolderOrder,
 }
 
 impl ServerFolder {
+    fn legacy_order() -> FolderOrder {
+        FolderOrder::Inherit
+    }
+
+    pub fn add(&mut self, addr: SocketAddrV4) -> bool {
+        if self.servers.contains(&addr) {
+            return false;
+        }
+        self.servers.push(addr);
+        true
+    }
+
     pub fn toggle(&mut self, addr: SocketAddrV4) -> bool {
-        if self.servers.remove(&addr) {
+        if let Some(ix) = self.servers.iter().position(|&a| a == addr) {
+            self.servers.remove(ix);
             false
         } else {
-            self.servers.insert(addr)
+            self.servers.push(addr);
+            true
         }
+    }
+
+    /// Start with the order the user sees, preserving slots hidden by search.
+    pub fn move_server(
+        &mut self,
+        mut visible: Vec<SocketAddrV4>,
+        from: SocketAddrV4,
+        to: SocketAddrV4,
+    ) -> bool {
+        let (Some(a), Some(b)) = (
+            visible.iter().position(|&addr| addr == from),
+            visible.iter().position(|&addr| addr == to),
+        ) else {
+            return false;
+        };
+        if a == b {
+            return false;
+        }
+        let shown: BTreeSet<_> = visible.iter().copied().collect();
+        if shown.len() != visible.len()
+            || self
+                .servers
+                .iter()
+                .filter(|addr| shown.contains(addr))
+                .count()
+                != visible.len()
+        {
+            return false;
+        }
+        visible.remove(a);
+        visible.insert(b, from);
+        for (slot, addr) in self
+            .servers
+            .iter_mut()
+            .filter(|addr| shown.contains(addr))
+            .zip(visible)
+        {
+            *slot = addr;
+        }
+        self.order = FolderOrder::Manual;
+        true
     }
 }
 
@@ -362,6 +431,26 @@ impl Prefs {
         }
     }
 
+    pub fn server_sort(&self) -> Option<(SortKey, bool)> {
+        if let ServerTab::Folder(i) = self.active_server_tab() {
+            match self.server_folders[i].order {
+                FolderOrder::Manual => return None,
+                FolderOrder::Column(key, reverse) => return Some((key, reverse)),
+                FolderOrder::Inherit => {}
+            }
+        }
+        Some((self.sort, self.sort_reverse))
+    }
+
+    pub fn sort_servers_by(&mut self, key: SortKey) {
+        let reverse = self.server_sort() == Some((key, false));
+        if let ServerTab::Folder(i) = self.active_server_tab() {
+            self.server_folders[i].order = FolderOrder::Column(key, reverse);
+        } else {
+            (self.sort, self.sort_reverse) = (key, reverse);
+        }
+    }
+
     pub fn folder_servers(&self) -> impl Iterator<Item = SocketAddrV4> + '_ {
         self.server_folders
             .iter()
@@ -466,6 +555,10 @@ impl Prefs {
     fn parse(text: &str) -> Option<Self> {
         use crate::theme::{CONSOLE_FONT_SIZES, FONT_SIZES};
         let mut prefs = Self::parse_fields(text)?;
+        for folder in &mut prefs.server_folders {
+            let mut seen = BTreeSet::new();
+            folder.servers.retain(|addr| seen.insert(*addr));
+        }
         for line in std::mem::take(&mut prefs.favorite_commands) {
             prefs.add_favorite_command(&line);
         }
@@ -645,6 +738,60 @@ mod tests {
     }
 
     #[test]
+    fn folder_order_uses_displayed_rows_and_keeps_hidden_slots() {
+        let [a, b, c, d] =
+            [1, 2, 3, 4].map(|port| SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port));
+        let mut folder = ServerFolder::default();
+        for addr in [a, b, c, d] {
+            assert!(folder.add(addr));
+        }
+        folder.order = FolderOrder::Column(SortKey::Ping, false);
+        assert!(folder.move_server(vec![d, a, c], d, c));
+        assert_eq!(folder.servers, [a, b, c, d]);
+        assert_eq!(folder.order, FolderOrder::Manual);
+        assert!(folder.move_server(vec![a, c, d], d, a));
+        assert_eq!(folder.servers, [d, b, a, c]);
+        assert!(folder.move_server(vec![d, a, c], d, a));
+        assert_eq!(folder.servers, [a, b, d, c]);
+        assert!(!folder.move_server(vec![d, c], a, c));
+        assert!(!folder.move_server(vec![a, c], c, c));
+        assert!(!folder.toggle(c));
+        assert!(!folder.move_server(vec![a, c], a, c));
+        assert_eq!(folder.servers, [a, b, d]);
+    }
+
+    #[test]
+    fn legacy_folders_keep_global_sort_until_reordered_then_persist_independently() {
+        let mut prefs = Prefs::parse(
+            r#"{
+            "sort":"ping","sort_reverse":true,
+            "server_folders":[{"name":"old","servers":["127.0.0.1:1","127.0.0.1:2","127.0.0.1:1"]}]
+        }"#,
+        )
+        .unwrap();
+        prefs.server_tab = ServerTab::Folder(0);
+        assert_eq!(prefs.server_sort(), Some((SortKey::Ping, true)));
+        let addresses = prefs.server_folders[0].servers.clone();
+        assert_eq!(addresses.len(), 2);
+        let (a, b) = (addresses[0], addresses[1]);
+        let other = prefs.name_server_folder(None, "new").unwrap();
+        prefs.server_folders[other].servers = addresses.clone();
+        assert!(prefs.server_folders[0].move_server(addresses, a, b));
+        let mut prefs = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(prefs.server_sort(), None);
+        prefs.sort_servers_by(SortKey::Name);
+        assert_eq!(prefs.server_sort(), Some((SortKey::Name, false)));
+        prefs.sort_servers_by(SortKey::Name);
+        assert_eq!(prefs.server_sort(), Some((SortKey::Name, true)));
+        assert_eq!(prefs.server_folders[0].servers, [b, a]);
+        prefs.server_tab = ServerTab::Folder(other);
+        assert_eq!(prefs.server_sort(), None);
+        assert_eq!(prefs.server_folders[other].servers, [a, b]);
+        prefs.server_tab = ServerTab::All;
+        assert_eq!(prefs.server_sort(), Some((SortKey::Ping, true)));
+    }
+
+    #[test]
     fn server_folders_share_addresses_but_keep_membership_independent() {
         let addr = "127.0.0.1:27960".parse().unwrap();
         let mut prefs = Prefs::default();
@@ -654,7 +801,7 @@ mod tests {
         assert_eq!(prefs.server_folders[a].name, "Дуэли");
         assert!(prefs.server_folders[a].toggle(addr));
         assert!(prefs.server_folders[b].toggle(addr));
-        assert!(!prefs.server_folders[b].servers.insert(addr));
+        assert!(!prefs.server_folders[b].add(addr));
         assert!(!prefs.server_folders[a].toggle(addr));
         assert_eq!(prefs.folder_servers().collect::<Vec<_>>(), [addr]);
         prefs.name_server_folder(Some(b), "Друзья").unwrap();

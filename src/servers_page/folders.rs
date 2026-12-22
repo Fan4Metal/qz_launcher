@@ -13,6 +13,91 @@ enum FolderEdit {
     Rename(usize),
 }
 
+#[derive(Clone)]
+struct FolderDrag {
+    folder: usize,
+    addr: SocketAddrV4,
+    row: usize,
+    label: String,
+}
+
+impl Render for FolderDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = Palette::get(cx);
+        h_flex()
+            .h(sc(ROW_HEIGHT))
+            .max_w(sc(320.))
+            .px_3()
+            .gap_2()
+            .bg(palette.layer_strong)
+            .rounded(px(7.))
+            .shadow_md()
+            .border_1()
+            .border_color(palette.accent)
+            .text_color(palette.ink)
+            .text_sm()
+            .cursor(CursorStyle::ClosedHand)
+            .child(Icon::new(IconName::GripVertical).size(sc(14.)))
+            .child(div().truncate().child(self.label.clone()))
+    }
+}
+
+pub(super) fn drag_row(
+    div: Stateful<Div>,
+    folder: usize,
+    row: usize,
+    server: &Server,
+    palette: &Palette,
+    cx: &Context<QzApp>,
+) -> Stateful<Div> {
+    let addr = server.addr;
+    let label = server.plain_name();
+    let accent = palette.accent;
+    div.child(
+        h_flex()
+            .id(("folder-grip", row))
+            .w(sc(16.))
+            .flex_none()
+            .justify_center()
+            .text_color(palette.ink3)
+            .cursor(CursorStyle::OpenHand)
+            .tooltip(|window, cx| {
+                Tooltip::new(tr!("Drag to reorder", "Перетащите для изменения порядка"))
+                    .build(window, cx)
+            })
+            .child(Icon::new(IconName::GripVertical).size(sc(14.))),
+    )
+    .on_drag(
+        FolderDrag {
+            folder,
+            row,
+            addr,
+            label: if label.is_empty() {
+                addr.to_string()
+            } else {
+                label
+            },
+        },
+        |drag, _, _, cx| cx.new(|_| drag.clone()),
+    )
+    .drag_over::<FolderDrag>(move |style, drag, _, _| {
+        if drag.folder != folder || drag.addr == addr {
+            return style;
+        }
+        let style = style.border_color(accent);
+        if drag.row < row {
+            style.border_b_2()
+        } else {
+            style.border_t_2()
+        }
+    })
+    .on_drop(cx.listener(move |this, drag: &FolderDrag, _, cx| {
+        if drag.folder == folder {
+            this.move_folder_server(folder, drag.addr, addr, cx);
+        }
+    }))
+}
+
 pub(super) fn folder_menu(
     mut menu: PopupMenu,
     weak: &WeakEntity<QzApp>,
@@ -22,8 +107,45 @@ pub(super) fn folder_menu(
     let Some(app) = weak.upgrade() else {
         return menu;
     };
-    let prefs = &app.read(cx).prefs;
+    let this = app.read(cx);
+    let prefs = &this.prefs;
     menu = menu.scrollable(true).max_h(sc(380.));
+    if let ServerTab::Folder(i) = prefs.active_server_tab()
+        && let Some(row) = this
+            .shown
+            .iter()
+            .position(|&ix| this.servers[ix].addr == addr)
+    {
+        for (target, icon, label) in [
+            (
+                row.checked_sub(1),
+                IconName::ArrowUp,
+                tr!("Move up", "Переместить выше"),
+            ),
+            (
+                Some(row + 1),
+                IconName::ArrowDown,
+                tr!("Move down", "Переместить ниже"),
+            ),
+        ] {
+            let Some(&ix) = target.and_then(|n| this.shown.get(n)) else {
+                continue;
+            };
+            let to = this.servers[ix].addr;
+            let app = weak.clone();
+            menu = menu.item(
+                PopupMenuItem::new(label)
+                    .icon(icon)
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |this, cx| this.move_folder_server(i, addr, to, cx))
+                            .ok();
+                    }),
+            );
+        }
+        if this.shown.len() > 1 {
+            menu = menu.separator();
+        }
+    }
     for (i, folder) in prefs.server_folders.iter().enumerate() {
         let app = weak.clone();
         menu = menu.item(
@@ -83,6 +205,32 @@ fn folder_actions(
 }
 
 impl QzApp {
+    fn move_folder_server(
+        &mut self,
+        i: usize,
+        from: SocketAddrV4,
+        to: SocketAddrV4,
+        cx: &mut Context<Self>,
+    ) {
+        if self.prefs.active_server_tab() != ServerTab::Folder(i) {
+            return;
+        }
+        let visible = self.shown.iter().map(|&ix| self.servers[ix].addr).collect();
+        if self.prefs.server_folders[i].move_server(visible, from, to) {
+            self.prefs.save();
+            self.rebuild_servers();
+            if let Some(row) = self
+                .shown
+                .iter()
+                .position(|&ix| self.servers[ix].addr == from)
+            {
+                self.server_scroll
+                    .scroll_to_item(row, ScrollStrategy::Nearest);
+            }
+            cx.notify();
+        }
+    }
+
     fn open_server_folder(&mut self, i: usize, cx: &mut Context<Self>) {
         self.folder_scroll.scroll_to_item(i);
         self.set_page(Page::Servers, cx);

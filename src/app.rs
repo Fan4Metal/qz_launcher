@@ -33,7 +33,7 @@ use crate::rcon;
 use crate::releases::{self, Release};
 use crate::scheme::Scheme;
 use crate::self_update;
-use crate::servers::{Filter, Mode, Server, SortKey};
+use crate::servers::{Filter, Mode, Server};
 use crate::settings::{GameClient, Page, Placement, Prefs, Renderer};
 use crate::settings_view::SettingsView;
 use crate::steam;
@@ -123,7 +123,6 @@ pub struct QzApp {
     pub servers: Vec<Server>,
     /// Indices into `servers` of the rows shown, in their order.
     pub shown: Vec<usize>,
-    pub sort: (SortKey, bool),
     pub filter: Filter,
     pub steam: Load,
     pub steam_generation: u64,
@@ -373,7 +372,6 @@ impl QzApp {
             .collect();
         let releases = releases::load_cached_list();
         let selected_release = releases.first().map(|r| r.tag.clone());
-        let sort = (prefs.sort, prefs.sort_reverse);
         let folder_scroll = ScrollHandle::new();
         if let ServerTab::Folder(i) = prefs.active_server_tab() {
             folder_scroll.scroll_to_item(i);
@@ -395,7 +393,6 @@ impl QzApp {
             focus_first: true,
             servers: Vec::new(),
             shown: Vec::new(),
-            sort,
             filter,
             steam: Load::Idle,
             steam_generation: 0,
