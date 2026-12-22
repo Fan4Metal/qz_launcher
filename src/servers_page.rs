@@ -697,7 +697,6 @@ impl QzApp {
                                 cx,
                             )),
                     )
-                    .child(self.folder_button(tab, cx))
                     .child(
                         h_flex()
                             // Wrap before the buttons crowd out the search hint.
@@ -1237,7 +1236,7 @@ impl QzApp {
                     cx,
                     {
                         let app = weak.clone();
-                        move |menu, _, cx| folders::folder_menu(menu, &app, Some(addr), cx)
+                        move |menu, _, cx| folders::folder_menu(menu, &app, addr, cx)
                     },
                 )
                 .separator()

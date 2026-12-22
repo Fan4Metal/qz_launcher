@@ -196,6 +196,7 @@ pub struct Prefs {
     /// The active server list, including a custom folder.
     pub server_tab: ServerTab,
     pub server_folders: Vec<ServerFolder>,
+    pub server_folders_open: bool,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
     pub sort_reverse: bool,
@@ -250,6 +251,7 @@ impl Default for Prefs {
             scan_at_start: true,
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
+            server_folders_open: true,
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -491,6 +493,7 @@ mod tests {
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
         assert!(prefs.server_folders.is_empty());
+        assert!(prefs.server_folders_open);
     }
 
     #[test]
@@ -508,6 +511,7 @@ mod tests {
         assert_eq!(prefs.folder_servers().collect::<Vec<_>>(), [addr]);
         prefs.name_server_folder(Some(b), "Друзья").unwrap();
         prefs.server_tab = ServerTab::Folder(b);
+        prefs.server_folders_open = false;
         let mut restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
         assert_eq!(restored, prefs);
         restored.delete_server_folder(a);

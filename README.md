@@ -48,7 +48,9 @@ At the first start the launcher looks for the game where it is usually installed
 
 Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
 
-**Server folders.** Right-click a server and choose **Folders → New folder…** or check an existing folder. A server can belong to several folders. Uncheck one to remove the server from that folder. Open a folder using the button next to **My servers**. In the open folder, type an address in the search box and click **+** to add it. Click the folder name above the list to rename or delete it.
+**Server folders.** Under **Servers** in the sidebar, click **+** next to **Folders** to create a folder. Click the arrow to collapse or expand the list. Click a folder to open it or use **⋯** beside it to rename or delete it.
+
+To add a server to one or more folders, right-click the server and check the folders in the **Folders** menu. Uncheck a folder to remove the server from it. You can also add a server to the open folder by typing its address in the search box and clicking **+** beside the box.
 
 Steam counts bots among the players. The list shows the real players first and the bots with a robot icon; empty servers are dimmed. Some servers pass most of their bots off as players; for saved servers and the selected server, the launcher also counts the names that begin with `(Bot)`. The numbers on the mode and country filters count the servers with real players.
 

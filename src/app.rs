@@ -140,6 +140,7 @@ pub struct QzApp {
     pub players_loading: HashSet<SocketAddrV4>,
     pub server_search: Entity<InputState>,
     pub server_scroll: UniformListScrollHandle,
+    pub folder_scroll: ScrollHandle,
     pub favorites: HashSet<SocketAddrV4>,
 
     /// The player's own servers with their RCON consoles.
@@ -359,6 +360,10 @@ impl QzApp {
         let releases = releases::load_cached_list();
         let selected_release = releases.first().map(|r| r.tag.clone());
         let sort = (prefs.sort, prefs.sort_reverse);
+        let folder_scroll = ScrollHandle::new();
+        if let ServerTab::Folder(i) = prefs.active_server_tab() {
+            folder_scroll.scroll_to_item(i);
+        }
 
         let mut app = Self {
             prefs,
@@ -390,6 +395,7 @@ impl QzApp {
             players_loading: HashSet::new(),
             server_search,
             server_scroll: UniformListScrollHandle::new(),
+            folder_scroll,
             favorites,
             console,
             releases,
@@ -826,7 +832,7 @@ impl QzApp {
 
     // The window.
 
-    fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub(crate) fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.prefs.page = page;
         // The Servers navigation item and Ctrl+1 always lead to the list.
         if page == Page::Servers {
@@ -1247,7 +1253,7 @@ impl QzApp {
                 };
                 let selected = p == page && !(p == Page::Servers && self.console.full);
                 let accent_badge = p == Page::Updates && update_ready;
-                h_flex()
+                let item = h_flex()
                     .id(SharedString::from(format!("nav-{label}")))
                     .relative()
                     .h(sc(40.))
@@ -1306,8 +1312,16 @@ impl QzApp {
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(key).build(window, cx)
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_page(p, cx)))
-                    .into_any_element()
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_page(p, cx)));
+                if p == Page::Servers {
+                    v_flex()
+                        .gap_0p5()
+                        .child(item)
+                        .child(self.render_server_folders(selected, palette, cx))
+                        .into_any_element()
+                } else {
+                    item.into_any_element()
+                }
             })
             .collect();
 
@@ -1318,20 +1332,22 @@ impl QzApp {
             .gap_3()
             .child(
                 v_flex()
-                    .flex_none()
-                    .p_1p5()
-                    .gap_0p5()
-                    .rounded(px(10.))
-                    .bg(palette.layer)
-                    .border_1()
-                    .border_color(palette.stroke)
-                    .children(items),
-            )
-            // What room is left is theirs; they scroll in less.
-            .child(
-                v_flex()
+                    .id("side-navigation")
                     .flex_1()
                     .min_h_0()
+                    .gap_3()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .flex_none()
+                            .p_1p5()
+                            .gap_0p5()
+                            .rounded(px(10.))
+                            .bg(palette.layer)
+                            .border_1()
+                            .border_color(palette.stroke)
+                            .children(items),
+                    )
                     .children(self.render_side_consoles(palette, cx)),
             )
             .child(self.render_game_card(palette, cx))
