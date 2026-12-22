@@ -68,8 +68,10 @@ impl Global for Shown {}
 /// The sizes the interface was drawn for; `sc` scales them to the font.
 const BASE_FONT: f32 = 14.0;
 /// The interface font size in points, chosen in the settings.
-pub const FONT_SIZES: [u32; 6] = [13, 14, 15, 16, 17, 18];
+pub const FONT_SIZES: std::ops::RangeInclusive<u32> = 13..=18;
 pub const DEFAULT_FONT: u32 = 15;
+pub const CONSOLE_FONT_SIZES: std::ops::RangeInclusive<u32> = 12..=20;
+pub const DEFAULT_CONSOLE_SIZE: u32 = 14;
 static FONT: AtomicU32 = AtomicU32::new(DEFAULT_FONT);
 
 pub fn font_size() -> u32 {
@@ -78,7 +80,7 @@ pub fn font_size() -> u32 {
 
 /// Sets the font size; `apply` puts it into the theme.
 pub fn set_font_size(size: u32) {
-    let size = size.clamp(FONT_SIZES[0], FONT_SIZES[FONT_SIZES.len() - 1]);
+    let size = size.clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
     FONT.store(size, Relaxed);
 }
 

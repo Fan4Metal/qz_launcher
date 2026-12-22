@@ -233,6 +233,9 @@ pub struct Prefs {
     pub font_size: u32,
     /// Monospaced family for the mini and full RCON consoles.
     pub console_font: String,
+    /// Zero on reading older files, converted to their original size in parse.
+    #[serde(default)]
+    pub console_font_size: u32,
     /// The game's folder (with `bin` and `baseqz`); empty until found or chosen.
     pub game_dir: String,
     pub game_client: GameClient,
@@ -305,6 +308,7 @@ impl Default for Prefs {
             language: "system".into(),
             font_size: crate::theme::DEFAULT_FONT,
             console_font: DEFAULT_CONSOLE_FONT.into(),
+            console_font_size: crate::theme::DEFAULT_CONSOLE_SIZE,
             game_dir: String::new(),
             game_client: GameClient::default(),
             renderer: Renderer::Vulkan,
@@ -447,6 +451,22 @@ impl Prefs {
     /// version has, takes its default and leaves the others alone; `None`
     /// when it is not JSON at all.
     fn parse(text: &str) -> Option<Self> {
+        use crate::theme::{CONSOLE_FONT_SIZES, FONT_SIZES};
+        let mut prefs = Self::parse_fields(text)?;
+        if prefs.console_font_size == 0 {
+            // Before the separate slider the console followed the UI at -1.
+            prefs.console_font_size = prefs
+                .font_size
+                .clamp(*FONT_SIZES.start(), *FONT_SIZES.end())
+                - 1;
+        }
+        prefs.console_font_size = prefs
+            .console_font_size
+            .clamp(*CONSOLE_FONT_SIZES.start(), *CONSOLE_FONT_SIZES.end());
+        Some(prefs)
+    }
+
+    fn parse_fields(text: &str) -> Option<Self> {
         // Notepad of old puts a byte order mark before it.
         let text = text.trim_start_matches('\u{feff}');
         if text.trim().is_empty() {
@@ -558,6 +578,23 @@ pub fn write_json(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn console_size_keeps_legacy_scale_then_round_trips_independently() {
+        let mut prefs = Prefs::parse(r#"{"font_size":16}"#).unwrap();
+        assert_eq!(prefs.console_font_size, 15);
+        prefs.font_size = 13;
+        let saved = serde_json::to_string(&prefs).unwrap();
+        assert_eq!(Prefs::parse(&saved).unwrap().console_font_size, 15);
+        for (size, expected) in [(1, 12), (18, 18), (99, 20)] {
+            let json = format!(r#"{{"console_font_size":{size}}}"#);
+            assert_eq!(Prefs::parse(&json).unwrap().console_font_size, expected);
+        }
+        assert_eq!(
+            Prefs::parse("{}").unwrap().console_font_size,
+            crate::theme::DEFAULT_CONSOLE_SIZE
+        );
+    }
 
     #[test]
     fn missing_fields_take_defaults() {

@@ -899,9 +899,7 @@ impl QzApp {
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.entity().downgrade();
-        let args = self.prefs.game_args.clone();
-        let demo_args = self.prefs.demo_args.clone();
-        let view = cx.new(|cx| SettingsView::new(weak, args, demo_args, window, cx));
+        let view = cx.new(|cx| SettingsView::new(weak, &self.prefs, window, cx));
         // One surface without the dialog's title and margins: the view draws
         // its category column flush with the edges, the cross stays.
         window.open_dialog(cx, move |dialog, _, _| {
@@ -928,6 +926,7 @@ impl QzApp {
         let defaults = Prefs::default();
         self.set_language(LangChoice::from_name(&defaults.language), cx);
         self.prefs.console_font = defaults.console_font;
+        self.prefs.console_font_size = defaults.console_font_size;
         self.set_font_size(defaults.font_size, window, cx);
         self.prefs.light_theme = defaults.light_theme;
         self.prefs.dark_theme = defaults.dark_theme;
@@ -960,6 +959,15 @@ impl QzApp {
     pub fn set_console_font(&mut self, family: &str, cx: &mut Context<Self>) {
         if self.prefs.console_font != family {
             self.prefs.console_font = family.to_owned();
+            self.prefs.save();
+            self.console.remeasure();
+            cx.notify();
+        }
+    }
+
+    pub fn set_console_font_size(&mut self, size: u32, cx: &mut Context<Self>) {
+        if self.prefs.console_font_size != size {
+            self.prefs.console_font_size = size;
             self.prefs.save();
             self.console.remeasure();
             cx.notify();

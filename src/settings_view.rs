@@ -11,6 +11,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,7 +22,7 @@ use crate::app::QzApp;
 use crate::i18n::LangChoice;
 use crate::scheme::Scheme;
 use crate::self_update::{self, Status};
-use crate::settings::{Renderer, SettingsPage, WatchInterval};
+use crate::settings::{Prefs, Renderer, SettingsPage, WatchInterval};
 use crate::theme::{self, Palette, ThemePref, sc};
 
 /// The window's size at the font size of 14 (`sc`).
@@ -74,6 +75,8 @@ impl SettingsPage {
 
 pub struct SettingsView {
     app: WeakEntity<QzApp>,
+    font_size: Entity<SliderState>,
+    console_size: Entity<SliderState>,
     args: Entity<InputState>,
     demo_args: Entity<InputState>,
     /// The category list's focus: the dialog gives the focus to its first
@@ -85,20 +88,49 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(
         app: WeakEntity<QzApp>,
-        args: String,
-        demo_args: String,
+        prefs: &Prefs,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let font_size = cx.new(|_| size_state(theme::FONT_SIZES, theme::font_size()));
+        let console_size =
+            cx.new(|_| size_state(theme::CONSOLE_FONT_SIZES, prefs.console_font_size));
+        // Keep the track still under the pointer. Preview the number during
+        // a drag, then resize and save once on release or each keyboard step.
+        let font = cx.subscribe_in(
+            &font_size,
+            window,
+            |this, _, event: &SliderEvent, window, cx| {
+                if let SliderEvent::Release(value) = event {
+                    let size = value.end() as u32;
+                    if size != theme::font_size() {
+                        this.app
+                            .update(cx, |app, cx| app.set_font_size(size, window, cx))
+                            .ok();
+                    }
+                }
+                cx.notify();
+            },
+        );
+        let console = cx.subscribe(&console_size, |this, _, event: &SliderEvent, cx| {
+            if let SliderEvent::Release(value) = event {
+                this.app
+                    .update(cx, |app, cx| {
+                        app.set_console_font_size(value.end() as u32, cx)
+                    })
+                    .ok();
+            }
+            cx.notify();
+        });
         let args = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("+set r_mode -1")
-                .default_value(args)
+                .default_value(prefs.game_args.clone())
         });
         let demo_args = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("+exec demo.cfg")
-                .default_value(demo_args)
+                .default_value(prefs.demo_args.clone())
         });
         let weak = app.clone();
         let game = cx.subscribe(&args, move |_, input, event: &InputEvent, cx| {
@@ -120,10 +152,15 @@ impl SettingsView {
             .map(|app| cx.observe(&app, |_, _, cx| cx.notify()));
         Self {
             app,
+            font_size,
+            console_size,
             args,
             demo_args,
             focus: cx.focus_handle().tab_stop(true),
-            _subscriptions: [game, demo].into_iter().chain(observe).collect(),
+            _subscriptions: [font, console, game, demo]
+                .into_iter()
+                .chain(observe)
+                .collect(),
         }
     }
 
@@ -132,11 +169,56 @@ impl SettingsView {
         self.app
             .update(cx, |app, cx| app.reset_settings(window, cx))
             .ok();
+        self.font_size.update(cx, |slider, cx| {
+            slider.set_value(theme::font_size() as f32, window, cx);
+        });
+        self.console_size.update(cx, |slider, cx| {
+            slider.set_value(theme::DEFAULT_CONSOLE_SIZE as f32, window, cx);
+        });
         for input in [&self.args, &self.demo_args] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         cx.notify();
     }
+}
+
+fn size_state(range: std::ops::RangeInclusive<u32>, size: u32) -> SliderState {
+    SliderState::new()
+        .min(*range.start() as f32)
+        .max(*range.end() as f32)
+        .step(1.)
+        .default_value(size as f32)
+}
+
+fn size_slider(
+    state: &Entity<SliderState>,
+    label: &'static str,
+    palette: &Palette,
+    cx: &App,
+) -> Div {
+    h_flex()
+        .gap_2()
+        .text_color(palette.ink2)
+        .child(div().text_size(sc(12.)).child("A"))
+        .child(
+            div()
+                .mx_2()
+                .w(sc(132.))
+                .child(Slider::new(state).horizontal().accessibility_label(label)),
+        )
+        .child(div().text_size(sc(18.)).child("A"))
+        .child(
+            h_flex()
+                .w(sc(32.))
+                .h(sc(24.))
+                .justify_center()
+                .rounded(px(6.))
+                .bg(palette.layer_strong)
+                .text_color(palette.ink)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .child((state.read(cx).value().end() as u32).to_string()),
+        )
 }
 
 /// One option of a segmented control.
@@ -459,9 +541,8 @@ impl SettingsView {
             .children(rows)
     }
 
-    fn interface_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+    fn interface_page(&self, palette: &Palette, state: &QzApp, cx: &App) -> Vec<Div> {
         let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
-        let font = theme::font_size();
 
         // A list, as more languages are to come.
         let languages = {
@@ -486,27 +567,8 @@ impl SettingsView {
                 })
         };
 
-        let sizes = segmented(
-            palette,
-            theme::FONT_SIZES
-                .iter()
-                .map(|&size| Segment {
-                    id: SharedString::from(format!("font-{size}")),
-                    label: size.to_string(),
-                    icon: None,
-                    on: size == font,
-                })
-                .collect(),
-            {
-                let app = self.app.clone();
-                move |i, window, cx| {
-                    app.update(cx, |app, cx| {
-                        app.set_font_size(theme::FONT_SIZES[i], window, cx)
-                    })
-                    .ok();
-                }
-            },
-        );
+        let font_label = tr!("Font size", "Размер шрифта");
+        let console_label = tr!("Console font size", "Размер шрифта консоли");
 
         let console_font = {
             let app = self.app.clone();
@@ -596,7 +658,7 @@ impl SettingsView {
                     ),
                     row(
                         palette,
-                        tr!("Font size", "Размер шрифта"),
+                        font_label,
                         Some(hint(
                             palette,
                             tr!(
@@ -610,23 +672,28 @@ impl SettingsView {
                                 )
                             ),
                         )),
-                        sizes,
+                        size_slider(&self.font_size, font_label, palette, cx),
                     ),
                     row(
                         palette,
                         tr!("RCON console font", "Шрифт консоли RCON"),
+                        None,
+                        console_font,
+                    ),
+                    row(
+                        palette,
+                        console_label,
                         Some(
                             div()
                                 .font_family(state.prefs.console_font.clone())
-                                .text_sm()
+                                .text_size(px(self.console_size.read(cx).value().end()))
+                                .line_height(px(28.))
+                                .truncate()
                                 .text_color(palette.ink2)
-                                .child(tr!(
-                                    "12:34:56  Player 01  0O 1lI",
-                                    "12:34:56  Игрок 01  0O 1lI"
-                                ))
+                                .child(tr!("12:34  Player 01  0O 1lI", "12:34  Игрок 01  0O 1lI"))
                                 .into_any_element(),
                         ),
-                        console_font,
+                        size_slider(&self.console_size, console_label, palette, cx),
                     ),
                 ],
             ),
@@ -1177,7 +1244,7 @@ impl Render for SettingsView {
         let state = app.read(cx);
         let page = state.prefs.settings_page;
         let sections = match page {
-            SettingsPage::Interface => self.interface_page(&palette, state),
+            SettingsPage::Interface => self.interface_page(&palette, state, cx),
             SettingsPage::Notifications => self.notification_page(&palette, state),
             SettingsPage::Game => self.game_page(&palette, state),
             SettingsPage::Updates => self.updates_page(&palette, state),

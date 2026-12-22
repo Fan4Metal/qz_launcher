@@ -949,14 +949,26 @@ impl QzApp {
 
     // The output.
 
+    fn console_text_size(&self) -> Pixels {
+        let size = px(self.prefs.console_font_size as f32);
+        if self.console.full {
+            size
+        } else {
+            (size * MINI_FONT).round()
+        }
+    }
+
+    fn console_row_height(&self) -> Pixels {
+        (self.console_text_size() * 1.4).round()
+    }
+
+    fn command_height(&self) -> Pixels {
+        sc(34.).max(self.console_row_height() + px(10.))
+    }
+
     /// One line of the console: coloured runs, the selection behind them.
     fn render_console_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let size = if self.console.full {
-            theme.mono_font_size
-        } else {
-            (theme.mono_font_size * MINI_FONT).round()
-        };
+        let size = self.console_text_size();
         let font = Font {
             // The Windows fonts for CJK names and symbols.
             fallbacks: Some(FontFallbacks::from_fonts(vec![
@@ -967,7 +979,7 @@ impl QzApp {
             ])),
             ..font(self.prefs.console_font.clone())
         };
-        let line_height = (size * 1.4).round();
+        let line_height = self.console_row_height();
         let found = self.my_selected().and_then(|m| {
             let lines = &m.session.console;
             let time = if self.console.full && self.prefs.console_timestamps {
@@ -1187,7 +1199,7 @@ impl QzApp {
                 .is_some_and(|hit| hit.seq < first + 3);
         let scroll = OutputScroll {
             list: list_state.clone(),
-            row: (cx.theme().mono_font_size * 1.4).round(),
+            row: self.console_row_height(),
         };
         let to_end = list_state.clone();
         Some(
@@ -1373,7 +1385,7 @@ impl QzApp {
             .child(
                 h_flex()
                     .id("rcon-command")
-                    .h(sc(34.))
+                    .h(self.command_height())
                     .pl_2()
                     .pr_1()
                     .gap_1()
@@ -1433,11 +1445,13 @@ impl QzApp {
                             .child("›"),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .font_family(family)
-                            .child(Input::new(&self.console.command).small().appearance(false)),
+                        div().flex_1().min_w_0().font_family(family).child(
+                            Input::new(&self.console.command)
+                                .small()
+                                .appearance(false)
+                                .text_size(self.console_text_size())
+                                .min_h(self.console_row_height() + px(6.)),
+                        ),
                     )
                     .child(
                         Button::new("rcon-send")
@@ -1470,6 +1484,7 @@ impl QzApp {
         let theme = cx.theme();
         let (popover, border) = (theme.popover, theme.border);
         let family = SharedString::from(self.prefs.console_font.clone());
+        let text_size = self.console_text_size();
         let chosen = self.console.completer.chosen;
         let rows: Vec<AnyElement> = completion
             .items
@@ -1478,7 +1493,7 @@ impl QzApp {
             .map(|(i, item)| {
                 h_flex()
                     .id(("suggestion", i))
-                    .h(sc(26.))
+                    .h(sc(26.).max(self.console_row_height() + px(4.)))
                     .px_2()
                     .gap_2()
                     .rounded(px(5.))
@@ -1487,9 +1502,10 @@ impl QzApp {
                     .cursor_pointer()
                     .child(
                         div()
-                            .w(sc(12.))
+                            .w(sc(12.).max(text_size))
                             .flex_none()
                             .font_family(family.clone())
+                            .text_size(text_size)
                             .text_color(theme::kind_color(item.kind, palette))
                             .child(item.kind.sign().to_string()),
                     )
@@ -1497,7 +1513,7 @@ impl QzApp {
                         div()
                             .flex_none()
                             .font_family(family.clone())
-                            .text_sm()
+                            .text_size(text_size)
                             .text_color(palette.ink)
                             .child(item.name.clone()),
                     )
@@ -1520,7 +1536,7 @@ impl QzApp {
             v_flex()
                 .id("suggestions")
                 .absolute()
-                .bottom(sc(40.))
+                .bottom(self.command_height() + sc(6.))
                 .w(sc(460.))
                 .when(wide, |d| d.left_0())
                 .when(!wide, |d| d.right_0())
