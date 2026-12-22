@@ -186,8 +186,18 @@ pub struct QzApp {
 }
 
 impl QzApp {
-    pub fn new(prefs: Prefs, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(mut prefs: Prefs, window: &mut Window, cx: &mut Context<Self>) -> Self {
         theme::apply(prefs.look(), window, cx);
+        // A portable copy may have been configured on a different computer.
+        if prefs.console_font != crate::settings::DEFAULT_CONSOLE_FONT
+            && (!cx
+                .text_system()
+                .all_font_names()
+                .contains(&prefs.console_font)
+                || !crate::console::is_console_font(&prefs.console_font, cx))
+        {
+            prefs.console_font = crate::settings::DEFAULT_CONSOLE_FONT.into();
+        }
 
         // Background results, taken on the main thread in batches.
         let (tx, rx) = smol::channel::unbounded::<Msg>();
@@ -907,6 +917,7 @@ impl QzApp {
     pub fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let defaults = Prefs::default();
         self.set_language(LangChoice::from_name(&defaults.language), cx);
+        self.prefs.console_font = defaults.console_font;
         self.set_font_size(defaults.font_size, window, cx);
         self.prefs.light_theme = defaults.light_theme;
         self.prefs.dark_theme = defaults.dark_theme;
@@ -931,6 +942,15 @@ impl QzApp {
         theme::apply(self.prefs.look(), window, cx);
         self.console.remeasure();
         cx.notify();
+    }
+
+    pub fn set_console_font(&mut self, family: &str, cx: &mut Context<Self>) {
+        if self.prefs.console_font != family {
+            self.prefs.console_font = family.to_owned();
+            self.prefs.save();
+            self.console.remeasure();
+            cx.notify();
+        }
     }
 
     pub fn set_game_args(&mut self, args: String) {

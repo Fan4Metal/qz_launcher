@@ -500,6 +500,39 @@ impl SettingsView {
             },
         );
 
+        let console_font = {
+            let app = self.app.clone();
+            let current = state.prefs.console_font.clone();
+            Button::new("settings-console-font")
+                .outline()
+                .small()
+                .min_w(sc(200.))
+                .child(div().max_w(sc(220.)).truncate().child(current.clone()))
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, cx| {
+                    let mut menu = menu.scrollable(true).max_h(sc(300.));
+                    for family in cx.text_system().all_font_names() {
+                        if !crate::console::is_console_font(&family, cx) {
+                            continue;
+                        }
+                        let app = app.clone();
+                        let sample = SharedString::from(family.clone());
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div().font_family(sample.clone()).child(sample.clone())
+                            })
+                            .accessibility_label(family.clone())
+                            .checked(family == current)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |app, cx| app.set_console_font(&family, cx))
+                                    .ok();
+                            }),
+                        );
+                    }
+                    menu
+                })
+        };
+
         const THEMES: [ThemePref; 3] = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
         let themes = segmented(
             palette,
@@ -570,6 +603,22 @@ impl SettingsView {
                             ),
                         )),
                         sizes,
+                    ),
+                    row(
+                        palette,
+                        tr!("RCON console font", "Шрифт консоли RCON"),
+                        Some(
+                            div()
+                                .font_family(state.prefs.console_font.clone())
+                                .text_sm()
+                                .text_color(palette.ink2)
+                                .child(tr!(
+                                    "12:34:56  Player 01  0O 1lI",
+                                    "12:34:56  Игрок 01  0O 1lI"
+                                ))
+                                .into_any_element(),
+                        ),
+                        console_font,
                     ),
                 ],
             ),

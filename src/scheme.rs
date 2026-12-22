@@ -44,6 +44,16 @@ pub enum Scheme {
     Frost,
     /// Warm paper with burnt sienna.
     Sepia,
+    /// Pale green with teal.
+    Mint,
+    /// Lilac with violet.
+    Wisteria,
+    /// Soft peach with terracotta.
+    Peach,
+    /// Natural off-white with olive.
+    Linen,
+    /// Pale blue with azure.
+    Sky,
 }
 
 /// A theme's colours, `0xRRGGBB`.
@@ -260,6 +270,71 @@ const SEPIA: Colors = Colors {
     accent2: 0xd0713f,
 };
 
+const MINT: Colors = Colors {
+    ground: 0xe1f1ea,
+    popover: 0xf5fcf9,
+    ink: 0x18332c,
+    ink2: 0x425f56,
+    ink3: 0x718c82,
+    idle: 0x7d968c,
+    window_border: 0xb4d4c7,
+    console: 0x142420,
+    accent: 0x007969,
+    accent2: 0x159580,
+};
+
+const WISTERIA: Colors = Colors {
+    ground: 0xeee9f8,
+    popover: 0xfaf8ff,
+    ink: 0x30253e,
+    ink2: 0x605571,
+    ink3: 0x8b809e,
+    idle: 0x968ba7,
+    window_border: 0xcfc2df,
+    console: 0x211c2c,
+    accent: 0x7042ae,
+    accent2: 0x905bc9,
+};
+
+const PEACH: Colors = Colors {
+    ground: 0xf9e9e1,
+    popover: 0xfff8f5,
+    ink: 0x3c2724,
+    ink2: 0x70534b,
+    ink3: 0x9e827a,
+    idle: 0xa28981,
+    window_border: 0xe6c6b8,
+    console: 0x2a1c1a,
+    accent: 0xb04333,
+    accent2: 0xcc6243,
+};
+
+const LINEN: Colors = Colors {
+    ground: 0xeff0e1,
+    popover: 0xfbfcf3,
+    ink: 0x29311f,
+    ink2: 0x5a6149,
+    ink3: 0x868c74,
+    idle: 0x8e957e,
+    window_border: 0xcdd2b6,
+    console: 0x1d2319,
+    accent: 0x607423,
+    accent2: 0x7b9031,
+};
+
+const SKY: Colors = Colors {
+    ground: 0xe2effa,
+    popover: 0xf6fbff,
+    ink: 0x1c3045,
+    ink2: 0x465e77,
+    ink3: 0x768ba3,
+    idle: 0x8095ab,
+    window_border: 0xb9d2e7,
+    console: 0x14212f,
+    accent: 0x0869a4,
+    accent2: 0x2187c1,
+};
+
 impl Scheme {
     /// The dark ones, as the settings show them.
     pub const DARK: [Scheme; 12] = [
@@ -276,7 +351,16 @@ impl Scheme {
         Scheme::Sage,
         Scheme::Coral,
     ];
-    pub const LIGHT: [Scheme; 3] = [Scheme::QuakeLight, Scheme::Frost, Scheme::Sepia];
+    pub const LIGHT: [Scheme; 8] = [
+        Scheme::QuakeLight,
+        Scheme::Frost,
+        Scheme::Sepia,
+        Scheme::Mint,
+        Scheme::Wisteria,
+        Scheme::Peach,
+        Scheme::Linen,
+        Scheme::Sky,
+    ];
 
     /// Those of a mode, its default first.
     pub fn of_mode(dark: bool) -> &'static [Scheme] {
@@ -300,6 +384,11 @@ impl Scheme {
             Scheme::Coral => "coral",
             Scheme::Frost => "frost",
             Scheme::Sepia => "sepia",
+            Scheme::Mint => "mint",
+            Scheme::Wisteria => "wisteria",
+            Scheme::Peach => "peach",
+            Scheme::Linen => "linen",
+            Scheme::Sky => "sky",
         }
     }
 
@@ -329,6 +418,11 @@ impl Scheme {
             Scheme::Coral => tr!("Coral", "Коралл"),
             Scheme::Frost => tr!("Frost", "Иней"),
             Scheme::Sepia => tr!("Sepia", "Сепия"),
+            Scheme::Mint => tr!("Mint", "Мята"),
+            Scheme::Wisteria => tr!("Wisteria", "Глициния"),
+            Scheme::Peach => tr!("Peach", "Персик"),
+            Scheme::Linen => tr!("Linen", "Лён"),
+            Scheme::Sky => tr!("Sky", "Небо"),
         }
     }
 
@@ -353,6 +447,11 @@ impl Scheme {
             Scheme::QuakeLight => &QUAKE_LIGHT,
             Scheme::Frost => &FROST,
             Scheme::Sepia => &SEPIA,
+            Scheme::Mint => &MINT,
+            Scheme::Wisteria => &WISTERIA,
+            Scheme::Peach => &PEACH,
+            Scheme::Linen => &LINEN,
+            Scheme::Sky => &SKY,
         }
     }
 

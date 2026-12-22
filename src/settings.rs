@@ -18,6 +18,8 @@ use crate::theme::{Look, ThemePref};
 
 /// The settings file that makes a copy portable.
 pub const PORTABLE_FILE: &str = "qz_launcher.json";
+
+pub const DEFAULT_CONSOLE_FONT: &str = "Consolas";
 const FILE_NAME: &str = "settings.json";
 
 #[derive(Debug)]
@@ -169,6 +171,8 @@ pub struct Prefs {
     pub language: String,
     /// The interface font size in points (`theme::FONT_SIZES`).
     pub font_size: u32,
+    /// Monospaced family for the mini and full RCON consoles.
+    pub console_font: String,
     /// The game's folder (with `bin` and `baseqz`); empty until found or chosen.
     pub game_dir: String,
     pub game_client: GameClient,
@@ -236,6 +240,7 @@ impl Default for Prefs {
             dark_theme: Scheme::Quake.name().into(),
             language: "system".into(),
             font_size: crate::theme::DEFAULT_FONT,
+            console_font: DEFAULT_CONSOLE_FONT.into(),
             game_dir: String::new(),
             game_client: GameClient::default(),
             renderer: Renderer::Vulkan,
@@ -492,6 +497,7 @@ mod tests {
         assert_eq!(prefs.page, Page::Demos);
         assert_eq!(prefs.game_client, GameClient::QuakeZero);
         assert!(prefs.console_timestamps);
+        assert_eq!(prefs.console_font, DEFAULT_CONSOLE_FONT);
         assert!(prefs.console_server_card);
         assert_eq!(prefs.max_ping, None);
         assert_eq!(prefs.renderer, Renderer::Vulkan);
@@ -604,6 +610,7 @@ mod tests {
             favorites: vec!["1.2.3.4:27960".into()],
             game_client: GameClient::QuakeLive,
             console_timestamps: false,
+            console_font: "Cascadia Mono".into(),
             console_server_card: false,
             max_ping: Some(80),
             renderer: Renderer::OpenGl,

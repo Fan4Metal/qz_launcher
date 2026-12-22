@@ -51,12 +51,31 @@ const MINI_HEIGHT: f32 = 190.;
 /// Its text against the large console's: the card is narrow, and smaller
 /// text wraps less.
 const MINI_FONT: f32 = 0.8;
+
 /// Room for the floating search box above a revealed result.
 const FIND_CLEARANCE: f32 = 48.;
 /// A row of the consoles under the navigation, and how many show before
 /// they scroll; the half one tells that there are more.
 const SIDE_ROW: f32 = 32.;
 const SIDE_ROWS: f32 = 5.5;
+
+/// Check character advances instead of guessing fixed pitch from family names.
+pub(crate) fn is_console_font(name: &str, cx: &App) -> bool {
+    let text = cx.text_system();
+    let id = text.resolve_font(&font(name.to_owned()));
+    let size = px(16.);
+    let Ok(width) = text.ch_advance(id, size) else {
+        return false;
+    };
+    width > px(0.)
+        && ['i', 'W', ' ', ':', '@'].into_iter().all(|ch| {
+            text.advance(id, size, ch)
+                .is_ok_and(|advance| advance.width == width)
+        })
+        // A symbol font can return the same missing glyph for every letter.
+        && text.typographic_bounds(id, size, 'i').ok()
+            != text.typographic_bounds(id, size, 'W').ok()
+}
 
 /// An own server with its connection and console.
 pub struct Mine {
@@ -946,7 +965,7 @@ impl QzApp {
                 "Segoe UI Symbol".into(),
                 "Segoe UI Emoji".into(),
             ])),
-            ..font(theme.mono_font_family.clone())
+            ..font(self.prefs.console_font.clone())
         };
         let line_height = (size * 1.4).round();
         let found = self.my_selected().and_then(|m| {
@@ -1000,13 +1019,18 @@ impl QzApp {
             .when_some(time, |row, time| {
                 // A fixed gutter keeps wrapped text aligned and the text
                 // layout's byte offsets independent of the clock.
-                row.pl(size * 5.2).child(
+                let clock_size = (size * 0.9).round();
+                let text = cx.text_system();
+                let digit = text
+                    .ch_advance(text.resolve_font(&font), clock_size)
+                    .unwrap_or(clock_size * 0.6);
+                row.pl(digit * 9.).child(
                     div()
                         .absolute()
                         .top_0()
                         .left_0()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_size((size * 0.9).round())
+                        .font_family(font.family.clone())
+                        .text_size(clock_size)
                         .line_height(line_height)
                         .text_color(palette.ink3)
                         .child(time),
@@ -1342,7 +1366,7 @@ impl QzApp {
                 .update(cx, |input, cx| input.focus(window, cx));
         }
         let suggestions = self.render_suggestions(wide, palette, window, cx);
-        let family = cx.theme().mono_font_family.clone();
+        let family = self.prefs.console_font.clone();
         div()
             .relative()
             .w_full()
@@ -1445,7 +1469,7 @@ impl QzApp {
         }
         let theme = cx.theme();
         let (popover, border) = (theme.popover, theme.border);
-        let family = theme.mono_font_family.clone();
+        let family = SharedString::from(self.prefs.console_font.clone());
         let chosen = self.console.completer.chosen;
         let rows: Vec<AnyElement> = completion
             .items
