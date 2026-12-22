@@ -218,6 +218,7 @@ fn main() {
         // The whole Lucide catalog: the default set lacks some icons used here.
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
+            cx.set_app_identity("Fan4Metal.QZLauncher", APP_NAME);
             gpui_kit::init(cx);
             cx.bind_keys(launcher_keys());
 

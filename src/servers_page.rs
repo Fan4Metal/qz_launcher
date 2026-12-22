@@ -2,6 +2,7 @@
 //! favourites, a search, mode chips and filters, a sortable list, and the
 //! selected server's card with its players and the Connect button.
 
+mod alerts;
 mod folders;
 
 use std::collections::HashSet;
@@ -83,6 +84,9 @@ impl QzApp {
         match self.prefs.active_server_tab() {
             ServerTab::All => self.refresh_servers(cx),
             ServerTab::Favorites => self.ask_directly(self.favorites.iter().copied().collect()),
+            ServerTab::Watched => {
+                self.ask_directly(self.prefs.server_watches.keys().copied().collect())
+            }
             ServerTab::Mine => {
                 let mine = self.console.mine.iter().map(|m| m.config.addr);
                 self.ask_directly(mine.collect());
@@ -158,8 +162,11 @@ impl QzApp {
                 if std::mem::take(&mut self.steam_fresh) {
                     // Keep the names of saved servers even if Steam omits them.
                     let saved = self.saved_addresses();
-                    self.servers
-                        .retain(|s| s.source != Source::Steam || saved.contains(&s.addr));
+                    self.servers.retain(|s| {
+                        s.source != Source::Steam
+                            || saved.contains(&s.addr)
+                            || self.prefs.server_watches.contains_key(&s.addr)
+                    });
                 }
                 // One of those asked directly has answered already: its bots
                 // are checked, Steam's number of them is not.
@@ -170,9 +177,13 @@ impl QzApp {
                             .server_folders
                             .iter()
                             .any(|f| f.servers.contains(&server.addr))
+                        || self.prefs.server_watches.contains_key(&server.addr)
                         || self.my_server(server.addr).is_some());
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
-                    Some(known) if direct && known.ping.is_some() => known.source = Source::Steam,
+                    Some(known) if direct && known.ping.is_some() => {
+                        known.source = Source::Steam;
+                        known.query_port = server.query_port;
+                    }
                     Some(known) => *known = server,
                     None => self.servers.push(server),
                 }
@@ -235,6 +246,9 @@ impl QzApp {
             .filter(|(_, s)| match tab {
                 ServerTab::All => self.filter.accepts(s),
                 ServerTab::Favorites => favorites.contains(&s.addr) && search.accepts(s),
+                ServerTab::Watched => {
+                    self.prefs.server_watches.contains_key(&s.addr) && search.accepts(s)
+                }
                 ServerTab::Mine => {
                     mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
                 }
@@ -509,6 +523,7 @@ impl QzApp {
             .filter(|&addr| match self.prefs.active_server_tab() {
                 ServerTab::All => true,
                 ServerTab::Favorites => self.favorites.contains(addr),
+                ServerTab::Watched => self.prefs.server_watches.contains_key(addr),
                 ServerTab::Mine => self.my_server(*addr).is_some(),
                 ServerTab::Folder(i) => self.prefs.server_folders[i].servers.contains(addr),
             })
@@ -522,6 +537,7 @@ impl QzApp {
     ) -> impl IntoElement + use<> {
         let all = self.servers.len();
         let favorites = self.favorites.len();
+        let watched = self.prefs.server_watches.len();
         let mine = self.console.mine.len();
         let compact = self.servers_compact;
         let tab = self.prefs.active_server_tab();
@@ -695,6 +711,11 @@ impl QzApp {
                                 },
                                 ServerTab::Mine,
                                 cx,
+                            ))
+                            .when(watched > 0, |d| d.child(
+                                tab_button("tab-watched", watched.to_string(), ServerTab::Watched, cx)
+                                    .icon(IconName::Bell)
+                                    .tooltip(tr!("Watched servers", "Отслеживаемые серверы")),
                             )),
                     )
                     .child(
@@ -716,7 +737,7 @@ impl QzApp {
                                         .cleanable(true),
                                 ),
                             )
-                            .child(if tab == ServerTab::Mine {
+                            .when(tab != ServerTab::Watched, |d| d.child(if tab == ServerTab::Mine {
                                 Button::new("add-mine")
                                     .small()
                                     .ghost()
@@ -747,7 +768,7 @@ impl QzApp {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.add_server_from_search(cx)
                                     }))
-                            })
+                            }))
                             .child(flags)
                             .child(
                                 Button::new("reset-server-filters")
@@ -789,6 +810,7 @@ impl QzApp {
                                             )
                                         }
                                         ServerTab::Folder(_) => tr!("Refresh this folder (F5)", "Обновить папку (F5)"),
+                                        ServerTab::Watched => tr!("Refresh watched servers (F5)", "Обновить отслеживаемые серверы (F5)"),
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| this.refresh_tab(cx))),
                             ),
@@ -848,6 +870,7 @@ impl QzApp {
             Load::Ready if steam.is_none() => {
                 let total = match tab {
                     ServerTab::Favorites => favorites,
+                    ServerTab::Watched => watched,
                     ServerTab::Folder(i) => self.prefs.server_folders[i].servers.len(),
                     _ => mine,
                 };
@@ -1230,6 +1253,13 @@ impl QzApp {
                     .icon(q_mark(favorite)),
                 )
                 .submenu_with_icon(
+                    Some(Icon::new(IconName::Bell)),
+                    tr!("Watch server", "Отслеживание сервера"),
+                    window,
+                    cx,
+                    alerts::watch_menu(weak.clone(), addr),
+                )
+                .submenu_with_icon(
                     Some(Icon::new(IconName::Folder)),
                     tr!("Folders", "Папки"),
                     window,
@@ -1356,6 +1386,25 @@ impl QzApp {
                     .flex_1()
                     .min_w_0()
                     .gap_1p5()
+                    .when_some(self.prefs.server_watches.get(&addr), |d, watch| {
+                        d.child(
+                            div()
+                                .id(("watch", row))
+                                .flex_none()
+                                .child(
+                                    Icon::new(IconName::Bell)
+                                        .size(sc(14.))
+                                        .text_color(palette.accent),
+                                )
+                                .tooltip({
+                                    let label = watch.rule.label();
+                                    move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                            .build(window, cx)
+                                    }
+                                }),
+                        )
+                    })
                     .when(server.password, |d| {
                         d.child(
                             Icon::new(IconName::Lock)
@@ -1955,6 +2004,7 @@ impl QzApp {
                                         this.toggle_favorite(addr, cx)
                                     })),
                             )
+                            .child(self.watch_button(addr, palette, cx))
                             .when(!mine, |d| {
                                 d.child(
                                     Button::new("add-rcon")

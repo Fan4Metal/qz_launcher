@@ -195,20 +195,25 @@ pub fn info(addr: SocketAddr) -> Result<(Info, u32), String> {
     Ok((parse_info(&answer)?, ping))
 }
 
-/// The bots of a list of players: the game puts `(Bot) ` before their names.
-fn count_bots(players: &[Player]) -> u32 {
-    players
-        .iter()
-        .filter(|p| p.name.starts_with("(Bot) "))
-        .count() as u32
+impl Player {
+    /// The game puts `(Bot) ` before bot names.
+    pub fn is_bot(&self) -> bool {
+        self.name.starts_with("(Bot) ")
+    }
 }
 
 impl Info {
     /// With the bots counted among `players` when the server tells of fewer:
     /// some count most of theirs as real players.
     pub fn with_bots_of(mut self, players: &[Player]) -> Self {
-        self.bots = self.bots.max(count_bots(players));
+        self.check_bots(players);
         self
+    }
+
+    pub fn check_bots(&mut self, players: &[Player]) {
+        self.bots = self
+            .bots
+            .max(players.iter().filter(|p| p.is_bot()).count() as u32);
     }
 }
 

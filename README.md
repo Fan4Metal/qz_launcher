@@ -48,6 +48,10 @@ At the first start the launcher looks for the game where it is usually installed
 
 Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
 
+**Server alerts.** Click the bell on a server's card or right-click the server and choose **Watch server**. **Every join** reports new players. **At least 4 players**, for example, alerts when the count rises from below four to four or more. It alerts again only after the count drops below four and reaches the threshold again. Bots are excluded. The bell tab lists watched servers. Choose **Off** in the same menu to stop watching a server.
+
+The launcher remembers your choices and checks watched servers about every 15 seconds while running. The first reply establishes the baseline. If a server withholds player names, only increases in the count are detectable. Short visits between checks can be missed. Alerts appear in the launcher while active and through Windows while in the background. Click an alert to open the server's card.
+
 **Server folders.** Right-click a server and choose **Folders → New folder…** to create a folder containing that server. Once you have a folder, an arrow appears next to **Servers** in the sidebar. Click the arrow to expand or collapse the list. Click a folder to open it or use **⋯** beside it to rename or delete it.
 
 To add a server to one or more folders, right-click the server and check the folders in the **Folders** menu. Uncheck a folder to remove the server from it. You can also add a server to the open folder by typing its address in the search box and clicking **+** beside the box.

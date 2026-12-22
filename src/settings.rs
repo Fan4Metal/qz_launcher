@@ -5,7 +5,7 @@
 //! (even empty). The cache (the release list, so the Updates page shows at
 //! once) lies in a `cache` folder beside it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -140,8 +140,22 @@ pub enum ServerTab {
     Favorites,
     /// The player's own servers (`my_servers.rs`).
     Mine,
+    Watched,
     /// Index in the saved folder list, in creation order.
     Folder(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchRule {
+    EachJoin,
+    AtLeast(std::num::NonZeroU8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerWatch {
+    pub query_port: u16,
+    pub rule: WatchRule,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -201,6 +215,7 @@ pub struct Prefs {
     pub server_tab: ServerTab,
     pub server_folders: Vec<ServerFolder>,
     pub server_folders_open: bool,
+    pub server_watches: BTreeMap<SocketAddrV4, ServerWatch>,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
     pub sort_reverse: bool,
@@ -257,6 +272,7 @@ impl Default for Prefs {
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
             server_folders_open: false,
+            server_watches: BTreeMap::new(),
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -281,6 +297,7 @@ impl Default for Prefs {
 impl Prefs {
     pub fn active_server_tab(&self) -> ServerTab {
         match self.server_tab {
+            ServerTab::Watched if self.server_watches.is_empty() => ServerTab::All,
             ServerTab::Folder(i) if i >= self.server_folders.len() => ServerTab::All,
             tab => tab,
         }
@@ -531,6 +548,26 @@ mod tests {
         restored.delete_server_folder(0);
         assert_eq!(restored.server_tab, ServerTab::All);
         assert_eq!(restored.favorites, prefs.favorites);
+    }
+
+    #[test]
+    fn watches_keep_the_query_port_and_rule_and_the_last_removal_hides_the_tab() {
+        let addr = "127.0.0.1:27960".parse().unwrap();
+        let mut prefs = Prefs::default();
+        assert!(prefs.server_watches.is_empty());
+        prefs.server_tab = ServerTab::Watched;
+        prefs.server_watches.insert(
+            addr,
+            ServerWatch {
+                query_port: 27961,
+                rule: WatchRule::AtLeast(4.try_into().unwrap()),
+            },
+        );
+        let mut restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(restored, prefs);
+        assert_eq!(restored.active_server_tab(), ServerTab::Watched);
+        restored.server_watches.remove(&addr);
+        assert_eq!(restored.active_server_tab(), ServerTab::All);
     }
 
     #[test]

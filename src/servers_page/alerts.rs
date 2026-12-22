@@ -1,0 +1,428 @@
+//! A separate polling task per watched address. Only its consecutive samples
+//! are compared, so partial Steam results and manual refreshes cannot fire alerts.
+
+use super::*;
+use crate::a2s::{self, Info, Player};
+use crate::settings::{Page, ServerWatch, WatchRule};
+use gpui_kit::component::notification::Notification;
+use std::num::NonZeroU8;
+use std::time::Duration;
+
+const INTERVAL: Duration = Duration::from_secs(15);
+
+impl WatchRule {
+    pub(super) fn label(self) -> String {
+        match self {
+            Self::EachJoin => tr!("Every join", "Каждый вход").into(),
+            Self::AtLeast(n) => {
+                let n = n.get();
+                tr!(
+                    format!("At least {n} {}", if n == 1 { "player" } else { "players" }),
+                    format!(
+                        "От {n} {}",
+                        crate::i18n::ru_plural(n as u64, "игрока", "игроков", "игроков")
+                    )
+                )
+            }
+        }
+    }
+}
+
+pub(super) fn watch_menu(
+    app: WeakEntity<QzApp>,
+    addr: SocketAddrV4,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+    move |menu, _, cx| {
+        let Some(entity) = app.upgrade() else {
+            return menu;
+        };
+        let state = entity.read(cx);
+        let current = state.prefs.server_watches.get(&addr).map(|w| w.rule);
+        let max = state
+            .servers
+            .iter()
+            .find(|s| s.addr == addr)
+            .map(|s| s.max_players)
+            .filter(|&n| n > 0)
+            .unwrap_or(64);
+        let choice = |rule: Option<WatchRule>| {
+            let app = app.clone();
+            let label = rule
+                .map(WatchRule::label)
+                .unwrap_or_else(|| tr!("Off", "Выключено").to_owned());
+            PopupMenuItem::new(label)
+                .checked(current == rule)
+                .on_click(move |_, window, cx| {
+                    app.update(cx, |this, cx| this.set_watch(addr, rule, window, cx))
+                        .ok();
+                })
+        };
+        let mut menu = menu
+            .scrollable(true)
+            .max_h(sc(330.))
+            .item(choice(None))
+            .item(choice(Some(WatchRule::EachJoin)))
+            .separator()
+            .label(tr!("When the count reaches", "При достижении порога"));
+        let selected = match current {
+            Some(WatchRule::AtLeast(n)) => n.get(),
+            _ => 0,
+        };
+        let limit = max.min(u8::MAX as u32) as u8;
+        for n in (1..=limit.max(selected)).filter_map(NonZeroU8::new) {
+            menu = menu.item(choice(Some(WatchRule::AtLeast(n))));
+        }
+        menu
+    }
+}
+
+#[derive(Debug)]
+struct Occupancy {
+    humans: u32,
+    // Missing or incomplete player lists can only tell us about net increases.
+    names: Option<Vec<String>>,
+}
+
+impl Occupancy {
+    fn new(info: &Info, players: Option<&[Player]>) -> Self {
+        let humans = info.players.saturating_sub(info.bots);
+        let names = players
+            .map(|list| {
+                list.iter()
+                    .filter(|p| !p.is_bot())
+                    .map(|p| servers::strip_colors(&p.name).trim().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|names| names.len() == humans as usize && names.iter().all(|n| !n.is_empty()));
+        Self { humans, names }
+    }
+
+    fn alert(&self, before: &Self, rule: WatchRule) -> Option<String> {
+        let count = self.humans;
+        let total = tr!(
+            format!(
+                "{count} {} online",
+                if count == 1 { "player" } else { "players" }
+            ),
+            format!(
+                "На сервере {count} {}",
+                crate::i18n::ru_plural(count as u64, "игрок", "игрока", "игроков")
+            )
+        );
+        if let WatchRule::AtLeast(n) = rule {
+            let n = u32::from(n.get());
+            return (before.humans < n && count >= n).then_some(total);
+        }
+        if let (Some(old), Some(new)) = (&before.names, &self.names) {
+            // Count identical nicknames separately and ignore order and colour.
+            let mut remaining = old.iter().collect::<Vec<_>>();
+            let mut joined = Vec::new();
+            for name in new {
+                if let Some(i) = remaining.iter().position(|&old| old == name) {
+                    remaining.swap_remove(i);
+                } else {
+                    joined.push(name.as_str());
+                }
+            }
+            if joined.is_empty() {
+                return None;
+            }
+            let names = joined.join(", ");
+            let verb = if joined.len() == 1 {
+                "Зашёл"
+            } else {
+                "Зашли"
+            };
+            return Some(tr!(
+                format!("Joined: {names} · {total}"),
+                format!("{verb} {names} · {total}")
+            ));
+        }
+        (count > before.humans).then_some(total)
+    }
+}
+
+struct Sample {
+    info: Info,
+    ping: u32,
+    players: Option<Vec<Player>>,
+}
+
+#[derive(Default)]
+struct Tracker {
+    previous: Option<Occupancy>,
+    // Some servers report fewer bots than their player lists contain.
+    // On these, losing the list must not look like a sudden influx of humans.
+    needs_roster: bool,
+}
+
+impl Tracker {
+    fn observe(&mut self, sample: &mut Sample, rule: WatchRule) -> Option<String> {
+        let listed = sample.players.as_deref();
+        if self.needs_roster && listed.map_or(0, <[Player]>::len) < sample.info.players as usize {
+            return None;
+        }
+        let reported = sample.info.bots;
+        sample.info.check_bots(listed.unwrap_or_default());
+        self.needs_roster |= sample.info.bots > reported;
+        let current = Occupancy::new(&sample.info, listed);
+        let alert = self
+            .previous
+            .as_ref()
+            .and_then(|old| current.alert(old, rule));
+        self.previous = Some(current);
+        alert
+    }
+}
+
+fn poll(query: std::net::SocketAddr) -> Result<Sample, String> {
+    let (info, ping) = a2s::info(query)?;
+    let players = if info.players == 0 {
+        Some(Vec::new())
+    } else {
+        a2s::players(query).ok()
+    };
+    Ok(Sample {
+        info,
+        ping,
+        players,
+    })
+}
+
+impl QzApp {
+    pub(super) fn watch_button(
+        &self,
+        addr: SocketAddrV4,
+        palette: &Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let watch = self.prefs.server_watches.get(&addr);
+        let label = tr!("Watch server", "Отслеживание сервера");
+        Button::new("watch-server")
+            .outline()
+            .icon(IconName::Bell)
+            .when(watch.is_some(), |b| b.text_color(palette.accent))
+            .tooltip(
+                watch
+                    .map(|w| format!("{label} · {}", w.rule.label()))
+                    .unwrap_or_else(|| label.into()),
+            )
+            .dropdown_menu(watch_menu(cx.entity().downgrade(), addr))
+    }
+
+    pub(crate) fn restore_watches(&mut self, window: &Window, cx: &mut Context<Self>) {
+        for (&addr, &watch) in &self.prefs.server_watches {
+            let server = match self.servers.iter_mut().find(|s| s.addr == addr) {
+                Some(server) => server,
+                None => {
+                    self.servers.push(Server::placeholder(addr));
+                    self.servers.last_mut().unwrap()
+                }
+            };
+            server.query_port = watch.query_port;
+            self.watch_tasks
+                .insert(addr, watch_task(addr, watch, window, cx));
+        }
+    }
+
+    fn set_watch(
+        &mut self,
+        addr: SocketAddrV4,
+        rule: Option<WatchRule>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.prefs.server_watches.get(&addr).map(|w| w.rule) == rule {
+            return;
+        }
+        self.watch_tasks.remove(&addr);
+        if let Some(rule) = rule {
+            let query_port = self
+                .servers
+                .iter()
+                .find(|s| s.addr == addr)
+                .map_or(addr.port(), |s| s.query_port);
+            let watch = ServerWatch { query_port, rule };
+            self.prefs.server_watches.insert(addr, watch);
+            self.watch_tasks
+                .insert(addr, watch_task(addr, watch, window, cx));
+            let label = rule.label();
+            self.notify_info(tr!(
+                format!("Watching {addr} · {label}"),
+                format!("Отслеживание {addr} · {label}")
+            ));
+        } else {
+            self.prefs.server_watches.remove(&addr);
+            if self.prefs.server_watches.is_empty() && self.prefs.server_tab == ServerTab::Watched {
+                self.prefs.server_tab = ServerTab::All;
+            }
+            self.notify_info(tr!(
+                format!("Stopped watching {addr}"),
+                format!("Отслеживание {addr} выключено")
+            ));
+        }
+        self.prefs.save();
+        self.rebuild_servers();
+        cx.notify();
+    }
+}
+
+fn notify_join(server: &Server, message: String, window: &mut Window, cx: &mut Context<QzApp>) {
+    let addr = server.addr;
+    let name = server.plain_name();
+    let target = cx.entity().downgrade();
+    let note = Notification::info(message)
+        .id1::<ServerWatch>(SharedString::from(addr.to_string()))
+        .title(if name.trim().is_empty() {
+            addr.to_string()
+        } else {
+            name
+        })
+        .icon(IconName::Bell)
+        .on_click(move |_, _, cx| {
+            target
+                .update(cx, |app, cx| {
+                    app.set_page(Page::Servers, cx);
+                    app.select_server(addr, cx);
+                })
+                .ok();
+        });
+    window.push_notification(
+        if window.is_window_active() {
+            note
+        } else {
+            note.system()
+        },
+        cx,
+    );
+}
+
+fn watch_task(
+    addr: SocketAddrV4,
+    watch: ServerWatch,
+    window: &Window,
+    cx: &Context<QzApp>,
+) -> Task<()> {
+    cx.spawn_in(window, async move |this, cx| {
+        let mut tracker = Tracker::default();
+        loop {
+            let Ok(query) = this.read_with(cx, |app, _| {
+                app.servers
+                    .iter()
+                    .find(|s| s.addr == addr)
+                    .map(Server::query_addr)
+                    .unwrap_or_else(|| SocketAddrV4::new(*addr.ip(), watch.query_port).into())
+            }) else {
+                break;
+            };
+            let result = smol::unblock(move || poll(query)).await;
+            let updated = cx.update(|window, cx| {
+                this.update(cx, |app, cx| {
+                    let Some(server) = app.servers.iter_mut().find(|s| s.addr == addr) else {
+                        return;
+                    };
+                    let before = server.clone();
+                    match result {
+                        Ok(mut sample) => {
+                            let alert = tracker.observe(&mut sample, watch.rule);
+                            server.apply_info(&sample.info, sample.ping);
+                            if let Some(players) = sample.players {
+                                app.players.insert(addr, Ok(players));
+                            }
+                            if let Some(message) = alert {
+                                notify_join(server, message, window, cx);
+                            }
+                        }
+                        Err(_) => server.ping = None,
+                    }
+                    if *server != before {
+                        app.rebuild_servers();
+                    }
+                    cx.notify();
+                })
+            });
+            if !matches!(updated, Ok(Ok(()))) {
+                break;
+            }
+            cx.background_executor().timer(INTERVAL).await;
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Info, Player, Sample, Tracker, WatchRule};
+
+    fn sample(names: &[&str]) -> Sample {
+        Sample {
+            info: Info {
+                players: names.len() as u32,
+                ..Info::default()
+            },
+            ping: 42,
+            players: Some(
+                names
+                    .iter()
+                    .map(|name| Player {
+                        name: name.to_string(),
+                        score: 0,
+                        time: 0.,
+                    })
+                    .collect(),
+            ),
+        }
+    }
+
+    #[test]
+    fn joins_ignore_first_poll_departures_order_colours_and_bots() {
+        let mut tracker = Tracker::default();
+        let mut poll = |names: &[&str]| tracker.observe(&mut sample(names), WatchRule::EachJoin);
+        assert!(poll(&["^1Sam", "Lee"]).is_none());
+        assert!(poll(&["Lee", "^3Sam", "(Bot) Crash"]).is_none());
+        assert!(poll(&["Lee"]).is_none());
+        assert!(poll(&["Kim"]).unwrap().contains("Kim"));
+        assert!(poll(&["Kim", "Kim"]).unwrap().contains("Kim"));
+        assert!(poll(&["Kim", "Kim"]).is_none());
+    }
+
+    #[test]
+    fn threshold_only_fires_on_an_upward_crossing() {
+        let mut tracker = Tracker::default();
+        let mut poll = |names: &[&str]| {
+            tracker.observe(
+                &mut sample(names),
+                WatchRule::AtLeast(2.try_into().unwrap()),
+            )
+        };
+        assert!(poll(&["a", "b"]).is_none());
+        assert!(poll(&["a", "(Bot) Crash"]).is_none());
+        assert!(poll(&["a", "c", "d"]).is_some());
+        assert!(poll(&["a", "b", "c", "d"]).is_none());
+        assert!(poll(&["a", "b"]).is_none());
+        assert!(poll(&[]).is_none());
+        assert!(poll(&["a", "b"]).is_some());
+    }
+
+    #[test]
+    fn missing_roster_uses_counts_but_never_turns_known_bots_into_joins() {
+        let mut tracker = Tracker::default();
+        let rule = WatchRule::EachJoin;
+        let mut partial = sample(&["a"]);
+        partial.players = None;
+        assert!(tracker.observe(&mut partial, rule).is_none());
+        partial.info.players = 2;
+        assert!(tracker.observe(&mut partial, rule).is_some());
+        assert!(
+            tracker
+                .observe(&mut sample(&["a", "(Bot) Crash"]), rule)
+                .is_none()
+        );
+        assert!(tracker.observe(&mut partial, rule).is_none());
+        assert!(
+            tracker
+                .observe(&mut sample(&["a", "Lee"]), rule)
+                .unwrap()
+                .contains("Lee")
+        );
+    }
+}

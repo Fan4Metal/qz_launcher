@@ -131,6 +131,8 @@ pub struct QzApp {
     pub steam_at: Option<Instant>,
     /// Saved servers asked directly, not answered yet.
     pub asking: HashSet<SocketAddrV4>,
+    /// Dropping the task stops polling that server.
+    pub watch_tasks: HashMap<SocketAddrV4, Task<()>>,
     pub selected_server: Option<SocketAddrV4>,
     /// The server list is too narrow for every column (set while drawing).
     pub servers_compact: bool,
@@ -398,6 +400,7 @@ impl QzApp {
             steam_fresh: false,
             steam_at: None,
             asking: HashSet::new(),
+            watch_tasks: HashMap::new(),
             selected_server: None,
             servers_compact: false,
             servers_width: px(900.),
@@ -434,6 +437,9 @@ impl QzApp {
         };
 
         app.add_my_rows();
+        if scans_servers_by_itself() {
+            app.restore_watches(window, cx);
+        }
         app.rebuild_servers();
         if let Some(problem) = app.console.problem.take() {
             app.notify_error(problem);
