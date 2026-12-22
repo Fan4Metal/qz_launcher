@@ -8,6 +8,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
 use std::rc::Rc;
 
+enum FolderEdit {
+    CreateFor(SocketAddrV4),
+    Rename(usize),
+}
+
 pub(super) fn folder_menu(
     mut menu: PopupMenu,
     weak: &WeakEntity<QzApp>,
@@ -40,7 +45,7 @@ pub(super) fn folder_menu(
             .on_click(move |_, window, cx| {
                 create
                     .update(cx, |this, cx| {
-                        this.edit_folder(None, Some(addr), window, cx)
+                        this.edit_folder(FolderEdit::CreateFor(addr), window, cx)
                     })
                     .ok();
             }),
@@ -58,7 +63,9 @@ fn folder_actions(
             PopupMenuItem::new(tr!("Rename folder…", "Переименовать папку…")).on_click(
                 move |_, window, cx| {
                     rename
-                        .update(cx, |this, cx| this.edit_folder(Some(i), None, window, cx))
+                        .update(cx, |this, cx| {
+                            this.edit_folder(FolderEdit::Rename(i), window, cx)
+                        })
                         .ok();
                 },
             ),
@@ -82,87 +89,55 @@ impl QzApp {
         self.set_tab(ServerTab::Folder(i), cx);
     }
 
+    pub(crate) fn server_folders_toggle(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let open = self.prefs.server_folders_open;
+        Button::new("server-folders-toggle")
+            .ghost()
+            .small()
+            .icon(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .tooltip(if open {
+                tr!("Collapse folders", "Свернуть папки")
+            } else {
+                tr!("Expand folders", "Развернуть папки")
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.prefs.server_folders_open = !this.prefs.server_folders_open;
+                if this.prefs.server_folders_open
+                    && let ServerTab::Folder(i) = this.prefs.active_server_tab()
+                {
+                    this.folder_scroll.scroll_to_item(i);
+                }
+                this.prefs.save();
+                cx.notify();
+            }))
+    }
+
     pub(crate) fn render_server_folders(
         &self,
         servers_visible: bool,
         palette: &Palette,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let folders = &self.prefs.server_folders;
-        let open = self.prefs.server_folders_open;
-        let active = match self.prefs.active_server_tab() {
-            ServerTab::Folder(i) if servers_visible => Some(i),
-            _ => None,
-        };
-        let collapsed = active.filter(|_| !open);
-        let title = collapsed
-            .map(|i| folders[i].name.clone())
-            .unwrap_or_else(|| tr!("Folders", "Папки").to_owned());
-        let icon = if folders.is_empty() {
-            IconName::Folder
-        } else if open {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        };
-        let heading = h_flex()
-            .id("server-folders-heading")
-            .h(sc(30.))
-            .pl_2()
-            .pr_1()
-            .gap_1p5()
-            .rounded(px(7.))
-            .cursor_pointer()
-            .text_sm()
-            .text_color(palette.ink2)
-            .when(collapsed.is_some(), |d| {
-                d.text_color(palette.accent)
-                    .bg(palette.tint(palette.accent))
-            })
-            .hover(|d| d.bg(palette.hover))
-            .child(Icon::new(icon).size(sc(14.)))
-            .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-            .child(
-                Button::new("add-server-folder")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Plus)
-                    .tooltip(tr!("New folder…", "Новая папка…"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.edit_folder(None, None, window, cx);
-                    })),
-            )
-            .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if this.prefs.server_folders.is_empty() {
-                    this.edit_folder(None, None, window, cx);
-                } else {
-                    if let Some(i) = collapsed {
-                        this.folder_scroll.scroll_to_item(i);
-                    }
-                    this.prefs.server_folders_open = !this.prefs.server_folders_open;
-                    this.prefs.save();
-                    cx.notify();
-                }
-            }));
-
+        let tab = self.prefs.active_server_tab();
         v_flex()
+            .id("server-folders")
             .ml_5()
-            .child(heading)
-            .when(open && !folders.is_empty(), |d| {
-                d.child(
-                    v_flex()
-                        .id("server-folders")
-                        .max_h(sc(128.))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.folder_scroll)
-                        .children(
-                            (0..folders.len())
-                                .map(|i| self.server_folder_row(i, active == Some(i), palette, cx)),
-                        ),
+            .max_h(sc(128.))
+            .overflow_y_scroll()
+            .track_scroll(&self.folder_scroll)
+            .children((0..self.prefs.server_folders.len()).map(|i| {
+                self.server_folder_row(
+                    i,
+                    servers_visible && tab == ServerTab::Folder(i),
+                    palette,
+                    cx,
                 )
-            })
+            }))
     }
 
     fn server_folder_row(
@@ -238,13 +213,11 @@ impl QzApp {
         cx.notify();
     }
 
-    fn edit_folder(
-        &self,
-        index: Option<usize>,
-        addr: Option<SocketAddrV4>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn edit_folder(&self, edit: FolderEdit, window: &mut Window, cx: &mut Context<Self>) {
+        let (index, addr) = match edit {
+            FolderEdit::CreateFor(addr) => (None, Some(addr)),
+            FolderEdit::Rename(i) => (Some(i), None),
+        };
         let name = index
             .map(|i| self.prefs.server_folders[i].name.clone())
             .unwrap_or_default();
@@ -292,14 +265,11 @@ impl QzApp {
                     let name = field.read(cx).value();
                     let result = weak.update(cx, |this, cx| {
                         let i = this.prefs.name_server_folder(index, &name)?;
-                        if index.is_some() {
-                            this.prefs.save();
-                            cx.notify();
-                        } else if let Some(addr) = addr {
+                        if let Some(addr) = addr {
                             this.toggle_folder_server(i, addr, cx);
                         } else {
-                            this.prefs.server_folders_open = true;
-                            this.open_server_folder(i, cx);
+                            this.prefs.save();
+                            cx.notify();
                         }
                         Ok::<_, &'static str>(())
                     });

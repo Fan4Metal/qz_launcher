@@ -251,7 +251,7 @@ impl Default for Prefs {
             scan_at_start: true,
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
-            server_folders_open: true,
+            server_folders_open: false,
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -314,6 +314,10 @@ impl Prefs {
         let i = match index {
             Some(i) => i,
             None => {
+                // Older settings may still mark an empty list as expanded.
+                if self.server_folders.is_empty() {
+                    self.server_folders_open = false;
+                }
                 self.server_folders.push(ServerFolder::default());
                 self.server_folders.len() - 1
             }
@@ -493,7 +497,7 @@ mod tests {
         assert_eq!(prefs.renderer, Renderer::Vulkan);
         assert!(prefs.favorites.is_empty());
         assert!(prefs.server_folders.is_empty());
-        assert!(prefs.server_folders_open);
+        assert!(!prefs.server_folders_open);
     }
 
     #[test]
@@ -511,7 +515,7 @@ mod tests {
         assert_eq!(prefs.folder_servers().collect::<Vec<_>>(), [addr]);
         prefs.name_server_folder(Some(b), "Друзья").unwrap();
         prefs.server_tab = ServerTab::Folder(b);
-        prefs.server_folders_open = false;
+        prefs.server_folders_open = true;
         let mut restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
         assert_eq!(restored, prefs);
         restored.delete_server_folder(a);
@@ -521,6 +525,18 @@ mod tests {
         restored.delete_server_folder(0);
         assert_eq!(restored.server_tab, ServerTab::All);
         assert_eq!(restored.favorites, prefs.favorites);
+    }
+
+    #[test]
+    fn first_server_folder_starts_collapsed_without_switching_tabs() {
+        let mut prefs =
+            Prefs::parse(r#"{"server_folders_open":true,"server_tab":"favorites"}"#).unwrap();
+        prefs.name_server_folder(None, "Friends").unwrap();
+        assert!(!prefs.server_folders_open);
+        assert_eq!(prefs.active_server_tab(), ServerTab::Favorites);
+        prefs.server_folders_open = true;
+        prefs.name_server_folder(None, "Practice").unwrap();
+        assert!(prefs.server_folders_open);
     }
 
     #[test]

@@ -48,7 +48,7 @@ At the first start the launcher looks for the game where it is usually installed
 
 Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
 
-**Server folders.** Under **Servers** in the sidebar, click **+** next to **Folders** to create a folder. Click the arrow to collapse or expand the list. Click a folder to open it or use **⋯** beside it to rename or delete it.
+**Server folders.** Right-click a server and choose **Folders → New folder…** to create a folder containing that server. Once you have a folder, an arrow appears next to **Servers** in the sidebar. Click the arrow to expand or collapse the list. Click a folder to open it or use **⋯** beside it to rename or delete it.
 
 To add a server to one or more folders, right-click the server and check the folders in the **Folders** menu. Uncheck a folder to remove the server from it. You can also add a server to the open folder by typing its address in the search box and clicking **+** beside the box.
 

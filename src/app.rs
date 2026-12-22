@@ -1252,6 +1252,14 @@ impl QzApp {
                     }
                 };
                 let selected = p == page && !(p == Page::Servers && self.console.full);
+                let has_folders = p == Page::Servers && !self.prefs.server_folders.is_empty();
+                let folders_open = has_folders && self.prefs.server_folders_open;
+                let subtitle = match self.prefs.active_server_tab() {
+                    ServerTab::Folder(i) if selected && has_folders && !folders_open => {
+                        Some(self.prefs.server_folders[i].name.clone())
+                    }
+                    _ => None,
+                };
                 let accent_badge = p == Page::Updates && update_ready;
                 let item = h_flex()
                     .id(SharedString::from(format!("nav-{label}")))
@@ -1286,15 +1294,26 @@ impl QzApp {
                             }),
                     )
                     .child(
-                        div()
+                        v_flex()
                             .flex_1()
+                            .min_w_0()
                             .text_sm()
                             .font_weight(if selected {
                                 FontWeight::SEMIBOLD
                             } else {
                                 FontWeight::NORMAL
                             })
-                            .child(label),
+                            .child(label)
+                            .when_some(subtitle, |d, name| {
+                                d.child(
+                                    div()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(palette.accent)
+                                        .child(name),
+                                )
+                            }),
                     )
                     .children(badge.map(|b| {
                         div()
@@ -1309,11 +1328,14 @@ impl QzApp {
                             })
                             .child(b)
                     }))
+                    .when(has_folders, |d| {
+                        d.pr_1().child(self.server_folders_toggle(cx))
+                    })
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(key).build(window, cx)
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.set_page(p, cx)));
-                if p == Page::Servers {
+                if folders_open {
                     v_flex()
                         .gap_0p5()
                         .child(item)
