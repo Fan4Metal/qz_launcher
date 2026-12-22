@@ -9,12 +9,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::alert_sound::{Sound, Voice};
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
 use crate::scheme::Scheme;
@@ -32,6 +34,7 @@ impl SettingsPage {
     fn title(self) -> &'static str {
         match self {
             SettingsPage::Interface => tr!("Interface", "Интерфейс"),
+            SettingsPage::Notifications => tr!("Notifications", "Уведомления"),
             SettingsPage::Game => tr!("Game", "Игра"),
             SettingsPage::Updates => tr!("Updates", "Обновления"),
         }
@@ -43,6 +46,10 @@ impl SettingsPage {
             SettingsPage::Interface => tr!(
                 "The language of the launcher, the size of its text, its colours and the server list.",
                 "Язык лаунчера, размер текста, цвета и список серверов."
+            ),
+            SettingsPage::Notifications => tr!(
+                "Windows notifications for watched servers, even when the launcher is open.",
+                "Уведомления Windows об отслеживаемых серверах, даже когда лаунчер открыт."
             ),
             SettingsPage::Game => tr!(
                 "Where Quake Zero is and how the launcher starts it.",
@@ -58,6 +65,7 @@ impl SettingsPage {
     fn icon(self) -> IconName {
         match self {
             SettingsPage::Interface => IconName::Palette,
+            SettingsPage::Notifications => IconName::Bell,
             SettingsPage::Game => IconName::Gamepad2,
             SettingsPage::Updates => IconName::RefreshCw,
         }
@@ -672,6 +680,111 @@ impl SettingsView {
         ]
     }
 
+    fn notification_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+        let sound = state.prefs.watch_sound;
+        let voice = state.prefs.watch_voice;
+        let app = self.app.clone();
+        let test = Button::new("test-notification")
+            .primary()
+            .small()
+            .icon(IconName::Bell)
+            .label(tr!("Test notification", "Проверить уведомление"))
+            .on_click(move |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    window.push_notification(
+                        Notification::info(tr!(
+                            "This is how alerts from watched servers appear.",
+                            "Так выглядят уведомления от отслеживаемых серверов."
+                        ))
+                        .title(tr!("Test notification", "Пробное уведомление"))
+                        .system(),
+                        cx,
+                    );
+                    app.play_watch_sound(true);
+                })
+                .ok();
+            });
+        let mut rows = vec![row(
+            palette,
+            tr!("Notification sound", "Звук уведомления"),
+            Some(hint(
+                palette,
+                tr!(
+                    "Choose a Quake Zero line, a Windows sound or silence.",
+                    "Реплика из Quake Zero, системный звук или без звука."
+                ),
+            )),
+            self.alert_choice("watch-sound", sound, &Sound::ALL, Sound::label, |app, s| {
+                app.prefs.watch_sound = s
+            }),
+        )];
+        if sound.clip().is_some() {
+            rows.push(row(
+                palette,
+                tr!("Announcer voice", "Голос анонсера"),
+                Some(hint(
+                    palette,
+                    tr!(
+                        "If the clip is missing, the Windows sound plays instead.",
+                        "Если в игре нет записи, прозвучит системный сигнал."
+                    ),
+                )),
+                self.alert_choice("watch-voice", voice, &Voice::ALL, Voice::label, |app, v| {
+                    app.prefs.watch_voice = v
+                }),
+            ));
+        }
+        vec![
+            section(
+                palette,
+                tr!("Watched servers", "Отслеживаемые серверы"),
+                rows,
+            ),
+            h_flex().pt(sc(14.)).child(test),
+            note(
+                palette,
+                tr!(
+                    "To watch a server, click the bell on its card and choose every join or a player count.",
+                    "Чтобы отслеживать сервер, нажмите на колокольчик в его карточке и выберите «Каждый вход» или порог числа игроков."
+                ),
+            ),
+        ]
+    }
+
+    fn alert_choice<T: Copy + Eq + 'static>(
+        &self,
+        id: &'static str,
+        current: T,
+        choices: &'static [T],
+        label: fn(T) -> &'static str,
+        set: fn(&mut QzApp, T),
+    ) -> impl IntoElement + use<T> {
+        let app = self.app.clone();
+        Button::new(id)
+            .outline()
+            .small()
+            .min_w(sc(200.))
+            .label(label(current))
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                choices.iter().fold(menu, |menu, &choice| {
+                    let app = app.clone();
+                    menu.item(
+                        PopupMenuItem::new(label(choice))
+                            .checked(current == choice)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |app, cx| {
+                                    set(app, choice);
+                                    app.prefs.save();
+                                    cx.notify();
+                                })
+                                .ok();
+                            }),
+                    )
+                })
+            })
+    }
+
     fn game_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
         let folder = state.install.as_ref().map(|i| i.dir.clone());
         let renderer = state.prefs.renderer;
@@ -1034,6 +1147,7 @@ impl Render for SettingsView {
         let page = state.prefs.settings_page;
         let sections = match page {
             SettingsPage::Interface => self.interface_page(&palette, state),
+            SettingsPage::Notifications => self.notification_page(&palette, state),
             SettingsPage::Game => self.game_page(&palette, state),
             SettingsPage::Updates => self.updates_page(&palette, state),
         };

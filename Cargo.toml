@@ -25,11 +25,14 @@ regex = "1"
 smol = "2"
 # The client's archive; deflate only (miniz_oxide, pure Rust).
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Short announcer clips from the user's Quake Zero installation.
+symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",            # GetUserDefaultUILanguage (i18n)
+    "Win32_Media_Audio",              # PlaySoundW (server alerts)
     "Win32_Networking_WinHttp",       # HTTPS with the system's certificates and proxy
     "Win32_Security_Cryptography",    # SHA-256 (CNG)
     "Win32_System_Console",           # AttachConsole for the command line modes

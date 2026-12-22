@@ -10,6 +10,7 @@
 mod i18n;
 mod a2s;
 mod about;
+mod alert_sound;
 mod app;
 mod config_editor;
 mod config_history;

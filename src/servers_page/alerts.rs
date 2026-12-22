@@ -287,14 +287,8 @@ fn notify_join(server: &Server, message: String, window: &mut Window, cx: &mut C
                 })
                 .ok();
         });
-    window.push_notification(
-        if window.is_window_active() {
-            note
-        } else {
-            note.system()
-        },
-        cx,
-    );
+    // GPUI posts a silent Windows toast. Play the chosen sound separately.
+    window.push_notification(note.system(), cx);
 }
 
 fn watch_task(
@@ -322,6 +316,7 @@ fn watch_task(
                         return;
                     };
                     let before = server.clone();
+                    let mut joined = false;
                     match result {
                         Ok(mut sample) => {
                             let alert = tracker.observe(&mut sample, watch.rule);
@@ -331,12 +326,16 @@ fn watch_task(
                             }
                             if let Some(message) = alert {
                                 notify_join(server, message, window, cx);
+                                joined = true;
                             }
                         }
                         Err(_) => server.ping = None,
                     }
                     if *server != before {
                         app.rebuild_servers();
+                    }
+                    if joined {
+                        app.play_watch_sound(false);
                     }
                     cx.notify();
                 })

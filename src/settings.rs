@@ -92,13 +92,15 @@ impl Page {
 pub enum SettingsPage {
     #[default]
     Interface,
+    Notifications,
     Game,
     Updates,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 3] = [
+    pub const ALL: [SettingsPage; 4] = [
         SettingsPage::Interface,
+        SettingsPage::Notifications,
         SettingsPage::Game,
         SettingsPage::Updates,
     ];
@@ -211,6 +213,8 @@ pub struct Prefs {
     /// Ask Steam for all the servers at start; off, only saved servers
     /// are asked until a refresh.
     pub scan_at_start: bool,
+    pub watch_sound: crate::alert_sound::Sound,
+    pub watch_voice: crate::alert_sound::Voice,
     /// The active server list, including a custom folder.
     pub server_tab: ServerTab,
     pub server_folders: Vec<ServerFolder>,
@@ -269,6 +273,8 @@ impl Default for Prefs {
             page: Page::Servers,
             settings_page: SettingsPage::Interface,
             scan_at_start: true,
+            watch_sound: Default::default(),
+            watch_voice: Default::default(),
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
             server_folders_open: false,
@@ -548,6 +554,21 @@ mod tests {
         restored.delete_server_folder(0);
         assert_eq!(restored.server_tab, ServerTab::All);
         assert_eq!(restored.favorites, prefs.favorites);
+    }
+
+    #[test]
+    fn notification_preferences_survive_restarts_and_old_settings_use_fight() {
+        use crate::alert_sound::{Sound, Voice};
+        let mut prefs = Prefs::parse("{}").unwrap();
+        assert_eq!(prefs.watch_sound, Sound::Fight);
+        assert_eq!(prefs.watch_voice, Voice::Standard);
+        prefs.settings_page = SettingsPage::Notifications;
+        prefs.watch_voice = Voice::Classic;
+        for sound in Sound::ALL {
+            prefs.watch_sound = sound;
+            let saved = serde_json::to_string(&prefs).unwrap();
+            assert_eq!(Prefs::parse(&saved).unwrap(), prefs);
+        }
     }
 
     #[test]

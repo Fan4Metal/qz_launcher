@@ -48,6 +48,7 @@ use crate::{
 pub enum Msg {
     /// The game's folder, looked for at start.
     Found(Option<Install>),
+    SoundPreviewError(String),
     /// A server of Steam's list (of the refresh `generation`), or its end.
     Steam(u64, steam::Event),
     /// A favourite queried directly.
@@ -502,6 +503,7 @@ impl QzApp {
                         servers_changed |= self.take_steam(event);
                     }
                 }
+                Msg::SoundPreviewError(message) => self.notify_error(message),
                 Msg::Direct(addr, result) => {
                     servers_changed |= self.take_direct(addr, result);
                 }
@@ -935,6 +937,8 @@ impl QzApp {
         self.prefs.demo_renderer = defaults.demo_renderer;
         self.prefs.demo_args = defaults.demo_args;
         self.prefs.scan_at_start = defaults.scan_at_start;
+        self.prefs.watch_sound = defaults.watch_sound;
+        self.prefs.watch_voice = defaults.watch_voice;
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();
