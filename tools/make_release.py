@@ -30,6 +30,7 @@ EXE_STEM = "qz_launcher"
 APP_ID = "{181F850D-E9D8-474D-AF87-0E7A28CC2065}"
 # Files the installer takes from the repository (see [Files] in setup.iss).
 BUNDLED_FILES = [
+    "images/icon.png",
     "LICENSE",
     "THIRD_PARTY_LICENSES.md",
     "licenses/GPL-2.0.txt",
@@ -37,8 +38,9 @@ BUNDLED_FILES = [
     "README.md",
     "README.ru.md",
 ]
-# Licences shipped with the portable archive (the documentation is on GitHub).
+# Notification icon and licences for portable copies.
 PORTABLE_FILES = [
+    "images/icon.png",
     "LICENSE",
     "THIRD_PARTY_LICENSES.md",
     "licenses/GPL-2.0.txt",

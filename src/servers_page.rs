@@ -3,6 +3,7 @@
 //! selected server's card with its players and the Connect button.
 
 mod alerts;
+pub(crate) use alerts::WatchTask;
 mod folders;
 
 use std::collections::HashSet;

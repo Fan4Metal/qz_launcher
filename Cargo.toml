@@ -29,6 +29,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-registry = "0.6.1" # Notification icon for portable copies
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",            # GetUserDefaultUILanguage (i18n)

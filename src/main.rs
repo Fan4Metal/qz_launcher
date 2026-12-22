@@ -48,6 +48,8 @@ use gpui_kit::*;
 
 /// The short name: settings folder, installer, release files, messages.
 pub const APP_NAME: &str = "QZ Launcher";
+/// Must match the notification registration and shortcuts in tools/setup.iss.
+const APP_USER_MODEL_ID: &str = "Fan4Metal.QZLauncher";
 /// The name in full, where there is room for it: the window's title and
 /// About.
 pub const FULL_NAME: &str = "Quake Zero Launcher";
@@ -219,7 +221,13 @@ fn main() {
         // The whole Lucide catalog: the default set lacks some icons used here.
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
-            cx.set_app_identity("Fan4Metal.QZLauncher", APP_NAME);
+            cx.set_app_identity(APP_USER_MODEL_ID, APP_NAME);
+            if settings::location().portable
+                && let Some(dir) = settings::location().dir()
+                && let Err(e) = win::portable_notification_icon(dir)
+            {
+                log::warn!("notification icon: {e}");
+            }
             gpui_kit::init(cx);
             cx.bind_keys(launcher_keys());
 
@@ -261,6 +269,18 @@ fn main() {
 mod tests {
     use super::{CONSOLE_CONTEXT, FULL_CONSOLE_CONTEXT, launcher_keys, page_keys, settings::Page};
     use gpui_kit::{KeyContext, Keymap, Keystroke};
+
+    #[test]
+    fn notification_identity_matches_the_installer() {
+        let setup = include_str!("../tools/setup.iss");
+        let id = format!(r#"#define MyAppUserModelID "{}""#, super::APP_USER_MODEL_ID);
+        assert!(setup.lines().any(|line| line.trim() == id));
+        assert!(setup.lines().any(|line| {
+            line.contains(r"AppUserModelId\{#MyAppUserModelID}")
+                && line.contains(r#"ValueName: "IconUri""#)
+                && line.contains(r"{app}\images\icon.png")
+        }));
+    }
 
     #[test]
     fn find_is_bound_only_on_servers_with_or_without_console_focus() {

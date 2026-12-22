@@ -21,7 +21,7 @@ use crate::app::QzApp;
 use crate::i18n::LangChoice;
 use crate::scheme::Scheme;
 use crate::self_update::{self, Status};
-use crate::settings::{Renderer, SettingsPage};
+use crate::settings::{Renderer, SettingsPage, WatchInterval};
 use crate::theme::{self, Palette, ThemePref, sc};
 
 /// The window's size at the font size of 14 (`sc`).
@@ -684,6 +684,18 @@ impl SettingsView {
         let sound = state.prefs.watch_sound;
         let voice = state.prefs.watch_voice;
         let app = self.app.clone();
+        let listen = Button::new("preview-watch-sound")
+            .outline()
+            .small()
+            .icon(IconName::Play)
+            .label(tr!("Listen", "Прослушать"))
+            .disabled(sound == Sound::Silent)
+            .on_click(move |_, _, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.read(cx).play_watch_sound(true);
+                }
+            });
+        let app = self.app.clone();
         let test = Button::new("test-notification")
             .primary()
             .small()
@@ -714,9 +726,13 @@ impl SettingsView {
                     "Реплика из Quake Zero, системный звук или без звука."
                 ),
             )),
-            self.alert_choice("watch-sound", sound, &Sound::ALL, Sound::label, |app, s| {
-                app.prefs.watch_sound = s
-            }),
+            h_flex().gap_2().child(listen).child(self.alert_choice(
+                "watch-sound",
+                sound,
+                &Sound::ALL,
+                Sound::label,
+                |app, s| app.prefs.watch_sound = s,
+            )),
         )];
         if sound.clip().is_some() {
             rows.push(row(
@@ -734,6 +750,21 @@ impl SettingsView {
                 }),
             ));
         }
+        rows.push(row(
+            palette,
+            tr!("Check interval", "Интервал проверки"),
+            Some(hint(palette, tr!(
+                "Applies to all watched servers. Short visits between checks can be missed.",
+                "Для всех отслеживаемых серверов. Короткий визит между проверками можно пропустить."
+            ))),
+            self.alert_choice(
+                "watch-interval",
+                state.prefs.watch_interval,
+                &WatchInterval::ALL,
+                WatchInterval::label,
+                QzApp::set_watch_interval,
+            ),
+        ));
         vec![
             section(
                 palette,

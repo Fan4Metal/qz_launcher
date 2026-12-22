@@ -7,6 +7,26 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
+/// GPUI registers the display name for Windows toasts. Portable copies
+/// have no installer to supply IconUri. Keep an installed icon if present.
+pub fn portable_notification_icon(dir: &Path) -> windows_registry::Result<()> {
+    let icon = dir.join("images").join("icon.png");
+    if !icon.is_file() {
+        return Ok(());
+    }
+    let key = windows_registry::CURRENT_USER.create(format!(
+        r"Software\Classes\AppUserModelId\{}",
+        crate::APP_USER_MODEL_ID
+    ))?;
+    if !key
+        .get_string("IconUri")
+        .is_ok_and(|s| Path::new(&s).is_file())
+    {
+        key.set_string("IconUri", icon.to_string_lossy())?;
+    }
+    Ok(())
+}
+
 /// A NUL-terminated UTF-16 string for the Win32 `W` functions.
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(std::iter::once(0)).collect()

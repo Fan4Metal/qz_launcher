@@ -133,7 +133,8 @@ pub struct QzApp {
     /// Saved servers asked directly, not answered yet.
     pub asking: HashSet<SocketAddrV4>,
     /// Dropping the task stops polling that server.
-    pub watch_tasks: HashMap<SocketAddrV4, Task<()>>,
+    pub watch_tasks: HashMap<SocketAddrV4, crate::servers_page::WatchTask>,
+    pub(crate) watch_audio: crate::alert_sound::Player,
     pub selected_server: Option<SocketAddrV4>,
     /// The server list is too narrow for every column (set while drawing).
     pub servers_compact: bool,
@@ -402,6 +403,7 @@ impl QzApp {
             steam_at: None,
             asking: HashSet::new(),
             watch_tasks: HashMap::new(),
+            watch_audio: Default::default(),
             selected_server: None,
             servers_compact: false,
             servers_width: px(900.),
@@ -939,6 +941,7 @@ impl QzApp {
         self.prefs.scan_at_start = defaults.scan_at_start;
         self.prefs.watch_sound = defaults.watch_sound;
         self.prefs.watch_voice = defaults.watch_voice;
+        self.set_watch_interval(defaults.watch_interval);
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();

@@ -3,12 +3,15 @@
 
 use super::*;
 use crate::a2s::{self, Info, Player};
-use crate::settings::{Page, ServerWatch, WatchRule};
+use crate::settings::{Page, ServerWatch, WatchInterval, WatchRule};
 use gpui_kit::component::notification::Notification;
 use std::num::NonZeroU8;
-use std::time::Duration;
+use std::time::Instant;
 
-const INTERVAL: Duration = Duration::from_secs(15);
+pub(crate) struct WatchTask {
+    _task: Task<()>,
+    reschedule: smol::channel::Sender<()>,
+}
 
 impl WatchRule {
     pub(super) fn label(self) -> String {
@@ -190,6 +193,16 @@ fn poll(query: std::net::SocketAddr) -> Result<Sample, String> {
 }
 
 impl QzApp {
+    pub(crate) fn set_watch_interval(&mut self, interval: WatchInterval) {
+        if self.prefs.watch_interval != interval {
+            self.prefs.watch_interval = interval;
+            for watch in self.watch_tasks.values() {
+                // A pending signal already makes the task read the latest value.
+                let _ = watch.reschedule.try_send(());
+            }
+        }
+    }
+
     pub(super) fn watch_button(
         &self,
         addr: SocketAddrV4,
@@ -296,8 +309,9 @@ fn watch_task(
     watch: ServerWatch,
     window: &Window,
     cx: &Context<QzApp>,
-) -> Task<()> {
-    cx.spawn_in(window, async move |this, cx| {
+) -> WatchTask {
+    let (reschedule, changes) = smol::channel::bounded(1);
+    let task = cx.spawn_in(window, async move |this, cx| {
         let mut tracker = Tracker::default();
         loop {
             let Ok(query) = this.read_with(cx, |app, _| {
@@ -343,9 +357,33 @@ fn watch_task(
             if !matches!(updated, Ok(Ok(()))) {
                 break;
             }
-            cx.background_executor().timer(INTERVAL).await;
+            // Recalculate from the last query, preserving the previous roster
+            // and threshold when the user changes the interval mid-wait.
+            let finished = Instant::now();
+            loop {
+                let Ok(interval) = this.read_with(cx, |app, _| app.prefs.watch_interval) else {
+                    return;
+                };
+                let remaining = interval.duration().saturating_sub(finished.elapsed());
+                if remaining.is_zero() {
+                    break;
+                }
+                let timer = cx.background_executor().timer(remaining);
+                let changed = smol::future::or(async { changes.recv().await.is_ok() }, async {
+                    timer.await;
+                    false
+                })
+                .await;
+                if !changed {
+                    break;
+                }
+            }
         }
-    })
+    });
+    WatchTask {
+        _task: task,
+        reschedule,
+    }
 }
 
 #[cfg(test)]

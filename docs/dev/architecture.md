@@ -24,7 +24,11 @@ Read a module's entry before changing it; update the entry with the change.
 
 ## Loading the servers
 
-**`servers_page/alerts.rs`** polls each watched server about every 15 seconds. The first successful sample establishes the player list. Joins and upward threshold crossings post silent Windows notifications through GPUI with the app identity set at startup. Clicking one opens its server. **`alert_sound.rs`** plays the chosen sound on a worker. Symphonia decodes a bounded Vorbis clip from `baseqz/pak00.pk3` or `pak01.pk3` into a PCM WAVE for synchronous `PlaySoundW`. No game data ships in the launcher. Settings → Notifications previews the same delivery and audio, bypassing the automatic quiet-state check for the preview.
+Both the test notification and live server alerts use the same Windows AppUserModelID. Keep `APP_USER_MODEL_ID` in sync with `tools/setup.iss`. The installer registers the shortcuts and the absolute path to `images/icon.png` as `IconUri` for the current user. Portable copies supply the same icon when the registered file is missing.
+
+**`servers_page/alerts.rs`** polls watched servers at `Prefs::watch_interval` (15 seconds by default). Changing the interval wakes each timer to recalculate the delay from the last completed poll without resetting the player list. The first successful sample establishes the player list. Joins and upward threshold crossings post silent Windows notifications through GPUI with the app identity set at startup. Clicking one opens its server.
+
+**`alert_sound.rs`** uses one worker for notifications and previews. Each request replaces any pending one and stops the current sound. Symphonia decodes a bounded Vorbis clip from `baseqz/pak00.pk3` or `pak01.pk3` into a PCM WAVE. `Playing` holds the buffer during asynchronous `PlaySoundW` playback and stops WinMM before releasing it. No game data ships in the launcher. Settings → Notifications previews the same delivery and audio, bypassing the automatic quiet-state check for the preview. Listen plays only the audio.
 
 - `Prefs::scan_at_start` (Settings → Interface → Servers, on by default): off, only the favourites are asked at start, the state stays `Load::Idle` until a refresh of the All tab. A refresh (`refresh_tab`, F5 and the button) follows the tab: All asks Steam, Favourites and Mine only their servers (`ask_directly`, those unanswered in `QzApp::asking`).
 

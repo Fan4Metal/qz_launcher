@@ -160,6 +160,50 @@ pub struct ServerWatch {
     pub rule: WatchRule,
 }
 
+/// Seconds between completed queries. Only these presets can be loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WatchInterval {
+    #[default]
+    #[serde(rename = "15s")]
+    Seconds15 = 15,
+    #[serde(rename = "30s")]
+    Seconds30 = 30,
+    #[serde(rename = "1m")]
+    Minute = 60,
+    #[serde(rename = "2m")]
+    Minutes2 = 120,
+    #[serde(rename = "5m")]
+    Minutes5 = 300,
+    #[serde(rename = "10m")]
+    Minutes10 = 600,
+}
+
+impl WatchInterval {
+    pub const ALL: [Self; 6] = [
+        Self::Seconds15,
+        Self::Seconds30,
+        Self::Minute,
+        Self::Minutes2,
+        Self::Minutes5,
+        Self::Minutes10,
+    ];
+
+    pub fn duration(self) -> std::time::Duration {
+        std::time::Duration::from_secs(self as u64)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Seconds15 => tr!("15 seconds", "15 секунд"),
+            Self::Seconds30 => tr!("30 seconds", "30 секунд"),
+            Self::Minute => tr!("1 minute", "1 минута"),
+            Self::Minutes2 => tr!("2 minutes", "2 минуты"),
+            Self::Minutes5 => tr!("5 minutes", "5 минут"),
+            Self::Minutes10 => tr!("10 minutes", "10 минут"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ServerFolder {
     pub name: String,
@@ -215,6 +259,7 @@ pub struct Prefs {
     pub scan_at_start: bool,
     pub watch_sound: crate::alert_sound::Sound,
     pub watch_voice: crate::alert_sound::Voice,
+    pub watch_interval: WatchInterval,
     /// The active server list, including a custom folder.
     pub server_tab: ServerTab,
     pub server_folders: Vec<ServerFolder>,
@@ -275,6 +320,7 @@ impl Default for Prefs {
             scan_at_start: true,
             watch_sound: Default::default(),
             watch_voice: Default::default(),
+            watch_interval: WatchInterval::default(),
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
             server_folders_open: false,
@@ -554,6 +600,27 @@ mod tests {
         restored.delete_server_folder(0);
         assert_eq!(restored.server_tab, ServerTab::All);
         assert_eq!(restored.favorites, prefs.favorites);
+    }
+
+    #[test]
+    fn watch_intervals_round_trip_and_unknown_values_do_not_enable_fast_polling() {
+        for (interval, seconds) in WatchInterval::ALL
+            .into_iter()
+            .zip([15, 30, 60, 120, 300, 600])
+        {
+            let prefs = Prefs {
+                watch_interval: interval,
+                ..Prefs::default()
+            };
+            let restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
+            assert_eq!(restored.watch_interval.duration().as_secs(), seconds);
+        }
+        for json in ["{}", r#"{"watch_interval":"0s"}"#] {
+            assert_eq!(
+                Prefs::parse(json).unwrap().watch_interval,
+                WatchInterval::Seconds15
+            );
+        }
     }
 
     #[test]
