@@ -532,7 +532,9 @@ impl QzApp {
             .retain(|m| Some(m.config.addr) != saved.was && m.config.addr != addr);
         let at = at.unwrap_or(usize::MAX).min(self.console.mine.len());
         self.console.mine.insert(at, Mine::new(server));
-        self.console.find = None;
+        // The new session numbers its lines from 0 again: a selection of the
+        // old one would cut them inside a character, which GPUI panics at.
+        self.console.server_changed();
         self.console.form = None;
         self.save_my_servers();
         self.add_my_rows();
