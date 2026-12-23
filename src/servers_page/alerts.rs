@@ -188,6 +188,11 @@ impl Tracker {
     fn observe(&mut self, sample: &mut Sample, rule: WatchRule) -> Option<String> {
         let listed = sample.players.as_deref();
         if self.needs_roster && listed.map_or(0, <[Player]>::len) < sample.info.players as usize {
+            // The row takes these numbers: no more humans than last known.
+            if let Some(before) = &self.previous {
+                let others = sample.info.players.saturating_sub(before.humans);
+                sample.info.bots = sample.info.bots.max(others);
+            }
             return None;
         }
         let reported = sample.info.bots;
@@ -530,6 +535,8 @@ mod tests {
                 .is_none()
         );
         assert!(tracker.observe(&mut partial, rule).is_none());
+        // Nor may its row show the known bot as a player.
+        assert_eq!((partial.info.players, partial.info.bots), (2, 1));
         assert!(
             tracker
                 .observe(&mut sample(&["a", "Lee"]), rule)
