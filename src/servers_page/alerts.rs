@@ -329,7 +329,8 @@ fn watch_task(
                     let Some(server) = app.servers.iter_mut().find(|s| s.addr == addr) else {
                         return;
                     };
-                    let before = server.clone();
+                    // In place, the rows not sorted again: they must not move
+                    // from under the pointer with every poll.
                     let mut joined = false;
                     match result {
                         Ok(mut sample) => {
@@ -344,9 +345,6 @@ fn watch_task(
                             }
                         }
                         Err(_) => server.ping = None,
-                    }
-                    if *server != before {
-                        app.rebuild_servers();
                     }
                     if joined {
                         app.play_watch_sound(false);
