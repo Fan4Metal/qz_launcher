@@ -941,8 +941,16 @@ impl QzApp {
     /// Makes `exe` the editor of configs and opens `file` in it.
     fn choose_editor(&mut self, exe: PathBuf, file: &Path, cx: &mut Context<Self>) {
         crate::editor::add(&mut self.editors, &exe);
+        crate::editor::set_hidden(&mut self.prefs.hidden_editors, &exe, false);
         self.open_in_editor(&exe, file, cx);
         self.prefs.editor = exe;
+        self.prefs.save();
+        cx.notify();
+    }
+
+    /// Takes `exe` off the menu of editors, or puts it back.
+    fn hide_editor(&mut self, exe: &Path, hide: bool, cx: &mut Context<Self>) {
+        crate::editor::set_hidden(&mut self.prefs.hidden_editors, exe, hide);
         self.prefs.save();
         cx.notify();
     }
@@ -989,7 +997,8 @@ impl QzApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.ask_editors();
-        let current = crate::editor::current(&self.editors, &self.prefs.editor).cloned();
+        let editors = crate::editor::shown(&self.editors, &self.prefs.hidden_editors);
+        let current = crate::editor::current(&editors, &self.prefs.editor).cloned();
         // Many editors would take an old code page for UTF-8 and spoil its
         // letters; Notepad does not. The menu still opens it in any.
         let opens = match locked {
@@ -1003,7 +1012,16 @@ impl QzApp {
             ),
             None => tr!("Open in an editor", "Открыть в редакторе").to_owned(),
         };
-        let editors = self.editors.clone();
+        // All but Notepad, each with whether the menu has it.
+        let listed: Vec<_> = self
+            .editors
+            .iter()
+            .filter(|e| crate::editor::can_hide(e))
+            .map(|e| {
+                let hidden = crate::editor::is_hidden(e, &self.prefs.hidden_editors);
+                (e.clone(), !hidden)
+            })
+            .collect();
         let weak = cx.entity().downgrade();
         let path = file.clone();
         h_flex()
@@ -1029,7 +1047,7 @@ impl QzApp {
                     .icon(IconName::ChevronDown)
                     .tooltip(tr!("Open with…", "Открыть с помощью…"))
                     .disabled(editors.is_empty())
-                    .dropdown_menu(move |mut menu, _, _| {
+                    .dropdown_menu(move |mut menu, window, cx| {
                         for editor in &editors {
                             let (weak, file, exe) =
                                 (weak.clone(), file.clone(), editor.exe.clone());
@@ -1044,13 +1062,39 @@ impl QzApp {
                                     }),
                             );
                         }
-                        let (weak, file) = (weak.clone(), file.clone());
-                        menu.separator().item(
+                        let (app, file) = (weak.clone(), file.clone());
+                        menu = menu.separator().item(
                             PopupMenuItem::new(tr!("Other program…", "Другая программа…"))
                                 .on_click(move |_, _, cx| {
-                                    weak.update(cx, |app, cx| app.pick_editor(file.clone(), cx))
+                                    app.update(cx, |app, cx| app.pick_editor(file.clone(), cx))
                                         .ok();
                                 }),
+                        );
+                        if listed.is_empty() {
+                            return menu;
+                        }
+                        let (weak, listed) = (weak.clone(), listed.clone());
+                        menu.submenu(
+                            tr!("Show in the list", "Показывать в списке"),
+                            window,
+                            cx,
+                            move |mut menu, _, _| {
+                                for (editor, shown) in &listed {
+                                    let (weak, exe, shown) =
+                                        (weak.clone(), editor.exe.clone(), *shown);
+                                    menu = menu.item(
+                                        PopupMenuItem::new(editor.name.clone())
+                                            .checked(shown)
+                                            .on_click(move |_, _, cx| {
+                                                weak.update(cx, |app, cx| {
+                                                    app.hide_editor(&exe, shown, cx)
+                                                })
+                                                .ok();
+                                            }),
+                                    );
+                                }
+                                menu
+                            },
                         )
                     }),
             )

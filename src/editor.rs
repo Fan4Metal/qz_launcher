@@ -4,7 +4,8 @@
 //! The editors offered are the known ones installed (VS Code and its kin,
 //! Zed, Notepad++, Notepad3, Sublime Text), then the programs Windows
 //! recommends for `.cfg` and `.txt` files (the "Open with" list), then
-//! Notepad; browsers are left out. The one used is the one chosen in the
+//! Notepad; browsers and those the user hid (`Prefs::hidden_editors`) are
+//! left out. The one used is the one chosen in the
 //! menu beside the button (`Prefs::editor`), else the first of them. Each
 //! known editor is told the line its own way.
 
@@ -24,6 +25,31 @@ pub fn current<'a>(list: &'a [Editor], chosen: &Path) -> Option<&'a Editor> {
     list.iter()
         .find(|e| same_path(&e.exe, chosen))
         .or_else(|| list.first())
+}
+
+/// The editors found without those the user hid. Notepad stays, so that
+/// there is always one.
+pub fn shown(list: &[Editor], hidden: &[PathBuf]) -> Vec<Editor> {
+    list.iter()
+        .filter(|e| !can_hide(e) || !is_hidden(e, hidden))
+        .cloned()
+        .collect()
+}
+
+pub fn can_hide(editor: &Editor) -> bool {
+    !same_path(&editor.exe, &notepad().exe)
+}
+
+pub fn is_hidden(editor: &Editor, hidden: &[PathBuf]) -> bool {
+    hidden.iter().any(|h| same_path(h, &editor.exe))
+}
+
+/// Hides `exe` from the menu, or shows it again.
+pub fn set_hidden(hidden: &mut Vec<PathBuf>, exe: &Path, hide: bool) {
+    hidden.retain(|h| !same_path(h, exe));
+    if hide {
+        hidden.push(exe.to_path_buf());
+    }
 }
 
 /// The editors found, Notepad last, with `chosen` among them if it is still
@@ -264,6 +290,22 @@ mod tests {
         assert_eq!(current(&list, gone), list.first());
         assert_eq!(current(&list, Path::new("")), list.first());
         assert_eq!(current(&list, &notepad().exe), list.last());
+    }
+
+    #[test]
+    fn hidden_editors_leave_the_menu_and_come_back() {
+        let list = vec![named(r"C:\x\Code.exe"), named(r"C:\x\Zed.exe"), notepad()];
+        let mut hidden = Vec::new();
+        set_hidden(&mut hidden, Path::new(r"c:\X\code.exe"), true);
+        set_hidden(&mut hidden, Path::new(r"C:\x\Code.exe"), true);
+        set_hidden(&mut hidden, &notepad().exe, true);
+        assert_eq!(hidden.len(), 2);
+        let left = shown(&list, &hidden);
+        assert_eq!(left, list[1..]);
+        // The hidden one is not used even if it was the chosen one.
+        assert_eq!(current(&left, &list[0].exe), Some(&list[1]));
+        set_hidden(&mut hidden, &list[0].exe, false);
+        assert_eq!(shown(&list, &hidden), list);
     }
 
     #[test]

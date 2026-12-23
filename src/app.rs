@@ -948,6 +948,7 @@ impl QzApp {
         self.prefs.watch_voice = defaults.watch_voice;
         self.set_watch_interval(defaults.watch_interval);
         self.prefs.editor = defaults.editor;
+        self.prefs.hidden_editors = defaults.hidden_editors;
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();

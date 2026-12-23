@@ -348,6 +348,8 @@ pub struct Prefs {
     pub game_configs_open: bool,
     /// The program configs open in (`editor.rs`); empty: the first one found.
     pub editor: PathBuf,
+    /// Programs taken off the menu of editors.
+    pub hidden_editors: Vec<PathBuf>,
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
@@ -410,6 +412,7 @@ impl Default for Prefs {
             sort_reverse: false,
             game_configs_open: false,
             editor: PathBuf::new(),
+            hidden_editors: Vec::new(),
             hide_empty: false,
             hide_full: false,
             hide_password: false,
