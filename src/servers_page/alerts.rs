@@ -83,21 +83,28 @@ pub(super) fn watch_menu(
 struct Occupancy {
     humans: u32,
     // Missing or incomplete player lists can only tell us about net increases.
-    names: Option<Vec<String>>,
+    // Each name with its seconds on the server.
+    names: Option<Vec<(String, f32)>>,
+    at: Instant,
 }
 
+/// How far a player's time on the server may stray from ours between polls.
+const TIME_SLACK: f32 = 3.;
+
 impl Occupancy {
-    fn new(info: &Info, players: Option<&[Player]>) -> Self {
+    fn new(info: &Info, players: Option<&[Player]>, at: Instant) -> Self {
         let humans = info.players.saturating_sub(info.bots);
         let names = players
             .map(|list| {
                 list.iter()
                     .filter(|p| !p.is_bot())
-                    .map(|p| servers::strip_colors(&p.name).trim().to_owned())
+                    .map(|p| (servers::strip_colors(&p.name).trim().to_owned(), p.time))
                     .collect::<Vec<_>>()
             })
-            .filter(|names| names.len() == humans as usize && names.iter().all(|n| !n.is_empty()));
-        Self { humans, names }
+            .filter(|names| {
+                names.len() == humans as usize && names.iter().all(|(n, _)| !n.is_empty())
+            });
+        Self { humans, names, at }
     }
 
     fn alert(&self, before: &Self, rule: WatchRule) -> Option<String> {
@@ -120,17 +127,34 @@ impl Occupancy {
             // Count identical nicknames separately and ignore order and colour.
             let mut remaining = old.iter().collect::<Vec<_>>();
             let mut joined = Vec::new();
-            for name in new {
-                if let Some(i) = remaining.iter().position(|&old| old == name) {
+            for player in new {
+                if let Some(i) = remaining.iter().position(|old| old.0 == player.0) {
                     remaining.swap_remove(i);
                 } else {
-                    joined.push(name.as_str());
+                    joined.push(player);
                 }
             }
+            // A new name whose time goes on from that of a name now gone is
+            // the same player renamed. A server that gives no times, or has
+            // started them anew, leaves it a join.
+            let passed = self.at.duration_since(before.at).as_secs_f32();
+            joined.retain(|(_, time)| {
+                let renamed = remaining.iter().position(|(_, old)| {
+                    *time > TIME_SLACK && (time - (old + passed)).abs() <= TIME_SLACK
+                });
+                if let Some(i) = renamed {
+                    remaining.swap_remove(i);
+                }
+                renamed.is_none()
+            });
             if joined.is_empty() {
                 return None;
             }
-            let names = joined.join(", ");
+            let names = joined
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
             let verb = if joined.len() == 1 {
                 "Зашёл"
             } else {
@@ -149,6 +173,7 @@ struct Sample {
     info: Info,
     ping: u32,
     players: Option<Vec<Player>>,
+    at: Instant,
 }
 
 #[derive(Default)]
@@ -168,7 +193,7 @@ impl Tracker {
         let reported = sample.info.bots;
         sample.info.check_bots(listed.unwrap_or_default());
         self.needs_roster |= sample.info.bots > reported;
-        let current = Occupancy::new(&sample.info, listed);
+        let current = Occupancy::new(&sample.info, listed, sample.at);
         let alert = self
             .previous
             .as_ref()
@@ -191,6 +216,7 @@ fn poll(query: std::net::SocketAddr) -> Result<Sample, String> {
         info,
         ping,
         players,
+        at: Instant::now(),
     })
 }
 
@@ -407,7 +433,32 @@ mod tests {
                     })
                     .collect(),
             ),
+            at: std::time::Instant::now(),
         }
+    }
+
+    #[test]
+    fn a_new_name_is_not_a_join_when_the_time_goes_on() {
+        let start = std::time::Instant::now();
+        let mut tracker = Tracker::default();
+        let mut poll = |after: u64, players: &[(&str, f32)]| {
+            let names: Vec<_> = players.iter().map(|p| p.0).collect();
+            let mut sample = sample(&names);
+            for (player, (_, time)) in sample.players.iter_mut().flatten().zip(players) {
+                player.time = *time;
+            }
+            sample.at = start + std::time::Duration::from_secs(after);
+            tracker.observe(&mut sample, WatchRule::EachJoin)
+        };
+        assert!(poll(0, &[("Sam", 100.), ("Lee", 40.)]).is_none());
+        assert!(poll(15, &[("Sam2", 115.5), ("Lee", 55.)]).is_none());
+        // One renamed, one gone and another in.
+        let alert = poll(30, &[("Sam3", 130.), ("Kim", 8.)]).unwrap();
+        assert!(alert.contains("Kim") && !alert.contains("Sam3"));
+        // The times started anew: nothing to tell by.
+        assert!(poll(45, &[("Sam4", 5.), ("Kim", 5.)]).is_some());
+        // Nobody has gone, so a long time does not make it a rename.
+        assert!(poll(60, &[("Sam4", 20.), ("Kim", 20.), ("Ann", 20.)]).is_some());
     }
 
     #[test]
