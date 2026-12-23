@@ -579,6 +579,41 @@ impl Prefs {
         Some(prefs)
     }
 
+    /// Takes out of the folders and the watches only what cannot be read, so
+    /// that one bad entry does not cost the user the whole list.
+    fn keep_readable_entries(name: &str, value: &mut serde_json::Value) {
+        use serde_json::Value;
+        fn reads<T: serde::de::DeserializeOwned>(value: &Value) -> bool {
+            let good = serde_json::from_value::<T>(value.clone()).is_ok();
+            if !good {
+                log::warn!("settings: an entry is not understood: {value}");
+            }
+            good
+        }
+        match (name, value) {
+            ("server_folders", Value::Array(folders)) => {
+                for folder in folders.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(Value::Array(servers)) = folder.get_mut("servers") {
+                        servers.retain(reads::<SocketAddrV4>);
+                    }
+                    if folder
+                        .get("order")
+                        .is_some_and(|o| !reads::<FolderOrder>(o))
+                    {
+                        folder.remove("order");
+                    }
+                }
+                folders.retain(reads::<ServerFolder>);
+            }
+            ("server_watches", Value::Object(watches)) => {
+                watches.retain(|addr, watch| {
+                    addr.parse::<SocketAddrV4>().is_ok() && reads::<ServerWatch>(watch)
+                });
+            }
+            _ => {}
+        }
+    }
+
     fn parse_fields(text: &str) -> Option<Self> {
         // Notepad of old puts a byte order mark before it.
         let text = text.trim_start_matches('\u{feff}');
@@ -591,6 +626,10 @@ impl Prefs {
         let fields: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).ok()?;
         let readable = fields
             .into_iter()
+            .map(|(name, mut value)| {
+                Self::keep_readable_entries(&name, &mut value);
+                (name, value)
+            })
             .filter(|(name, value)| {
                 let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
                 let good = serde_json::from_value::<Self>(alone.into()).is_ok();
@@ -739,6 +778,41 @@ mod tests {
         assert!(prefs.favorites.is_empty());
         assert!(prefs.server_folders.is_empty());
         assert!(!prefs.server_folders_open);
+    }
+
+    #[test]
+    fn one_unreadable_entry_does_not_cost_the_other_folders_and_watches() {
+        let prefs = Prefs::parse(
+            r#"{
+            "server_folders":[
+                {"name":"a","servers":["127.0.0.1:1","nowhere"],"order":"manual"},
+                {"name":"b","servers":["127.0.0.1:2"],"order":"by_moon"},
+                {"servers":[]},
+                {"name":"c","servers":[],"order":{"column":["ping",true]}}
+            ],
+            "server_watches":{
+                "127.0.0.1:1":{"query_port":1,"rule":"each_join"},
+                "127.0.0.1:2":{"query_port":2,"rule":"full_moon"},
+                "nowhere":{"query_port":3,"rule":"each_join"}
+            }
+        }"#,
+        )
+        .unwrap();
+        let folders: Vec<_> = prefs
+            .server_folders
+            .iter()
+            .map(|f| (f.name.as_str(), f.servers.len(), f.order))
+            .collect();
+        assert_eq!(
+            folders,
+            [
+                ("a", 1, FolderOrder::Manual),
+                ("b", 1, FolderOrder::Inherit),
+                ("c", 0, FolderOrder::Column(SortKey::Ping, true)),
+            ]
+        );
+        let watched: Vec<_> = prefs.server_watches.keys().map(|a| a.port()).collect();
+        assert_eq!(watched, [1]);
     }
 
     #[test]
