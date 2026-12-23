@@ -1403,7 +1403,8 @@ impl QzApp {
             .when(humans == 0 || unreachable, |d| d.opacity(0.62))
             .map(|d| {
                 if let ServerTab::Folder(i) = self.prefs.active_server_tab() {
-                    folders::drag_row(d, i, row, &server, palette, cx)
+                    let manual = self.prefs.server_sort().is_none();
+                    folders::drag_row(d, i, manual, row, &server, palette, cx)
                 } else {
                     d
                 }

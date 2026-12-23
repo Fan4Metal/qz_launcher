@@ -32,6 +32,8 @@ Both the test notification and live server alerts use the same Windows AppUserMo
 
 **`alert_sound.rs`** uses one worker for notifications and previews. Each request replaces any pending one and stops the current sound. Symphonia decodes a bounded Vorbis clip from `baseqz/pak00.pk3` or `pak01.pk3` into a PCM WAVE. `Playing` holds the buffer during asynchronous `PlaySoundW` playback and stops WinMM before releasing it. No game data ships in the launcher. Settings → Notifications previews the same delivery and audio, bypassing the automatic quiet-state check for the preview. Listen plays only the audio.
 
+**`servers_page/folders.rs`** holds the server folders: their list under Servers in the sidebar, the Folders submenu and the reordering of rows. `ServerFolder::servers` is always the manual order. `ServerFolder::order` says what is shown: `Manual`, a column sort of the folder's own, or `Inherit` (settings from before the orders, sorted as the other tabs). Rows move only in `Manual`, by a drag or the menu (`move_server` refuses otherwise): a move under a column sort would overwrite the order arranged by hand.
+
 - `Prefs::scan_at_start` (Settings → Interface → Servers, on by default): off, only the favourites are asked at start, the state stays `Load::Idle` until a refresh of the All tab. A refresh (`refresh_tab`, F5 and the button) follows the tab: All asks Steam, Favourites and Mine only their servers (`ask_directly`, those unanswered in `QzApp::asking`).
 
 ## GPUI traps

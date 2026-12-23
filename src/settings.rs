@@ -247,13 +247,18 @@ impl ServerFolder {
         }
     }
 
-    /// Start with the order the user sees, preserving slots hidden by search.
+    /// Moves a server within the manual order, preserving slots hidden by
+    /// search. Refused under a column sort: it would replace the order
+    /// arranged by hand with the sorted one.
     pub fn move_server(
         &mut self,
         mut visible: Vec<SocketAddrV4>,
         from: SocketAddrV4,
         to: SocketAddrV4,
     ) -> bool {
+        if self.order != FolderOrder::Manual {
+            return false;
+        }
         let (Some(a), Some(b)) = (
             visible.iter().position(|&addr| addr == from),
             visible.iter().position(|&addr| addr == to),
@@ -284,7 +289,6 @@ impl ServerFolder {
         {
             *slot = addr;
         }
-        self.order = FolderOrder::Manual;
         true
     }
 }
@@ -746,9 +750,10 @@ mod tests {
             assert!(folder.add(addr));
         }
         folder.order = FolderOrder::Column(SortKey::Ping, false);
-        assert!(folder.move_server(vec![d, a, c], d, c));
+        assert!(!folder.move_server(vec![d, a, c], d, c));
         assert_eq!(folder.servers, [a, b, c, d]);
-        assert_eq!(folder.order, FolderOrder::Manual);
+        assert_eq!(folder.order, FolderOrder::Column(SortKey::Ping, false));
+        folder.order = FolderOrder::Manual;
         assert!(folder.move_server(vec![a, c, d], d, a));
         assert_eq!(folder.servers, [d, b, a, c]);
         assert!(folder.move_server(vec![d, a, c], d, a));
@@ -761,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_folders_keep_global_sort_until_reordered_then_persist_independently() {
+    fn legacy_folders_keep_global_sort_until_set_to_manual_then_persist_independently() {
         let mut prefs = Prefs::parse(
             r#"{
             "sort":"ping","sort_reverse":true,
@@ -776,6 +781,8 @@ mod tests {
         let (a, b) = (addresses[0], addresses[1]);
         let other = prefs.name_server_folder(None, "new").unwrap();
         prefs.server_folders[other].servers = addresses.clone();
+        assert!(!prefs.server_folders[0].move_server(addresses.clone(), a, b));
+        prefs.server_folders[0].order = FolderOrder::Manual;
         assert!(prefs.server_folders[0].move_server(addresses, a, b));
         let mut prefs = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
         assert_eq!(prefs.server_sort(), None);

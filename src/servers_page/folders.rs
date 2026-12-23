@@ -42,60 +42,67 @@ impl Render for FolderDrag {
     }
 }
 
+/// The grip and the drag of a row in manual order. Under a column sort only
+/// the grip's room is kept, so the cells stay in line with the header.
 pub(super) fn drag_row(
-    div: Stateful<Div>,
+    row_div: Stateful<Div>,
     folder: usize,
+    manual: bool,
     row: usize,
     server: &Server,
     palette: &Palette,
     cx: &Context<QzApp>,
 ) -> Stateful<Div> {
+    if !manual {
+        return row_div.child(div().w(sc(16.)).flex_none());
+    }
     let addr = server.addr;
     let label = server.plain_name();
     let accent = palette.accent;
-    div.child(
-        h_flex()
-            .id(("folder-grip", row))
-            .w(sc(16.))
-            .flex_none()
-            .justify_center()
-            .text_color(palette.ink3)
-            .cursor(CursorStyle::OpenHand)
-            .tooltip(|window, cx| {
-                Tooltip::new(tr!("Drag to reorder", "Перетащите для изменения порядка"))
-                    .build(window, cx)
-            })
-            .child(Icon::new(IconName::GripVertical).size(sc(14.))),
-    )
-    .on_drag(
-        FolderDrag {
-            folder,
-            row,
-            addr,
-            label: if label.is_empty() {
-                addr.to_string()
-            } else {
-                label
+    row_div
+        .child(
+            h_flex()
+                .id(("folder-grip", row))
+                .w(sc(16.))
+                .flex_none()
+                .justify_center()
+                .text_color(palette.ink3)
+                .cursor(CursorStyle::OpenHand)
+                .tooltip(|window, cx| {
+                    Tooltip::new(tr!("Drag to reorder", "Перетащите для изменения порядка"))
+                        .build(window, cx)
+                })
+                .child(Icon::new(IconName::GripVertical).size(sc(14.))),
+        )
+        .on_drag(
+            FolderDrag {
+                folder,
+                row,
+                addr,
+                label: if label.is_empty() {
+                    addr.to_string()
+                } else {
+                    label
+                },
             },
-        },
-        |drag, _, _, cx| cx.new(|_| drag.clone()),
-    )
-    .drag_over::<FolderDrag>(move |style, drag, _, _| {
-        if drag.folder != folder || drag.addr == addr {
-            return style;
-        }
-        let style = style.border_color(accent);
-        if drag.row < row {
-            style.border_b_2()
-        } else {
-            style.border_t_2()
-        }
-    })
-    .on_drop(cx.listener(move |this, drag: &FolderDrag, _, cx| {
-        if drag.folder == folder {
-            this.move_folder_server(folder, drag.addr, addr, cx);
-        }
-    }))
+            |drag, _, _, cx| cx.new(|_| drag.clone()),
+        )
+        .drag_over::<FolderDrag>(move |style, drag, _, _| {
+            if drag.folder != folder || drag.addr == addr {
+                return style;
+            }
+            let style = style.border_color(accent);
+            if drag.row < row {
+                style.border_b_2()
+            } else {
+                style.border_t_2()
+            }
+        })
+        .on_drop(cx.listener(move |this, drag: &FolderDrag, _, cx| {
+            if drag.folder == folder {
+                this.move_folder_server(folder, drag.addr, addr, cx);
+            }
+        }))
 }
 
 pub(super) fn folder_menu(
@@ -111,6 +118,7 @@ pub(super) fn folder_menu(
     let prefs = &this.prefs;
     menu = menu.scrollable(true).max_h(sc(380.));
     if let ServerTab::Folder(i) = prefs.active_server_tab()
+        && prefs.server_sort().is_none()
         && let Some(row) = this
             .shown
             .iter()
