@@ -178,12 +178,14 @@ impl Tracker {
     }
 }
 
+/// A lost datagram must not show the server as unreachable until the next
+/// poll, which may be ten minutes away: each query is repeated once.
 fn poll(query: std::net::SocketAddr) -> Result<Sample, String> {
-    let (info, ping) = a2s::info(query)?;
+    let (info, ping) = a2s::info(query).or_else(|_| a2s::info(query))?;
     let players = if info.players == 0 {
         Some(Vec::new())
     } else {
-        a2s::players(query).ok()
+        a2s::players(query).or_else(|_| a2s::players(query)).ok()
     };
     Ok(Sample {
         info,
@@ -386,7 +388,7 @@ fn watch_task(
 
 #[cfg(test)]
 mod tests {
-    use super::{Info, Player, Sample, Tracker, WatchRule};
+    use super::{Info, Player, Sample, Tracker, WatchRule, poll};
 
     fn sample(names: &[&str]) -> Sample {
         Sample {
@@ -406,6 +408,30 @@ mod tests {
                     .collect(),
             ),
         }
+    }
+
+    #[test]
+    fn a_lost_datagram_is_asked_again() {
+        let socket = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let addr = socket.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut buf = [0; 64];
+            socket.recv_from(&mut buf).unwrap();
+            // Nothing for the first, an empty server for the second.
+            let (_, from) = socket.recv_from(&mut buf).unwrap();
+            let mut answer = vec![0xff, 0xff, 0xff, 0xff, 0x49, 17];
+            answer.extend(b"Test\0campgrounds\0baseq3\0Duel\0");
+            answer.extend([0, 0, 0, 16, 0, b'd', b'w', 0, 0]);
+            answer.extend(b"1\0");
+            socket.send_to(&answer, from).unwrap();
+        });
+        let sample = poll(addr).unwrap();
+        server.join().unwrap();
+        assert_eq!(sample.info.name, "Test");
+        assert_eq!(sample.players.map(|p| p.len()), Some(0));
     }
 
     #[test]
