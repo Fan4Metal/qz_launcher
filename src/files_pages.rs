@@ -1,13 +1,14 @@
 //! The Demos page (the game's demos, played with `+demo`) and the Configs
 //! page (the `.cfg` files of `baseqz` in an editor, run with `+exec`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Editor, Input};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -912,6 +913,149 @@ impl QzApp {
             .into_any_element()
     }
 
+    /// Lists the text editors, once per run.
+    fn ask_editors(&mut self) {
+        if std::mem::replace(&mut self.editors_asked, true) {
+            return;
+        }
+        let tx = self.tx.clone();
+        let chosen = self.prefs.editor.clone();
+        crate::win::on_shell_thread(move || {
+            let _ = tx.send_blocking(Msg::Editors(crate::editor::installed(&chosen)));
+        });
+    }
+
+    /// Opens the config `file` in the program `exe`, at the caret's line.
+    fn open_in_editor(&mut self, exe: &Path, file: &Path, cx: &mut Context<Self>) {
+        let line = self.config_editor.read(cx).cursor_position().line + 1;
+        if let Err(e) = crate::editor::open(exe, file, line) {
+            log::error!("cannot start the editor: {e}");
+            self.notify_error(tr!(
+                format!("The editor did not start: {e}"),
+                format!("Не удалось запустить редактор: {e}")
+            ));
+            cx.notify();
+        }
+    }
+
+    /// Makes `exe` the editor of configs and opens `file` in it.
+    fn choose_editor(&mut self, exe: PathBuf, file: &Path, cx: &mut Context<Self>) {
+        crate::editor::add(&mut self.editors, &exe);
+        self.open_in_editor(&exe, file, cx);
+        self.prefs.editor = exe;
+        self.prefs.save();
+        cx.notify();
+    }
+
+    /// "Other program…" of the editors' menu.
+    fn pick_editor(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr!("Choose", "Выбрать").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let Some(exe) = paths.pop() else { return };
+            this.update(cx, |app, cx| {
+                // The dialog has no filter by type.
+                if exe
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                {
+                    app.choose_editor(exe, &file, cx);
+                } else {
+                    app.notify_error(tr!(
+                        "Choose a program: an .exe file",
+                        "Выберите программу: файл .exe"
+                    ));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The button that opens the config in the editor, with the menu of
+    /// editors beside it.
+    fn render_editor_button(
+        &mut self,
+        file: PathBuf,
+        locked: Option<Locked>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        self.ask_editors();
+        let current = crate::editor::current(&self.editors, &self.prefs.editor).cloned();
+        // Many editors would take an old code page for UTF-8 and spoil its
+        // letters; Notepad does not. The menu still opens it in any.
+        let opens = match locked {
+            Some(Locked::NotUtf8) => Some(crate::editor::notepad()),
+            _ => current.clone(),
+        };
+        let tooltip = match &opens {
+            Some(e) => tr!(
+                format!("Open in {}", e.name),
+                format!("Открыть в программе «{}»", e.name)
+            ),
+            None => tr!("Open in an editor", "Открыть в редакторе").to_owned(),
+        };
+        let editors = self.editors.clone();
+        let weak = cx.entity().downgrade();
+        let path = file.clone();
+        h_flex()
+            .flex_none()
+            .child(
+                Button::new("cfg-editor")
+                    .ghost()
+                    .small()
+                    .icon(IconName::ExternalLink)
+                    .tooltip(tooltip)
+                    .disabled(opens.is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = &opens {
+                            this.open_in_editor(&editor.exe, &path, cx);
+                        }
+                    })),
+            )
+            .child(
+                Button::new("cfg-editors")
+                    .ghost()
+                    .small()
+                    .w(sc(18.))
+                    .icon(IconName::ChevronDown)
+                    .tooltip(tr!("Open with…", "Открыть с помощью…"))
+                    .disabled(editors.is_empty())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for editor in &editors {
+                            let (weak, file, exe) =
+                                (weak.clone(), file.clone(), editor.exe.clone());
+                            menu = menu.item(
+                                PopupMenuItem::new(editor.name.clone())
+                                    .checked(current.as_ref() == Some(editor))
+                                    .on_click(move |_, _, cx| {
+                                        weak.update(cx, |app, cx| {
+                                            app.choose_editor(exe.clone(), &file, cx)
+                                        })
+                                        .ok();
+                                    }),
+                            );
+                        }
+                        let (weak, file) = (weak.clone(), file.clone());
+                        menu.separator().item(
+                            PopupMenuItem::new(tr!("Other program…", "Другая программа…"))
+                                .on_click(move |_, _, cx| {
+                                    weak.update(cx, |app, cx| app.pick_editor(file.clone(), cx))
+                                        .ok();
+                                }),
+                        )
+                    }),
+            )
+    }
+
     fn render_config_preview(
         &mut self,
         entry: Option<Entry>,
@@ -990,8 +1134,8 @@ impl QzApp {
         };
         let lock_text = locked.map(|l| match l {
             Locked::TooLarge => tr!(
-                "Larger than 1 MB: only its start is shown here; edit it in Notepad",
-                "Больше 1 МБ: здесь показано только начало; правьте его в Блокноте"
+                "Larger than 1 MB: only its start is shown here; edit it in another program",
+                "Больше 1 МБ: здесь показано только начало; правьте его в другой программе"
             ),
             Locked::NotUtf8 => tr!(
                 "Not in UTF-8: shown here, but edited in Notepad so that its letters stay as they are",
@@ -1012,7 +1156,7 @@ impl QzApp {
                 .mx(px(4.))
                 .bg(separator_color)
         };
-        let notepad = entry.path.clone();
+        let editor = self.render_editor_button(entry.path.clone(), locked, cx);
         let show = entry.path.clone();
         let duplicate = entry.clone();
         let exec = entry.stem();
@@ -1110,16 +1254,7 @@ impl QzApp {
                                         .tooltip(tr!("Show in Explorer", "Показать в Проводнике"))
                                         .on_click(move |_, _, _| crate::win::show_in_folder(&show)),
                                 )
-                                .child(
-                                    Button::new("cfg-notepad")
-                                        .ghost()
-                                        .small()
-                                        .icon(IconName::ExternalLink)
-                                        .tooltip(tr!("Open in Notepad", "Открыть в Блокноте"))
-                                        .on_click(move |_, _, _| {
-                                            crate::win::open_in_notepad(&notepad);
-                                        }),
-                                )
+                                .child(editor)
                                 // Three groups apart: the file, its history,
                                 // editing and starting.
                                 .child(separator())

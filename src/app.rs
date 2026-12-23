@@ -66,6 +66,8 @@ pub enum Msg {
     Demos(Vec<Entry>),
     /// The configs, and those autoexec.cfg runs (see `files::startup_chain`).
     Configs(Vec<Entry>, HashMap<String, String>),
+    /// The text editors installed (`editor.rs`).
+    Editors(Vec<crate::editor::Editor>),
     ConfigText(u64, PathBuf, Result<ConfigText, String>),
     /// The launcher's own update (`self_update.rs`).
     Launcher(self_update::Event),
@@ -184,6 +186,10 @@ pub struct QzApp {
     pub config_editing: bool,
     /// The config's history, shown in place of the editor.
     pub config_history: Option<crate::config_history::HistoryView>,
+    /// The text editors a config can be opened in; empty until listed,
+    /// once per run, when the first config is shown.
+    pub editors: Vec<crate::editor::Editor>,
+    pub editors_asked: bool,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -247,7 +253,7 @@ impl QzApp {
             }
         }));
 
-        // Back from another program, such as the Notepad a config was opened
+        // Back from another program, such as the editor a config was opened
         // in: the files may have changed.
         subscriptions.push(cx.observe_window_activation(window, |this, window, _| {
             if window.is_window_active() && matches!(this.prefs.page, Page::Demos | Page::Configs) {
@@ -433,6 +439,8 @@ impl QzApp {
             config_dirty: false,
             config_editing: false,
             config_history: None,
+            editors: Vec::new(),
+            editors_asked: false,
             _subscriptions: subscriptions,
         };
 
@@ -559,6 +567,7 @@ impl QzApp {
                         self.selected_demo = None;
                     }
                 }
+                Msg::Editors(list) => self.editors = list,
                 Msg::Configs(mut list, startup) => {
                     *self.config_names.borrow_mut() = list.iter().map(|c| c.name.clone()).collect();
                     // An edited config whose file is gone stays with its
@@ -938,6 +947,7 @@ impl QzApp {
         self.prefs.watch_sound = defaults.watch_sound;
         self.prefs.watch_voice = defaults.watch_voice;
         self.set_watch_interval(defaults.watch_interval);
+        self.prefs.editor = defaults.editor;
         self.prefs.experimental = defaults.experimental;
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();

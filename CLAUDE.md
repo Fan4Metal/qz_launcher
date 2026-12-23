@@ -13,7 +13,7 @@ Names: "Quake Zero Launcher" in full where there is room (`FULL_NAME`: the windo
 - `docs/dev/architecture.md`: every module, what it does and why, the formats and the traps. Read a module's entry before changing it; update the entry with the change.
 - `docs/dev/testing.md`: the rarer commands (ignored tests, command line modes, rebuilding the assets) and how the README screenshot is made.
 
-Map: `main.rs` (keys, window, CLI modes), `app.rs` (`QzApp`, all state), the pages `servers_page.rs`, `updates_page.rs`, `files_pages.rs`; servers: `steam.rs`, `a2s.rs`, `servers.rs`, `geo.rs`, `flags.rs`; own servers and RCON: `console.rs`, `my_servers.rs`, `server_form.rs`, `player_menu.rs`, `rcon/`; updates: `releases.rs`, `update.rs` (the game), `self_update.rs` (the launcher); the game and its files: `game.rs`, `files.rs`; configs: `cvars.rs`, `config_editor.rs`, `history.rs`, `config_history.rs`; `settings.rs`, `settings_view.rs`, `i18n.rs` (`tr!`), `scheme.rs`, `theme.rs`, `about.rs`, `licenses.rs`, `icon.rs`, `win.rs`.
+Map: `main.rs` (keys, window, CLI modes), `app.rs` (`QzApp`, all state), the pages `servers_page.rs`, `updates_page.rs`, `files_pages.rs`; servers: `steam.rs`, `a2s.rs`, `servers.rs`, `geo.rs`, `flags.rs`; own servers and RCON: `console.rs`, `my_servers.rs`, `server_form.rs`, `player_menu.rs`, `rcon/`; updates: `releases.rs`, `update.rs` (the game), `self_update.rs` (the launcher); the game and its files: `game.rs`, `files.rs`; configs: `cvars.rs`, `config_editor.rs`, `editor.rs` (external editors), `history.rs`, `config_history.rs`; `settings.rs`, `settings_view.rs`, `i18n.rs` (`tr!`), `scheme.rs`, `theme.rs`, `about.rs`, `licenses.rs`, `icon.rs`, `win.rs`.
 
 ## Commands
 

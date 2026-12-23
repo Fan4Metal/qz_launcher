@@ -346,6 +346,8 @@ pub struct Prefs {
     pub sort_reverse: bool,
     /// The Configs page shows the configs the game writes (qzconfig.cfg…).
     pub game_configs_open: bool,
+    /// The program configs open in (`editor.rs`); empty: the first one found.
+    pub editor: PathBuf,
     pub hide_empty: bool,
     pub hide_full: bool,
     pub hide_password: bool,
@@ -407,6 +409,7 @@ impl Default for Prefs {
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
+            editor: PathBuf::new(),
             hide_empty: false,
             hide_full: false,
             hide_password: false,

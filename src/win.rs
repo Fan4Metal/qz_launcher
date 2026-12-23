@@ -80,7 +80,7 @@ pub fn attach_parent_console() {
 /// it. The Shell's calls take messages off the calling thread's queue while
 /// they wait; on the main thread, inside a click, that ran GPUI's own tasks
 /// (the caret's blinking) with the app already borrowed, and it panicked.
-fn on_shell_thread(call: impl FnOnce() + Send + 'static) {
+pub fn on_shell_thread(call: impl FnOnce() + Send + 'static) {
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
     };
@@ -126,15 +126,6 @@ fn shell_execute(target: &OsStr) {
             result as isize
         );
     }
-}
-
-/// Open `file` in Notepad (a config has no program of its own: `.cfg` is
-/// often unassociated).
-pub fn open_in_notepad(file: &Path) -> bool {
-    std::process::Command::new("notepad.exe")
-        .arg(file)
-        .spawn()
-        .is_ok()
 }
 
 /// An Explorer window on the folder of `path` with `path` selected, without

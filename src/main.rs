@@ -16,6 +16,7 @@ mod config_editor;
 mod config_history;
 mod console;
 mod cvars;
+mod editor;
 mod files;
 mod files_pages;
 mod flags;
