@@ -84,13 +84,20 @@ impl Server {
         strip_colors(&self.name)
     }
 
+    fn instagib_base(&self) -> Mode {
+        let game = self.game.to_ascii_lowercase();
+        let base = game.replace("instagib", "").replace("insta", "");
+        match base.trim() {
+            "ca" => Mode::ClanArena,
+            name => Mode::detect(name, ""),
+        }
+    }
+
     /// The mode has rounds (see `Mode::has_rounds`): InstaGib by the mode
     /// it is played in.
     pub fn has_rounds(&self) -> bool {
         match self.mode() {
-            Mode::InstaGib => {
-                Mode::detect(&self.game.to_ascii_lowercase().replace("insta", ""), "").has_rounds()
-            }
+            Mode::InstaGib => self.instagib_base().has_rounds(),
             mode => mode.has_rounds(),
         }
     }
@@ -207,7 +214,7 @@ impl Mode {
             Mode::CaptureTheFlag => "CTF",
             Mode::FreezeTag => "FT",
             Mode::Race => "Race",
-            Mode::InstaGib => "iCTF/iCA",
+            Mode::InstaGib => self.label(),
             Mode::Domination => "DOM",
             Mode::AttackDefend => "A&D",
             Mode::OneFlag => "1FCTF",
@@ -341,7 +348,7 @@ fn country_key(server: &Server) -> (bool, Option<Country>) {
 /// What the list shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filter {
-    /// Words looked for in the name, the map, the address and the country.
+    /// Words looked for in the name, map, address, mode and country.
     pub search: String,
     /// The modes shown; empty shows all.
     pub modes: Vec<Mode>,
@@ -386,17 +393,25 @@ impl Filter {
         if search.is_empty() {
             return true;
         }
-        let hay = format!(
+        let mode = server.mode();
+        let mut hay = format!(
             "{} {} {} {} {}",
             server.plain_name().to_lowercase(),
             server.map,
             server.addr,
-            server.mode().short().to_lowercase(),
+            mode.short().to_lowercase(),
             server
                 .country()
                 .map(|c| c.name().to_lowercase())
                 .unwrap_or_default()
         );
+        if mode == Mode::InstaGib {
+            let base = server.instagib_base();
+            if base != Mode::Other {
+                hay.push_str(" i");
+                hay.push_str(&base.short().to_ascii_lowercase());
+            }
+        }
         search.split_whitespace().all(|word| hay.contains(word))
     }
 }
@@ -513,6 +528,31 @@ mod tests {
         sort(&mut list, SortKey::Name, true);
         let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn instagib_groups_variants_but_search_distinguishes_them() {
+        let mut s = server("Arena", 3, Some(30));
+        let mut filter = Filter {
+            modes: vec![Mode::InstaGib],
+            ..Filter::default()
+        };
+        for (game, tags, alias) in [
+            ("InstaGib Free For All", "", "iFFA"),
+            ("InstaGib FFA", "", "iFFA"),
+            ("Clan Arena", "ca,instagib", "iCA"),
+            ("InstaGib Capture The Flag", "", "iCTF"),
+        ] {
+            s.game = game.into();
+            s.tags = tags.into();
+            assert_eq!(s.mode().short(), "InstaGib");
+            filter.search = "InstaGib".into();
+            assert!(filter.accepts(&s));
+            for query in ["iFFA", "iCA", "iCTF"] {
+                filter.search = query.into();
+                assert_eq!(filter.accepts(&s), query == alias, "{game} / {query}");
+            }
+        }
     }
 
     #[test]
