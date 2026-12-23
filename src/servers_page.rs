@@ -1600,7 +1600,7 @@ impl QzApp {
                     "Нажмите правой кнопкой на сервер и выберите «Папки» или введите адрес в поле поиска и нажмите +."
                 ).into(),
             ),
-            (_, ServerTab::Folder(_)) if self.asking_shown() > 0 => (
+            (_, ServerTab::Folder(_) | ServerTab::Favorites) if self.asking_shown() > 0 => (
                 tr!("Loading servers…", "Загрузка серверов…"), String::new(),
             ),
             (_, ServerTab::Mine) if !no_match => (
@@ -1611,7 +1611,7 @@ impl QzApp {
                 )
                 .into(),
             ),
-            (_, ServerTab::Favorites) => (
+            (_, ServerTab::Favorites) if self.favorites.is_empty() => (
                 tr!("No favourites yet", "Избранного пока нет"),
                 tr!(
                     "Mark servers with the star, or type an address in the search box and press +",
