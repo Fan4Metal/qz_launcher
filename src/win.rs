@@ -5,7 +5,7 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// GPUI registers the display name for Windows toasts. Portable copies
 /// have no installer to supply IconUri. Keep an installed icon if present.
@@ -417,6 +417,73 @@ pub fn exe_in_use(exe: &Path) -> bool {
             .write(true)
             .open(exe)
             .is_err_and(|e| e.raw_os_error() == Some(32))
+}
+
+/// Shows the window of the program running from one of `exes`, restored if
+/// minimized; false when there is none. Call it off the UI thread.
+pub fn bring_to_front(exes: &[PathBuf]) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
+    };
+
+    fn program(pid: u32) -> Option<PathBuf> {
+        let mut path = vec![0u16; 1024];
+        let mut len = path.len() as u32;
+        let ok = unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len);
+            CloseHandle(process);
+            ok
+        };
+        (ok != 0).then(|| PathBuf::from(String::from_utf16_lossy(&path[..len as usize])))
+    }
+
+    struct Search {
+        exes: Vec<PathBuf>,
+        found: HWND,
+    }
+    unsafe extern "system" fn each(window: HWND, search: LPARAM) -> windows_sys::core::BOOL {
+        let search = unsafe { &mut *(search as *mut Search) };
+        let mut pid = 0;
+        unsafe {
+            if IsWindowVisible(window) == 0 || !GetWindow(window, GW_OWNER).is_null() {
+                return 1;
+            }
+            GetWindowThreadProcessId(window, &mut pid);
+        }
+        let ours = program(pid)
+            .and_then(|exe| exe.canonicalize().ok())
+            .is_some_and(|exe| search.exes.contains(&exe));
+        if ours {
+            search.found = window;
+        }
+        // Zero ends the search.
+        !ours as i32
+    }
+
+    let mut search = Search {
+        exes: exes.iter().filter_map(|e| e.canonicalize().ok()).collect(),
+        found: std::ptr::null_mut(),
+    };
+    unsafe {
+        EnumWindows(Some(each), &raw mut search as LPARAM);
+        if search.found.is_null() {
+            return false;
+        }
+        if IsIconic(search.found) != 0 {
+            ShowWindowAsync(search.found, SW_RESTORE);
+        }
+        SetForegroundWindow(search.found);
+    }
+    true
 }
 
 /// The last error of a WinHTTP call.

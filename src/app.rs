@@ -28,7 +28,7 @@ use crate::a2s;
 use crate::about::AboutView;
 use crate::failure::Failure;
 use crate::files::{ConfigText, Entry};
-use crate::game::{self, Install};
+use crate::game::{self, Install, Joined};
 use crate::i18n::{Lang, LangChoice};
 use crate::rcon;
 use crate::releases::{self, Release};
@@ -77,6 +77,8 @@ pub enum Msg {
     History(PathBuf, Result<Vec<crate::config_history::Loaded>, String>),
     /// The game started here has quit, its configs copied into the history.
     GameExited,
+    /// What became of a server handed to the running game.
+    Joined(SocketAddrV4, std::io::Result<Joined>),
     /// A demo or a config went to the Recycle Bin, or could not.
     Recycled(Result<(), String>),
 }
@@ -636,6 +638,7 @@ impl QzApp {
                 // The game may have rewritten the config shown, which the scan
                 // reads again.
                 Msg::GameExited => self.scan_files(),
+                Msg::Joined(server, result) => self.take_joined(server, result, cx),
                 Msg::Recycled(result) => {
                     if let Err(e) = result {
                         self.notify_error(tr!(
@@ -741,12 +744,70 @@ impl QzApp {
         match self.prefs.game_client {
             GameClient::QuakeLive => crate::win::shell_open(steam::launch_uri(server)),
             GameClient::QuakeZero => {
+                if self.play_in_running_game(server, cx) {
+                    return;
+                }
                 let args = match server {
                     Some(addr) => vec!["+connect".into(), addr.to_string()],
                     None => Vec::new(),
                 };
                 self.start_game(args, false, cx);
             }
+        }
+    }
+
+    /// With the game running already, shows it, connecting to `server`
+    /// without a restart; false when it does not run.
+    fn play_in_running_game(
+        &mut self,
+        server: Option<SocketAddrV4>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(install) = self.install.clone().filter(Install::running) else {
+            return false;
+        };
+        if server.is_some() {
+            self.notify_info(tr!(
+                "The running game switches to the server",
+                "Запущенная игра переходит на сервер"
+            ));
+        }
+        self.work(move |tx| {
+            // Shown at once: the click lets the launcher give the focus away.
+            install.show();
+            if let Some(server) = server {
+                // Longer than a map takes to load.
+                let result = install.join(server, std::time::Duration::from_secs(20));
+                log::info!("{server} for the running game: {result:?}");
+                let _ = tx.send_blocking(Msg::Joined(server, result));
+            }
+        });
+        cx.notify();
+        true
+    }
+
+    fn take_joined(
+        &mut self,
+        server: SocketAddrV4,
+        result: std::io::Result<Joined>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(Joined::Taken | Joined::Replaced) => {}
+            // It was closing as the server was chosen.
+            Ok(Joined::Quit) => self.play(Some(server), cx),
+            Ok(Joined::Unanswered) => self.notify_error(tr!(
+                format!(
+                    "The running game did not take the server {server}. Close it and connect again"
+                ),
+                format!(
+                    "Запущенная игра не приняла сервер {server}. Закройте её и подключитесь снова"
+                )
+            )),
+            Err(e) => self.notify_error(tr!(
+                format!("The server could not be handed to the running game: {e}"),
+                format!("Не удалось передать сервер запущенной игре: {e}")
+            )),
         }
     }
 

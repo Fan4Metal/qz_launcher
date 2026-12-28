@@ -18,6 +18,22 @@ pub const BASE: &str = "baseqz";
 const LAUNCHER_TOML: &str = "launcher.toml";
 /// Tells the game it was started by a launcher (see `Install::launch`).
 const LAUNCHER_ENV: &str = "QUAKEZERO_LAUNCHER";
+/// The file in the game's folder a running game takes a server from (see
+/// `Install::join`), and the variable that names it.
+const JOIN_FILE: &str = "quakezero-join.txt";
+const JOIN_ENV: &str = "QUAKEZERO_JOIN";
+
+/// What became of a server handed to the running game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Joined {
+    Taken,
+    /// Another server was handed over before the game took this one.
+    Replaced,
+    /// The game quit without taking it.
+    Quit,
+    /// The game runs but did not take it in time.
+    Unanswered,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
@@ -59,9 +75,49 @@ impl Install {
 
     /// Whether the game runs now (its exe is locked).
     pub fn running(&self) -> bool {
-        [EXE, EXE_VULKAN]
-            .iter()
-            .any(|name| crate::win::exe_in_use(&self.dir.join("bin").join(name)))
+        self.exes().iter().any(|exe| crate::win::exe_in_use(exe))
+    }
+
+    fn exes(&self) -> [PathBuf; 2] {
+        [EXE, EXE_VULKAN].map(|name| self.dir.join("bin").join(name))
+    }
+
+    /// Brings the running game's window to the front; not on the UI thread.
+    pub fn show(&self) -> bool {
+        crate::win::bring_to_front(&self.exes())
+    }
+
+    /// Makes the running game connect to `server`: four times a second it
+    /// looks for a file with an address (`CL_LauncherJoinFrame`), removes it
+    /// and connects, whoever started the game. Returns when it has, or after
+    /// `wait`: a game loading a map does not look. Not on the UI thread.
+    pub fn join(
+        &self,
+        server: std::net::SocketAddrV4,
+        wait: std::time::Duration,
+    ) -> std::io::Result<Joined> {
+        let (file, address) = (self.dir.join(JOIN_FILE), server.to_string());
+        crate::files::replace_file(&file, address.as_bytes())?;
+        let until = std::time::Instant::now() + wait;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            match std::fs::read(&file) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Joined::Taken),
+                Ok(text) if text != address.as_bytes() => return Ok(Joined::Replaced),
+                // Also unreadable for a moment, as the game removes it.
+                _ => {}
+            }
+            let running = self.running();
+            if !running || std::time::Instant::now() >= until {
+                // Not left for the next game, which would connect by itself.
+                // Gone already: taken at the last moment.
+                return Ok(match std::fs::remove_file(&file) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Joined::Taken,
+                    _ if running => Joined::Unanswered,
+                    _ => Joined::Quit,
+                });
+            }
+        }
     }
 
     /// Whether the Quake Live data the game needs is there.
@@ -136,6 +192,10 @@ impl Install {
         // sets it the same way ("return" would bring that launcher back
         // when the game quits).
         command.env(LAUNCHER_ENV, "1");
+        // By name the game takes the file however old it is.
+        let join = self.dir.join(JOIN_FILE);
+        let _ = std::fs::remove_file(&join);
+        command.env(JOIN_ENV, join);
         command.args(split_args(extra));
         command.args(args);
         log::info!("launch {} {:?}", exe.display(), args);
@@ -349,6 +409,111 @@ mod tests {
         );
         assert_eq!(install.official_favorites(), ["1.2.3.4:27960"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An installation whose game "runs": its exe held as Windows holds a
+    /// running program's.
+    fn running_game(name: &str) -> (Install, std::fs::File) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("qz_launcher_join_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let exe = dir.join("bin").join(EXE);
+        std::fs::write(&exe, b"game").unwrap();
+        const FILE_SHARE_READ: u32 = 1;
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&exe)
+            .unwrap();
+        let install = Install { dir };
+        assert!(install.running());
+        (install, held)
+    }
+
+    const SOON: std::time::Duration = std::time::Duration::from_millis(400);
+
+    #[test]
+    fn a_running_game_takes_the_server() {
+        let (install, _held) = running_game("taken");
+        let file = install.dir.join(JOIN_FILE);
+        let game = std::thread::spawn(move || {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&file)
+                    && std::fs::remove_file(&file).is_ok()
+                {
+                    return text;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
+        let server = "127.0.0.1:27960".parse().unwrap();
+        let wait = std::time::Duration::from_secs(10);
+        assert_eq!(install.join(server, wait).unwrap(), Joined::Taken);
+        assert_eq!(game.join().unwrap(), "127.0.0.1:27960");
+        let _ = std::fs::remove_dir_all(&install.dir);
+    }
+
+    #[test]
+    fn a_server_not_taken_is_not_left_for_the_next_game() {
+        let (install, held) = running_game("left");
+        let server = "127.0.0.1:27960".parse().unwrap();
+        assert_eq!(install.join(server, SOON).unwrap(), Joined::Unanswered);
+        assert!(!install.dir.join(JOIN_FILE).exists());
+        drop(held);
+        assert_eq!(install.join(server, SOON).unwrap(), Joined::Quit);
+        assert!(!install.dir.join(JOIN_FILE).exists());
+        let _ = std::fs::remove_dir_all(&install.dir);
+    }
+
+    #[test]
+    fn a_later_server_goes_before_an_earlier_one() {
+        let (install, _held) = running_game("later");
+        let first = install.clone();
+        let wait = std::time::Duration::from_secs(10);
+        let waiting =
+            std::thread::spawn(move || first.join("127.0.0.1:1".parse().unwrap(), wait).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let second = install.join("127.0.0.1:2".parse().unwrap(), SOON).unwrap();
+        assert_eq!(second, Joined::Unanswered);
+        assert_eq!(waiting.join().unwrap(), Joined::Replaced);
+        let _ = std::fs::remove_dir_all(&install.dir);
+    }
+
+    /// The real game of the folder in `QZ_TEST_GAME` (a copy, not the one
+    /// played: it writes its configs), started in a small window and sent to
+    /// a socket of this test, which gets its request for a connection.
+    #[test]
+    #[ignore]
+    fn the_real_game_switches_its_server() {
+        let dir = std::env::var_os("QZ_TEST_GAME").expect("QZ_TEST_GAME");
+        let install = Install::at(PathBuf::from(dir)).unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let std::net::SocketAddr::V4(server) = socket.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let wait = std::time::Duration::from_secs(25);
+        socket.set_read_timeout(Some(wait)).unwrap();
+        // Left by a game that was killed, as this one is: the next asks about
+        // the safe mode.
+        let _ = std::fs::remove_file(install.base().join("profile.pid"));
+        let extra = "+set r_fullscreen 0 +set r_mode 3 +set s_volume 0 +set s_musicvolume 0";
+        let mut game = install.launch(Renderer::Vulkan, &[], extra).unwrap();
+        let shown = (0..150).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            install.show()
+        });
+        let joined = install.join(server, wait);
+        let mut packet = [0u8; 4096];
+        let received = socket.recv(&mut packet);
+        let _ = game.kill();
+        let _ = game.wait();
+        assert!(shown, "no window");
+        assert_eq!(joined.unwrap(), Joined::Taken);
+        let text = String::from_utf8_lossy(&packet[..received.unwrap()]).into_owned();
+        println!("{:?}", text.chars().take(40).collect::<String>());
+        assert!(text.contains("getchallenge"), "{text:?}");
     }
 
     #[test]
