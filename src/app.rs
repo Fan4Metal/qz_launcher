@@ -26,6 +26,7 @@ use gpui_kit::*;
 
 use crate::a2s;
 use crate::about::AboutView;
+use crate::failure::Failure;
 use crate::files::{ConfigText, Entry};
 use crate::game::{self, Install};
 use crate::i18n::{Lang, LangChoice};
@@ -164,6 +165,9 @@ pub struct QzApp {
     pub notes: HashMap<(String, Lang), Result<String, String>>,
     pub notes_loading: HashSet<(String, Lang)>,
     pub update: Option<UpdateTask>,
+    /// Why the last installation failed (of that version, or of the data
+    /// alone), shown on the Updates page until closed or repeated.
+    pub update_failed: Option<(Option<String>, Failure)>,
     /// The launcher's own update.
     pub launcher: self_update::Updates,
 
@@ -436,6 +440,7 @@ impl QzApp {
             notes: HashMap::new(),
             notes_loading: HashSet::new(),
             update: None,
+            update_failed: None,
             launcher: self_update::Updates::new(),
             demos: Vec::new(),
             demo_search,
@@ -670,6 +675,7 @@ impl QzApp {
     pub fn set_install(&mut self, install: Install, cx: &mut Context<Self>) {
         self.prefs.game_dir = install.dir.display().to_string();
         self.prefs.save();
+        self.update_failed = None;
         self.install = Some(install);
         self.game_found(cx);
     }
@@ -832,6 +838,7 @@ impl QzApp {
         self.prefs.save();
         self.install = Some(Install { dir });
         self.installed_version = None;
+        self.update_failed = None;
         // The previous folder's demos and configs go.
         self.scan_files();
     }

@@ -70,7 +70,7 @@ impl Install {
         base.join(crate::game_data::PAK).is_file() || base.join("pak00.pk3.link").is_file()
     }
 
-    fn toml_file(&self) -> PathBuf {
+    pub fn toml_file(&self) -> PathBuf {
         self.base().join(LAUNCHER_TOML)
     }
 

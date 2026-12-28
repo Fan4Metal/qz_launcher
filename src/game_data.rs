@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::failure::Failure;
 use crate::game::Install;
 
 pub const PAK: &str = "pak00.pk3";
@@ -26,7 +27,7 @@ pub enum Outcome {
     /// No Steam library has Quake Live (or not all of it yet).
     NotFound,
     Cancelled,
-    Failed(String),
+    Failed(Failure),
 }
 
 /// Puts `pak00.pk3` into `install` when it is missing. `sink` gets the bytes
@@ -110,7 +111,7 @@ fn connect_from(
     sink: &dyn Fn(u64, u64),
 ) -> Outcome {
     if let Err(e) = std::fs::create_dir_all(base) {
-        return Outcome::Failed(e.to_string());
+        return Outcome::Failed(Failure::io(what(), base, &e));
     }
     let target = base.join(PAK);
     match std::fs::hard_link(source, &target) {
@@ -121,7 +122,7 @@ fn connect_from(
     let fresh = base.join(format!("{PAK}.{}", crate::update::FRESH));
     let copied = copy(source, &fresh, cancel, sink).and_then(|whole| {
         if whole {
-            std::fs::rename(&fresh, &target)?;
+            std::fs::rename(&fresh, &target).map_err(|e| Failure::io(what(), &target, &e))?;
         }
         Ok(whole)
     });
@@ -131,8 +132,16 @@ fn connect_from(
     match copied {
         Ok(true) => Outcome::Copied,
         Ok(false) => Outcome::Cancelled,
-        Err(e) => Outcome::Failed(e.to_string()),
+        Err(e) => Outcome::Failed(e.detail("from", source.display())),
     }
+}
+
+/// What failed, for a `Failure`.
+fn what() -> &'static str {
+    tr!(
+        "pak00.pk3 of Quake Live could not be copied",
+        "Не удалось скопировать pak00.pk3 из Quake Live"
+    )
 }
 
 /// Copies `source` as `target`; false when it was cancelled.
@@ -141,10 +150,12 @@ fn copy(
     target: &Path,
     cancel: &AtomicBool,
     sink: &dyn Fn(u64, u64),
-) -> std::io::Result<bool> {
-    let mut from = std::fs::File::open(source)?;
-    let total = from.metadata()?.len();
-    let mut to = std::fs::File::create(target)?;
+) -> Result<bool, Failure> {
+    let unread = |e: std::io::Error| Failure::io(what(), source, &e);
+    let unwritten = |e: std::io::Error| Failure::io(what(), target, &e);
+    let mut from = std::fs::File::open(source).map_err(unread)?;
+    let total = from.metadata().map_err(unread)?.len();
+    let mut to = std::fs::File::create(target).map_err(unwritten)?;
     let mut buf = vec![0u8; 1 << 20];
     let (mut done, mut reported) = (0u64, 0u64);
     sink(0, total);
@@ -152,11 +163,12 @@ fn copy(
         if cancel.load(Ordering::Relaxed) {
             return Ok(false);
         }
-        let n = from.read(&mut buf)?;
+        let copied = |f: Failure| f.detail("copied", format!("{done} of {total} bytes"));
+        let n = from.read(&mut buf).map_err(|e| copied(unread(e)))?;
         if n == 0 {
             break;
         }
-        to.write_all(&buf[..n])?;
+        to.write_all(&buf[..n]).map_err(|e| copied(unwritten(e)))?;
         done += n as u64;
         // About every 1 % (and the end), not for each piece.
         if done - reported >= total / 100 || done == total {
@@ -165,7 +177,7 @@ fn copy(
         }
     }
     if done != total {
-        return Err(std::io::ErrorKind::UnexpectedEof.into());
+        return Err(unread(std::io::ErrorKind::UnexpectedEof.into()));
     }
     Ok(true)
 }

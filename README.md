@@ -111,6 +111,8 @@ The **Updates** page lists the releases of [foressssst/quakezero](https://github
 
 Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
 
+When a download or an installation fails, the page tells what could not be done, why and what to try, with the address, the file and the error code; **Copy** takes the whole message, **Try again** repeats the installation.
+
 <details><summary>Limits</summary>
 
 - The releases before 4.0 have no build of this layout and are not installable from the launcher.

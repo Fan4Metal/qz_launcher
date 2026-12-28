@@ -16,8 +16,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, UpdateTask};
+use crate::failure::Failure;
 use crate::game_data::Outcome;
 use crate::releases::{self, Release};
+use crate::settings::Page;
 use crate::theme::{Palette, sc};
 use crate::update::{self, Progress};
 
@@ -137,6 +139,7 @@ impl QzApp {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        self.update_failed = None;
         self.update = Some(UpdateTask {
             version: Some(version.clone()),
             asked: true,
@@ -158,6 +161,7 @@ impl QzApp {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
+        self.update_failed = None;
         self.update = Some(UpdateTask {
             version: None,
             asked,
@@ -184,16 +188,123 @@ impl QzApp {
                 "Quake Live was not found in the Steam libraries: install it in Steam, or copy its pak00.pk3 into baseqz yourself",
                 "Quake Live не найдена в библиотеках Steam: установите её в Steam или сами скопируйте её pak00.pk3 в baseqz"
             )),
-            Outcome::Failed(e) => self.notify_error(tr!(
-                format!("pak00.pk3 of Quake Live could not be copied: {e}"),
-                format!("Не удалось скопировать pak00.pk3 из Quake Live: {e}")
-            )),
+            Outcome::Failed(e) => self.fail(None, e.clone()),
             Outcome::Cancelled => self.notify_info(tr!(
                 "Copying pak00.pk3 was cancelled",
                 "Копирование pak00.pk3 отменено"
             )),
             Outcome::Present | Outcome::NotFound => {}
         }
+    }
+
+    /// Shows why an installation failed on the Updates page, and in the
+    /// corner of the window when another page is open.
+    fn fail(&mut self, version: Option<String>, failure: Failure) {
+        if self.prefs.page != Page::Updates {
+            let (what, cause) = (&failure.what, &failure.cause);
+            self.notify_error(tr!(
+                format!("{what}: {cause}. See the Updates page for the details"),
+                format!("{what}: {cause}. Подробности — на странице «Обновления»")
+            ));
+        }
+        self.update_failed = Some((version, failure));
+    }
+
+    fn retry_update(&mut self, cx: &mut Context<Self>) {
+        match self.update_failed.clone() {
+            Some((Some(version), _)) => self.start_update(version, cx),
+            Some((None, _)) => self.connect_data(true, cx),
+            None => {}
+        }
+    }
+
+    /// The last failure: what, why, what to try, the technical details.
+    fn render_failure(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (_, failure) = self.update_failed.as_ref()?;
+        let report = failure.report();
+        Some(
+            v_flex()
+                .flex_none()
+                .w_full()
+                .p_4()
+                .gap_2()
+                .rounded(px(10.))
+                .bg(palette.layer)
+                .border_1()
+                .border_color(palette.bad)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .text_color(palette.bad)
+                        .child(Icon::new(IconName::CircleX).size(px(18.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(failure.what.clone()),
+                        ),
+                )
+                .child(div().text_sm().child(tr!(
+                    format!("Cause: {}", failure.cause),
+                    format!("Причина: {}", failure.cause)
+                )))
+                .children(
+                    failure
+                        .hint
+                        .clone()
+                        .map(|hint| div().text_sm().text_color(palette.ink2).child(hint)),
+                )
+                .child(
+                    v_flex().text_xs().text_color(palette.ink3).children(
+                        failure
+                            .details
+                            .iter()
+                            .map(|line| div().w_full().child(line.clone())),
+                    ),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("retry-update")
+                                .small()
+                                .primary()
+                                .icon(IconName::RefreshCw)
+                                .label(tr!("Try again", "Повторить"))
+                                .on_click(cx.listener(|this, _, _, cx| this.retry_update(cx))),
+                        )
+                        .child(
+                            Button::new("copy-failure")
+                                .small()
+                                .outline()
+                                .icon(IconName::Copy)
+                                .label(tr!("Copy", "Скопировать"))
+                                .tooltip(tr!(
+                                    "Copy the message with its details",
+                                    "Скопировать сообщение с подробностями"
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        report.clone(),
+                                    ));
+                                    this.notify_info(tr!("Copied", "Скопировано"));
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("close-failure")
+                                .small()
+                                .ghost()
+                                .label(tr!("Close", "Закрыть"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.update_failed = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     fn cancel_update(&mut self, cx: &mut Context<Self>) {
@@ -218,11 +329,8 @@ impl QzApp {
                 self.tell_data(data, asked);
             }
             Progress::Failed(e) => {
-                self.update = None;
-                self.notify_error(tr!(
-                    format!("The update failed: {e}"),
-                    format!("Обновление не удалось: {e}")
-                ));
+                let version = self.update.take().and_then(|t| t.version);
+                self.fail(version, e.clone());
             }
             Progress::Cancelled => {
                 self.update = None;
@@ -248,7 +356,15 @@ impl QzApp {
             .size_full()
             .gap_3()
             .child(self.render_release_list(palette, cx))
-            .child(self.render_release_notes(palette, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_3()
+                    .children(self.render_failure(palette, cx))
+                    .child(self.render_release_notes(palette, cx)),
+            )
     }
 
     /// The update task's progress: a bar and what is being done.

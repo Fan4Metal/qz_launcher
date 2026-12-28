@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::failure::Failure;
 use crate::game::Install;
 use crate::game_data;
 use crate::releases::{self, ZIP_NAME};
@@ -47,7 +48,7 @@ pub enum Progress {
         version: Option<String>,
         data: game_data::Outcome,
     },
-    Failed(String),
+    Failed(Failure),
     Cancelled,
 }
 
@@ -68,11 +69,11 @@ impl Progress {
 enum Stop {
     /// The user stopped it; the game is as it was.
     Cancelled,
-    Failed(String),
+    Failed(Failure),
 }
 
-impl From<String> for Stop {
-    fn from(error: String) -> Self {
+impl From<Failure> for Stop {
+    fn from(error: Failure) -> Self {
         Stop::Failed(error)
     }
 }
@@ -118,30 +119,52 @@ fn run(
 ) -> Result<(), Stop> {
     let cancelled = || cancel.load(Ordering::Relaxed);
     sink(Progress::Preparing);
-    let manifest = crate::win::https_get(&releases::files_url(version), 15_000, 1 << 20);
+    let url = releases::files_url(version);
+    let manifest = crate::win::https_get(&url, 15_000, 1 << 20);
     if cancelled() {
         return Err(Stop::Cancelled);
     }
-    let (status, body) = manifest?;
+    let what = || {
+        crate::tr!(
+            format!("The list of files of version {version} was not received"),
+            format!("Не удалось получить список файлов версии {version}")
+        )
+    };
+    let (status, body) = manifest.map_err(|e| Failure::http(what(), &url, &e))?;
     if status != 200 {
-        return Err(Stop::Failed(crate::tr!(
-            format!("The files of version {version} are not available (HTTP {status})"),
-            format!("Файлы версии {version} недоступны (HTTP {status})")
-        )));
+        return Err(Failure::status(what(), &url, status).into());
     }
-    let entry = releases::parse_files(&String::from_utf8_lossy(&body))
-        .into_iter()
-        .find(|f| f.name == ZIP_NAME)
-        .ok_or_else(|| {
+    let files = releases::parse_files(&String::from_utf8_lossy(&body));
+    let Some(entry) = files.iter().find(|f| f.name == ZIP_NAME) else {
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        return Err(Failure::new(
             crate::tr!(
-                format!("Version {version} has no Quake Zero build for Windows"),
-                format!("У версии {version} нет сборки Quake Zero для Windows")
-            )
-        })?;
+                format!("Version {version} cannot be installed"),
+                format!("Версию {version} нельзя установить")
+            ),
+            crate::tr!(
+                "it has no Quake Zero build for Windows",
+                "в ней нет сборки Quake Zero для Windows"
+            ),
+        )
+        .hint(crate::tr!(
+            "Choose another version.",
+            "Выберите другую версию."
+        ))
+        .detail("url", &url)
+        .detail("files", names.join(", "))
+        .into());
+    };
 
-    std::fs::create_dir_all(&install.dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&install.dir).map_err(|e| {
+        let what = crate::tr!(
+            "The game's folder could not be created",
+            "Не удалось создать папку игры"
+        );
+        Failure::io(what, &install.dir, &e)
+    })?;
     let part = install.dir.join("qz_launcher-download.part");
-    let result = download(version, &entry, &part, cancel, sink);
+    let result = download(version, entry, &part, cancel, sink);
     // Also when it was cancelled as the last piece came, or while the file
     // was checked: nothing is replaced yet.
     if cancelled() {
@@ -155,18 +178,29 @@ fn run(
 
     if install.running() {
         let _ = std::fs::remove_file(&part);
-        return Err(Stop::Failed(
+        return Err(Failure::new(
             crate::tr!(
-                "Close the game before updating it",
-                "Закройте игру перед обновлением"
-            )
-            .into(),
-        ));
+                "The downloaded version was not installed",
+                "Скачанная версия не установлена"
+            ),
+            crate::tr!("the game is running", "игра запущена"),
+        )
+        .hint(crate::tr!(
+            "Close the game and try again.",
+            "Закройте игру и повторите."
+        ))
+        .into());
     }
     let unpacked = unpack(&part, &install.dir, sink);
     let _ = std::fs::remove_file(&part);
     unpacked?;
-    install.set_version(version).map_err(|e| e.to_string())?;
+    install.set_version(version).map_err(|e| {
+        let what = crate::tr!(
+            format!("Version {version} is installed, but its number was not recorded"),
+            format!("Версия {version} установлена, но её номер не записан")
+        );
+        Failure::io(what, &install.toml_file(), &e)
+    })?;
     Ok(())
 }
 
@@ -176,77 +210,136 @@ fn download(
     part: &Path,
     cancel: &AtomicBool,
     sink: &dyn Fn(Progress),
-) -> Result<(), String> {
-    let mut file = std::io::BufWriter::new(std::fs::File::create(part).map_err(|e| e.to_string())?);
-    let mut hash = crate::win::Sha256::new()?;
+) -> Result<(), Failure> {
+    let what = || {
+        crate::tr!(
+            format!("Version {version} could not be downloaded"),
+            format!("Не удалось скачать версию {version}")
+        )
+    };
+    let url = releases::file_url(version, ZIP_NAME);
+    let unwritten = |e: std::io::Error| Failure::io(what(), part, &e).detail("url", &url);
+    let unhashed = |e: String| Failure::new(what(), e);
+    let mut file = std::io::BufWriter::new(std::fs::File::create(part).map_err(unwritten)?);
+    let mut hash = crate::win::Sha256::new().map_err(unhashed)?;
+    // The write that failed, which ended the transfer.
+    let mut write_error = None;
     let mut done = 0u64;
     let mut reported = 0u64;
     let total = entry.size;
     sink(Progress::Downloading { done: 0, total });
-    let status = crate::win::https_stream(
-        &releases::file_url(version, ZIP_NAME),
-        30_000,
-        |chunk, _| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("cancelled".into());
-            }
-            file.write_all(chunk).map_err(|e| e.to_string())?;
-            hash.update(chunk)?;
-            done += chunk.len() as u64;
-            if done > total {
-                return Err("the file is larger than the manifest says".into());
-            }
-            // About every 1 % (and the end), not for each 64 KB piece.
-            if done - reported >= total / 100 || done == total {
-                reported = done;
-                sink(Progress::Downloading { done, total });
-            }
-            Ok(())
-        },
-    )?;
-    if status != 200 {
-        return Err(format!("HTTP {status}"));
+    let answer = crate::win::https_stream(&url, 30_000, |chunk, _| {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        // An answer other than the file (an error page) is not longer than
+        // it; its status is told below.
+        if done + chunk.len() as u64 > total {
+            return Err(crate::tr!(
+                "the file is larger than the release says",
+                "файл больше, чем указано в выпуске"
+            )
+            .into());
+        }
+        if let Err(e) = file.write_all(chunk) {
+            write_error = Some(e);
+            return Err("cannot write the file".into());
+        }
+        hash.update(chunk)?;
+        done += chunk.len() as u64;
+        // About every 1 % (and the end), not for each 64 KB piece.
+        if done - reported >= total / 100 || done == total {
+            reported = done;
+            sink(Progress::Downloading { done, total });
+        }
+        Ok(())
+    });
+    let received = |f: Failure| f.detail("received", format!("{done} of {total} bytes"));
+    if let Some(e) = write_error {
+        return Err(received(unwritten(e)));
     }
-    file.flush().map_err(|e| e.to_string())?;
+    let status = answer.map_err(|e| received(Failure::http(what(), &url, &e)))?;
+    if status != 200 {
+        return Err(Failure::status(what(), &url, status));
+    }
+    file.flush().map_err(|e| received(unwritten(e)))?;
     drop(file);
     sink(Progress::Verifying);
+    let again = crate::tr!(
+        "Try again; if it repeats, a proxy, a VPN or an antivirus may be changing the download.",
+        "Повторите; если ошибка останется, загрузку могут портить прокси, VPN или антивирус."
+    );
     if done != total {
-        return Err(crate::tr!(
-            format!("The download is incomplete ({done} of {total} bytes)"),
-            format!("Файл скачан не полностью ({done} из {total} байт)")
+        let cause = crate::tr!("the file did not come whole", "файл пришёл не целиком");
+        return Err(received(
+            Failure::new(what(), cause).hint(again).detail("url", &url),
         ));
     }
-    let digest = crate::win::hex(&hash.finish()?);
+    let digest = crate::win::hex(&hash.finish().map_err(unhashed)?);
     if digest != entry.sha256 {
-        return Err(crate::tr!(
-            "The downloaded file is damaged (SHA-256 does not match)",
-            "Скачанный файл повреждён (SHA-256 не совпадает)"
-        )
-        .into());
+        let cause = crate::tr!(
+            "the file is damaged: its SHA-256 does not match the release",
+            "файл повреждён: его SHA-256 не совпадает с указанным в выпуске"
+        );
+        return Err(Failure::new(what(), cause)
+            .hint(again)
+            .detail("url", &url)
+            .detail("expected SHA-256", &entry.sha256)
+            .detail("received SHA-256", &digest));
     }
     Ok(())
 }
 
 /// Unpacks the archive over `dir`.
-fn unpack(archive: &Path, dir: &Path, sink: &dyn Fn(Progress)) -> Result<(), String> {
-    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("unreadable archive: {e}"))?;
+fn unpack(archive: &Path, dir: &Path, sink: &dyn Fn(Progress)) -> Result<(), Failure> {
+    let what = || {
+        crate::tr!(
+            "The game's files could not be replaced",
+            "Не удалось заменить файлы игры"
+        )
+    };
+    let unreadable = |e: zip::result::ZipError| {
+        let cause = crate::tr!(
+            format!("the downloaded archive cannot be read ({e})"),
+            format!("скачанный архив не читается ({e})")
+        );
+        Failure::new(what(), cause).detail("file", archive.display())
+    };
+    let file = std::fs::File::open(archive).map_err(|e| Failure::io(what(), archive, &e))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(unreadable)?;
     let total = zip.len();
     let mut cleaned = std::collections::HashSet::new();
     for i in 0..total {
+        // How far it came: some files are new already, the others old.
+        let stopped = |f: Failure| {
+            let f = f.detail("files done", format!("{i} of {total}"));
+            if i == 0 {
+                return f;
+            }
+            f.hint(crate::tr!(
+                "Some files are replaced already: do not start the game until the installation is repeated.",
+                "Часть файлов уже заменена: не запускайте игру, пока не повторите установку."
+            ))
+        };
+        let failed = |path: &Path, e: std::io::Error| stopped(Failure::io(what(), path, &e));
         sink(Progress::Installing { done: i, total });
-        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let mut entry = zip.by_index(i).map_err(|e| stopped(unreadable(e)))?;
         // A name that would leave the folder (`..`, a drive) is refused.
         let Some(relative) = entry.enclosed_name() else {
-            return Err(format!("unsafe name in the archive: {}", entry.name()));
+            let cause = crate::tr!(
+                "the archive has a file with an unsafe name",
+                "в архиве есть файл с небезопасным именем"
+            );
+            let failure = Failure::new(what(), cause).detail("name", entry.name());
+            return Err(stopped(failure));
         };
         let target = dir.join(relative);
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&target).map_err(|e| failed(&target, e))?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(|e| failed(parent, e))?;
             if cleaned.insert(parent.to_path_buf()) {
                 remove_leftovers(parent);
             }
@@ -256,7 +349,7 @@ fn unpack(archive: &Path, dir: &Path, sink: &dyn Fn(Progress)) -> Result<(), Str
             .and_then(|()| replace(&fresh, &target))
             .map_err(|e| {
                 let _ = std::fs::remove_file(&fresh);
-                format!("{}: {e}", target.display())
+                failed(&target, e)
             })?;
     }
     sink(Progress::Installing { done: total, total });
@@ -422,6 +515,30 @@ mod tests {
         std::fs::create_dir_all(&game).unwrap();
         assert!(unpack(&archive, &game, &|_| {}).is_err());
         assert!(!dir.join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_unpacking_tells_the_file_and_how_far_it_came() {
+        let dir = temp_dir("failure");
+        let archive = dir.join("a.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            for name in ["bin/a.dll", "bin/b.dll"] {
+                z.start_file(name, options).unwrap();
+                z.write_all(b"new").unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let game = dir.join("game");
+        // A folder where the second file is to be written.
+        std::fs::create_dir_all(game.join("bin/b.dll.qznew/x")).unwrap();
+        let failure = unpack(&archive, &game, &|_| {}).unwrap_err();
+        let report = failure.report();
+        assert!(report.contains("b.dll"), "{report}");
+        assert!(report.contains("files done: 1 of 2"), "{report}");
+        assert!(failure.hint.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

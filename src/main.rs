@@ -17,6 +17,7 @@ mod config_history;
 mod console;
 mod cvars;
 mod editor;
+mod failure;
 mod files;
 mod files_pages;
 mod flags;

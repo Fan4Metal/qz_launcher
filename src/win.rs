@@ -147,9 +147,50 @@ pub fn show_in_folder(path: &Path) {
     });
 }
 
+/// Why a request failed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HttpError {
+    /// WinHTTP's error code.
+    WinHttp(u32),
+    /// A bad address, or the receiver of the body stopped the transfer.
+    Other(String),
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let code = match self {
+            HttpError::WinHttp(code) => code,
+            HttpError::Other(e) => return f.write_str(e),
+        };
+        // In words; the system's message table lacks them.
+        let words = match code {
+            12002 => "the server did not answer in time",
+            12007 => "the server name could not be resolved",
+            12029 => "the connection to the server failed",
+            12030 => "the connection to the server was cut off",
+            12152 => "the server's answer is not valid",
+            12037 | 12038 | 12045 | 12157 | 12169 | 12170 | 12175 => "the secure connection failed",
+            _ => return write!(f, "WinHTTP error {code}"),
+        };
+        write!(f, "{words} (WinHTTP error {code})")
+    }
+}
+
+impl From<String> for HttpError {
+    fn from(e: String) -> Self {
+        HttpError::Other(e)
+    }
+}
+
+impl From<HttpError> for String {
+    fn from(e: HttpError) -> Self {
+        e.to_string()
+    }
+}
+
 /// HTTPS GET of `url` (see [`https_stream`]), the body kept in memory and
 /// refused past `limit` bytes. Returns the status code and the body.
-pub fn https_get(url: &str, timeout_ms: i32, limit: usize) -> Result<(u32, Vec<u8>), String> {
+pub fn https_get(url: &str, timeout_ms: i32, limit: usize) -> Result<(u32, Vec<u8>), HttpError> {
     let mut body = Vec::new();
     let status = https_stream(url, timeout_ms, |chunk, _| {
         body.extend_from_slice(chunk);
@@ -188,7 +229,7 @@ pub fn https_stream(
     url: &str,
     timeout_ms: i32,
     mut body: impl FnMut(&[u8], u64) -> Result<(), String>,
-) -> Result<u32, String> {
+) -> Result<u32, HttpError> {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Networking::WinHttp::*;
@@ -199,14 +240,14 @@ pub fn https_stream(
             unsafe { WinHttpCloseHandle(self.0) };
         }
     }
-    fn handle(h: *mut c_void) -> Result<Handle, String> {
+    fn handle(h: *mut c_void) -> Result<Handle, HttpError> {
         if h.is_null() {
             Err(winhttp_error())
         } else {
             Ok(Handle(h))
         }
     }
-    fn check(ok: windows_sys::core::BOOL) -> Result<(), String> {
+    fn check(ok: windows_sys::core::BOOL) -> Result<(), HttpError> {
         if ok == 0 {
             Err(winhttp_error())
         } else {
@@ -377,16 +418,9 @@ pub fn exe_in_use(exe: &Path) -> bool {
             .is_err_and(|e| e.raw_os_error() == Some(32))
 }
 
-/// The last WinHTTP error in words; the system's message table lacks them.
-fn winhttp_error() -> String {
-    let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
-    match code {
-        12002 => "the server did not answer in time".into(),
-        12007 => "the server name could not be resolved".into(),
-        12029 | 12030 => "the connection to the server failed".into(),
-        12175 => "the secure connection failed".into(),
-        _ => format!("WinHTTP error {code}"),
-    }
+/// The last error of a WinHTTP call.
+fn winhttp_error() -> HttpError {
+    HttpError::WinHttp(unsafe { windows_sys::Win32::Foundation::GetLastError() })
 }
 
 #[cfg(test)]

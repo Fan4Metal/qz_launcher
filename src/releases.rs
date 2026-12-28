@@ -124,11 +124,13 @@ fn clean(mut list: Vec<Release>) -> Vec<Release> {
 }
 
 fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
-    let (status, body) = crate::win::https_get(url, 15_000, 8 << 20)?;
+    let host = url.split('/').nth(2).unwrap_or(url);
+    let (status, body) =
+        crate::win::https_get(url, 15_000, 8 << 20).map_err(|e| format!("{host}: {e}"))?;
     if status != 200 {
-        return Err(format!("HTTP {status}"));
+        return Err(format!("{host}: HTTP {status}"));
     }
-    serde_json::from_slice(&body).map_err(|e| format!("unreadable answer: {e}"))
+    serde_json::from_slice(&body).map_err(|e| format!("{host}: unreadable answer: {e}"))
 }
 
 /// The release's notes in `lang`: its notes file, else the body's English part.
