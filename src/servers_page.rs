@@ -446,9 +446,7 @@ impl QzApp {
 
     /// Takes `addr` off the recent servers; all of them without it.
     fn forget_recent(&mut self, addr: Option<SocketAddrV4>, cx: &mut Context<Self>) {
-        self.prefs
-            .recent_servers
-            .retain(|&a| addr.is_some_and(|addr| a != addr));
+        self.prefs.forget_recent(addr);
         self.recent_changed(cx);
     }
 

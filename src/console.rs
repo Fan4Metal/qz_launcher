@@ -539,7 +539,12 @@ impl QzApp {
         self.save_my_servers();
         self.add_my_rows();
         window.close_dialog(cx);
-        self.set_tab(ServerTab::Mine, cx);
+        // With its tab hidden the list stays as it is.
+        if self.prefs.show_my_servers {
+            self.set_tab(ServerTab::Mine, cx);
+        } else {
+            self.rebuild_servers();
+        }
         self.select_server(addr, cx);
     }
 

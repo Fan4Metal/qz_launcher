@@ -492,6 +492,17 @@ impl Prefs {
         self.recent_servers.truncate(RECENT);
     }
 
+    /// Takes `addr` off the recent servers; all of them without it. The tab
+    /// left empty is left for good: it would come back by itself with the
+    /// next server played on.
+    pub fn forget_recent(&mut self, addr: Option<SocketAddrV4>) {
+        self.recent_servers
+            .retain(|&a| addr.is_some_and(|addr| a != addr));
+        if self.recent_servers.is_empty() && self.server_tab == ServerTab::Recent {
+            self.server_tab = ServerTab::All;
+        }
+    }
+
     /// Nothing on the recent servers, whose order is that of the visits.
     pub fn sort_servers_by(&mut self, key: SortKey) {
         if self.active_server_tab() == ServerTab::Recent {
@@ -1034,6 +1045,13 @@ mod tests {
         }
         assert_eq!(prefs.recent_servers.len(), RECENT);
         assert_eq!(prefs.recent_servers[0], addr(100));
+        prefs.forget_recent(Some(addr(100)));
+        assert_eq!(prefs.recent_servers[0], addr(99));
+        assert_eq!(prefs.active_server_tab(), ServerTab::Recent);
+        // Cleared, the tab does not open again with the next server.
+        prefs.forget_recent(None);
+        prefs.note_recent(addr(1));
+        assert_eq!(prefs.active_server_tab(), ServerTab::All);
     }
 
     #[test]
