@@ -409,11 +409,12 @@ pub fn hex(digest: &[u8]) -> String {
 
 /// Whether a process runs from `exe` (the game, before its files are
 /// replaced). Checked by opening the file for writing: Windows refuses it
-/// while the image is mapped.
+/// while the image is mapped. It must be `write`: `append` alone leaves
+/// FILE_WRITE_DATA out, and Windows then opens a running program's file.
 pub fn exe_in_use(exe: &Path) -> bool {
     exe.is_file()
         && std::fs::OpenOptions::new()
-            .append(true)
+            .write(true)
             .open(exe)
             .is_err_and(|e| e.raw_os_error() == Some(32))
 }
@@ -440,6 +441,17 @@ mod tests {
             super::hex(&hash.finish().unwrap()),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn a_running_program_is_in_use() {
+        let exe = std::env::current_exe().unwrap();
+        assert!(super::exe_in_use(&exe));
+        let copy = std::env::temp_dir().join(format!("qz_launcher_use_{}", std::process::id()));
+        std::fs::write(&copy, b"not running").unwrap();
+        assert!(!super::exe_in_use(&copy));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"not running");
+        let _ = std::fs::remove_file(&copy);
     }
 
     #[test]
