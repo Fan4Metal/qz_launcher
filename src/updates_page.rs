@@ -25,10 +25,11 @@ use crate::theme::{Palette, sc};
 use crate::update::{self, Job, Progress};
 
 impl QzApp {
-    /// Asks for the releases where they are needed, unless this run has: the
-    /// check at start may be off (`Prefs::check_game_updates`).
+    /// Asks for the releases where they are needed, unless this run has them:
+    /// the check at start may be off (`Prefs::check_game_updates`), or have
+    /// failed before the network was there.
     pub fn need_releases(&mut self, cx: &mut Context<Self>) {
-        if self.releases_state == Load::Idle {
+        if matches!(self.releases_state, Load::Idle | Load::Failed(_)) {
             self.refresh_releases(cx);
         }
     }
