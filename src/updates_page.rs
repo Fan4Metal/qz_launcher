@@ -199,7 +199,38 @@ impl QzApp {
     /// Connects Quake Live's `pak00.pk3`, missing in the game's folder: by
     /// itself when the folder is found, or `asked` for on the game's card.
     pub fn connect_data(&mut self, asked: bool, cx: &mut Context<Self>) {
-        self.start_job(Job::Data, asked, cx);
+        self.start_job(Job::Data { chosen: None }, asked, cx);
+    }
+
+    /// "Choose a file…" of the game's card: `pak00.pk3` from anywhere, for a
+    /// Quake Live that is not in a Steam library here.
+    pub fn choose_data(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr!("Choose", "Выбрать").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let chosen = paths.pop();
+            this.update(cx, |app, cx| {
+                // Begun while the dialog was open.
+                if app.update.is_some() {
+                    app.notify_error(tr!(
+                        "Wait for the update to finish",
+                        "Дождитесь окончания обновления"
+                    ));
+                    cx.notify();
+                    return;
+                }
+                app.start_job(Job::Data { chosen }, true, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Takes the player's configs and demos of Quake Live, asked for in the
@@ -248,7 +279,7 @@ impl QzApp {
             asked,
             progress: match job {
                 Job::Install { .. } => Progress::Preparing,
-                Job::Data => Progress::Data { done: 0, total: 0 },
+                Job::Data { .. } => Progress::Data { done: 0, total: 0 },
                 Job::Import { .. } => Progress::Importing { done: 0, total: 0 },
             },
             cancel: cancel.clone(),
@@ -285,17 +316,23 @@ impl QzApp {
     }
     /// Tells what became of Quake Live's data; that it was not found, only
     /// when the user `asked`: the game's card shows it anyway.
-    fn tell_data(&mut self, data: &Outcome, asked: bool) {
+    fn tell_data(&mut self, data: &Outcome, job: &Job, asked: bool) {
         match data {
             Outcome::Linked | Outcome::Copied => self.notify_info(tr!(
                 "pak00.pk3 of Quake Live is connected",
                 "pak00.pk3 из Quake Live подключён"
             )),
             Outcome::NotFound if asked => self.notify_error(tr!(
-                "Quake Live was not found in the Steam libraries: install it in Steam, or copy its pak00.pk3 into baseqz yourself",
-                "Quake Live не найдена в библиотеках Steam: установите её в Steam или сами скопируйте её pak00.pk3 в baseqz"
+                "Quake Live was not found in the Steam libraries: install it in Steam, or choose its pak00.pk3 yourself (Choose a file…)",
+                "Quake Live не найдена в библиотеках Steam: установите её в Steam или укажите её pak00.pk3 сами («Выбрать файл…»)"
             )),
-            Outcome::Failed(e) => self.fail(Job::Data, e.clone()),
+            Outcome::Failed(e) => {
+                let chosen = match job {
+                    Job::Data { chosen } => chosen.clone(),
+                    _ => None,
+                };
+                self.fail(Job::Data { chosen }, e.clone());
+            }
             Outcome::Cancelled => self.notify_info(tr!(
                 "Copying pak00.pk3 was cancelled",
                 "Копирование pak00.pk3 отменено"
@@ -320,7 +357,7 @@ impl QzApp {
     fn retry_update(&mut self, cx: &mut Context<Self>) {
         match self.update_failed.as_ref().map(|(job, _)| job.clone()) {
             Some(Job::Install { version, anyway }) => self.install_version(version, anyway, cx),
-            Some(Job::Data) => self.connect_data(true, cx),
+            Some(job @ Job::Data { .. }) => self.start_job(job, true, cx),
             Some(Job::Import { replace }) => self.import_quake_live(replace, cx),
             None => {}
         }
@@ -473,7 +510,7 @@ impl QzApp {
                     self.scan_files();
                 }
                 if let Some(data) = &finished.data {
-                    self.tell_data(data, task.asked);
+                    self.tell_data(data, &task.job, task.asked);
                 }
             }
             Progress::Failed(e) => {
@@ -579,7 +616,9 @@ impl QzApp {
                             Job::Install { version: v, .. } => {
                                 tr!(format!("Installing {v}"), format!("Установка {v}"))
                             }
-                            Job::Data => tr!("Data of Quake Live", "Данные Quake Live").to_owned(),
+                            Job::Data { .. } => {
+                                tr!("Data of Quake Live", "Данные Quake Live").to_owned()
+                            }
                             Job::Import { .. } => tr!(
                                 "Configs and demos of Quake Live",
                                 "Конфиги и демки Quake Live"

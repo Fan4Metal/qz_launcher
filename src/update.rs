@@ -29,8 +29,8 @@ pub enum Job {
     /// Installing a version, with what a new installation needs; `anyway`
     /// when the user has been told that its signature does not match.
     Install { version: String, anyway: bool },
-    /// Connecting Quake Live's data.
-    Data,
+    /// Connecting Quake Live's data: the file chosen, else that of Steam.
+    Data { chosen: Option<PathBuf> },
     /// Taking Quake Live's configs and demos, in place of the configs there
     /// or not.
     Import { replace: bool },
@@ -109,8 +109,8 @@ impl From<Failure> for Stop {
 pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
     match job {
         Job::Install { version, anyway } => self::install(install, &version, anyway, cancel, sink),
-        Job::Data => sink(Progress::Done(Finished {
-            data: Some(data(install, &cancel, &sink)),
+        Job::Data { chosen } => sink(Progress::Done(Finished {
+            data: Some(data(install, chosen.as_deref(), &cancel, &sink)),
             ..Finished::default()
         })),
         Job::Import { replace } => sink(Progress::Done(Finished {
@@ -139,7 +139,7 @@ fn install(
         Ok(()) => Progress::Done(Finished {
             version: Some(version.to_owned()),
             imported: new.then(|| import(install, false, &cancel, &sink)),
-            data: Some(data(install, &cancel, &sink)),
+            data: Some(data(install, None, &cancel, &sink)),
         }),
         Err(Stop::Cancelled) => Progress::Cancelled,
         Err(Stop::Failed(e)) => {
@@ -160,8 +160,13 @@ fn import(
     })
 }
 
-fn data(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(Progress)) -> game_data::Outcome {
-    game_data::connect(install, cancel, &|done, total| {
+fn data(
+    install: &Install,
+    chosen: Option<&Path>,
+    cancel: &AtomicBool,
+    sink: &dyn Fn(Progress),
+) -> game_data::Outcome {
+    game_data::connect(install, chosen, cancel, &|done, total| {
         sink(Progress::Data { done, total })
     })
 }

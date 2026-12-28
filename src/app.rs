@@ -1878,6 +1878,18 @@ impl QzApp {
                             ))
                             .on_click(cx.listener(|this, _, _, cx| this.connect_data(true, cx))),
                     )
+                    .child(
+                        Button::new("choose-data")
+                            .small()
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .label(tr!("Choose a file…", "Выбрать файл…"))
+                            .tooltip(tr!(
+                                "Takes pak00.pk3 of Quake Live from another place: a copy, another computer's folder, an installation without Steam",
+                                "Берёт pak00.pk3 из Quake Live из другого места: копию, папку с другого компьютера, установку без Steam"
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_data(cx))),
+                    )
                 })
             })
             .when(zero, |d| {

@@ -1,5 +1,6 @@
 //! Quake Live's `pak00.pk3`, which Quake Zero needs in its `baseqz` and its
-//! builds do not carry: found in the Steam libraries and put there.
+//! builds do not carry: found in the Steam libraries, or chosen by the user,
+//! and put there.
 //!
 //! On one drive it is a hard link, which is made at once and takes no
 //! space; elsewhere (another drive, a file system without links) a copy of
@@ -17,6 +18,10 @@ pub const PAK: &str = "pak00.pk3";
 /// Quake Live's own copy, in a Steam library.
 const IN_LIBRARY: &str = r"steamapps\common\Quake Live\baseq3\pak00.pk3";
 const GAME_IN_LIBRARY: &str = r"steamapps\common\Quake Live";
+/// What tells Quake Live's archive from others, whatever its name: its game
+/// types and a map. Neither Quake Zero's own archives nor Quake III's have
+/// both.
+const MARKS: [&str; 2] = ["scripts/factories.txt", "maps/campgrounds.bsp"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -30,13 +35,29 @@ pub enum Outcome {
     Failed(Failure),
 }
 
-/// Puts `pak00.pk3` into `install` when it is missing. `sink` gets the bytes
+/// Puts `pak00.pk3` into `install` when it is missing: the file `chosen` by
+/// the user, else the one of the Steam libraries. `sink` gets the bytes
 /// copied and their total; `cancel` stops the copying.
-pub fn connect(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(u64, u64)) -> Outcome {
+pub fn connect(
+    install: &Install,
+    chosen: Option<&Path>,
+    cancel: &AtomicBool,
+    sink: &dyn Fn(u64, u64),
+) -> Outcome {
     if install.has_data() {
         return Outcome::Present;
     }
-    let outcome = match find() {
+    let source = match chosen {
+        Some(file) => match check(file) {
+            Ok(()) => Some(file.to_path_buf()),
+            Err(e) => {
+                log::warn!("{e}");
+                return Outcome::Failed(e);
+            }
+        },
+        None => find(),
+    };
+    let outcome = match source {
         Some(source) => {
             log::info!("{PAK}: from {}", source.display());
             connect_from(&source, &install.base(), cancel, sink)
@@ -94,15 +115,53 @@ fn libraries(vdf: &str) -> Vec<PathBuf> {
 /// Whether the archive's directory, which is at its end, can be read: not so
 /// in a file Steam is still writing.
 fn is_whole(pak: &Path) -> bool {
-    let archive = std::fs::File::open(pak)
-        .map_err(|e| e.to_string())
-        .and_then(|file| {
-            zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())
-        });
+    let archive = open(pak);
     if let Err(e) = &archive {
         log::warn!("{}: {e}", pak.display());
     }
     archive.is_ok()
+}
+
+type Archive = zip::ZipArchive<std::io::BufReader<std::fs::File>>;
+
+fn open(pak: &Path) -> zip::result::ZipResult<Archive> {
+    zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(pak)?))
+}
+
+/// Whether `file` is Quake Live's `pak00.pk3`, whole.
+fn check(file: &Path) -> Result<(), Failure> {
+    let archive = match open(file) {
+        Ok(archive) => archive,
+        Err(zip::result::ZipError::Io(e)) => return Err(Failure::io(not_connected(), file, &e)),
+        Err(e) => return Err(other_file(file).detail("error", e)),
+    };
+    match MARKS
+        .iter()
+        .find(|name| archive.index_for_name(name).is_none())
+    {
+        Some(name) => Err(other_file(file).detail("error", format!("no {name} in it"))),
+        None => Ok(()),
+    }
+}
+
+fn not_connected() -> &'static str {
+    tr!("pak00.pk3 was not connected", "pak00.pk3 не подключён")
+}
+
+/// The user chose something else, or an incomplete file.
+fn other_file(file: &Path) -> Failure {
+    Failure::new(
+        not_connected(),
+        tr!(
+            "the chosen file is not pak00.pk3 of Quake Live, or it is damaged",
+            "выбранный файл — не pak00.pk3 из Quake Live, или он повреждён"
+        ),
+    )
+    .hint(tr!(
+        "The right one is in the baseq3 folder of Quake Live and takes about 920 MB. Choose another file on the game's card.",
+        "Нужный лежит в папке baseq3 игры Quake Live и занимает около 920 МБ. Выберите другой файл на карточке игры."
+    ))
+    .detail("file", file.display())
 }
 
 fn connect_from(
@@ -260,9 +319,51 @@ mod tests {
         let install = Install { dir: dir.clone() };
         std::fs::create_dir_all(install.base()).unwrap();
         std::fs::write(install.base().join(PAK), b"mine").unwrap();
-        let outcome = connect(&install, &AtomicBool::new(false), &|_, _| {});
-        assert_eq!(outcome, Outcome::Present);
+        let go = AtomicBool::new(false);
+        let theirs = dir.join("theirs.pk3");
+        for chosen in [None, Some(theirs.as_path())] {
+            let outcome = connect(&install, chosen, &go, &|_, _| {});
+            assert_eq!(outcome, Outcome::Present);
+        }
         assert_eq!(std::fs::read(install.base().join(PAK)).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chosen_file_is_taken_when_it_is_quake_lives() {
+        let dir = temp_dir("chosen");
+        let install = Install {
+            dir: dir.join("game"),
+        };
+        let go = AtomicBool::new(false);
+        let choose = |file: &Path| connect(&install, Some(file), &go, &|_, _| {});
+        let archive = |name: &str, entries: &[&str]| {
+            let file = dir.join(name);
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+            for entry in entries {
+                z.start_file(*entry, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+            }
+            z.finish().unwrap();
+            file
+        };
+        let text = dir.join("text.pk3");
+        std::fs::write(&text, b"no archive").unwrap();
+        for (file, told) in [
+            (text, "text.pk3"),
+            (archive("pak01.pk3", &["maps/campgrounds.bsp"]), "factories"),
+            (dir.join("missing.pk3"), "missing.pk3"),
+        ] {
+            let Outcome::Failed(failure) = choose(&file) else {
+                panic!("{} was taken", file.display());
+            };
+            assert!(failure.report().contains(told), "{}", failure.report());
+            assert!(!install.has_data());
+        }
+        // Under any name.
+        let theirs = archive("copy of pak00 (1).pk3", &MARKS);
+        assert!(matches!(choose(&theirs), Outcome::Linked | Outcome::Copied));
+        assert!(install.has_data());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -288,6 +389,7 @@ mod tests {
     #[ignore]
     fn finds_quake_live() {
         let pak = find().expect("Quake Live in a Steam library");
+        check(&pak).unwrap();
         println!("{}", pak.display());
     }
 }
