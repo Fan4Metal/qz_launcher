@@ -6,6 +6,7 @@ The everyday commands are in CLAUDE.md.
 
 ```
 cargo test fetches_the_list -- --ignored   # asks GitHub for the releases (network)
+cargo test finds_quake_live -- --ignored --nocapture  # finds Quake Live's pak00.pk3 on this machine (changes nothing)
 cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG sheet
 target\debug\qz_launcher.exe --servers [favorites]   # Steam's list on the console (Steam running)
 python tools/geoip.py                                 # rebuilds assets/geoip.bin from DB-IP (now and then)

@@ -99,9 +99,12 @@ pub enum Load {
 
 pub use crate::settings::ServerTab;
 
-/// An installation under way.
+/// An installation under way, or Quake Live's data being connected.
 pub struct UpdateTask {
-    pub version: String,
+    /// The version being installed; none when only the data is connected.
+    pub version: Option<String>,
+    /// Begun by the user, who is told also that Quake Live was not found.
+    pub asked: bool,
     pub progress: Progress,
     pub cancel: Arc<AtomicBool>,
 }
@@ -296,7 +299,13 @@ impl QzApp {
                 .update(cx, |app, _| {
                     app.prefs.window = Some(placement);
                     app.prefs.save();
-                    (app.update.is_some(), app.config_dirty, app.config_name())
+                    // Copying Quake Live's data is safe to cut off: the next
+                    // start begins it again.
+                    let updating = app
+                        .update
+                        .as_ref()
+                        .is_some_and(|t| !matches!(t.progress, Progress::Data { .. }));
+                    (updating, app.config_dirty, app.config_name())
                 })
                 .unwrap_or_default();
             let close = move |weak: WeakEntity<QzApp>, window: &mut Window, cx: &mut App| {
@@ -682,6 +691,9 @@ impl QzApp {
             self.prefs.save();
         }
         self.scan_files();
+        if install.has_game() && !install.has_data() {
+            self.connect_data(false, cx);
+        }
         cx.notify();
     }
 
@@ -1469,6 +1481,12 @@ impl QzApp {
         let dir = install.map(|i| i.dir.clone());
         let weak = cx.entity().downgrade();
         let missing_data = has_game && install.is_some_and(|i| !i.has_data());
+        // The share copied, when Quake Live's data is being connected.
+        let copying = self
+            .update
+            .as_ref()
+            .filter(|t| zero && matches!(t.progress, Progress::Data { .. }))
+            .map(|t| t.progress.fraction());
 
         let renderer_button =
             |id: &'static str, label: &'static str, r: Renderer, cx: &mut Context<Self>| {
@@ -1615,11 +1633,33 @@ impl QzApp {
                         )
                     }),
             )
-            .when(missing_data, |d| {
+            .children(copying.map(|share| {
+                let share = share.map(|s| format!(" {:.0} %", s * 100.0));
+                let share = share.unwrap_or_default();
+                div().text_xs().text_color(palette.ink2).child(tr!(
+                    format!("Connecting pak00.pk3 of Quake Live…{share}"),
+                    format!("Подключение pak00.pk3 из Quake Live…{share}")
+                ))
+            }))
+            .when(missing_data && copying.is_none(), |d| {
                 d.child(div().text_xs().text_color(palette.warn).child(tr!(
                     "pak00.pk3 of Quake Live is missing in baseqz",
                     "В baseqz нет pak00.pk3 из Quake Live"
                 )))
+                .when(self.update.is_none(), |d| {
+                    d.child(
+                        Button::new("connect-data")
+                            .small()
+                            .outline()
+                            .icon(IconName::Link)
+                            .label(tr!("Connect from Steam", "Подключить из Steam"))
+                            .tooltip(tr!(
+                                "Finds Quake Live in the Steam libraries and links its pak00.pk3 (copies it from another drive, about 1 GB)",
+                                "Находит Quake Live в библиотеках Steam и подключает её pak00.pk3 ссылкой (с другого диска — копией, около 1 ГБ)"
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| this.connect_data(true, cx))),
+                    )
+                })
             })
             .when(zero, |d| {
                 d.child(

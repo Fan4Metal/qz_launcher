@@ -21,6 +21,7 @@ mod files;
 mod files_pages;
 mod flags;
 mod game;
+mod game_data;
 mod geo;
 mod history;
 mod icon;

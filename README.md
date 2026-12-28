@@ -44,6 +44,8 @@ The program is not signed, so SmartScreen may warn about it at the first start (
 
 At the first start the launcher looks for the game where it is usually installed (`%LOCALAPPDATA%\Programs\quakezero`, `<drive>:\Games\quakezero` and similar). Another folder is chosen from the **…** menu of the game's card.
 
+To install the game from nothing, choose an empty folder there and press **Install** on the **Updates** page. Quake Zero also needs `pak00.pk3` of Quake Live, which its builds do not carry: when it is missing in `baseqz`, the launcher finds Quake Live in the Steam libraries and connects the file by itself, after an installation and at start. On the same drive it is a hard link, which takes no space; from another drive it is a copy of about 1 GB. If Quake Live is installed later, press **Connect from Steam** on the game's card.
+
 ## Servers
 
 Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.

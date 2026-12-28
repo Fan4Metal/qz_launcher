@@ -67,7 +67,7 @@ impl Install {
     /// Whether the Quake Live data the game needs is there.
     pub fn has_data(&self) -> bool {
         let base = self.base();
-        base.join("pak00.pk3").is_file() || base.join("pak00.pk3.link").is_file()
+        base.join(crate::game_data::PAK).is_file() || base.join("pak00.pk3.link").is_file()
     }
 
     fn toml_file(&self) -> PathBuf {

@@ -16,6 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, UpdateTask};
+use crate::game_data::Outcome;
 use crate::releases::{self, Release};
 use crate::theme::{Palette, sc};
 use crate::update::{self, Progress};
@@ -137,7 +138,8 @@ impl QzApp {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.update = Some(UpdateTask {
-            version: version.clone(),
+            version: Some(version.clone()),
+            asked: true,
             progress: Progress::Preparing,
             cancel: cancel.clone(),
         });
@@ -149,6 +151,51 @@ impl QzApp {
         cx.notify();
     }
 
+    /// Connects Quake Live's `pak00.pk3`, missing in the game's folder: by
+    /// itself when the folder is found, or `asked` for on the game's card.
+    pub fn connect_data(&mut self, asked: bool, cx: &mut Context<Self>) {
+        let Some(install) = self.install.clone().filter(|_| self.update.is_none()) else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.update = Some(UpdateTask {
+            version: None,
+            asked,
+            progress: Progress::Data { done: 0, total: 0 },
+            cancel: cancel.clone(),
+        });
+        self.work(move |tx| {
+            update::connect_data(&install, cancel, |p| {
+                let _ = tx.send_blocking(Msg::Update(p));
+            });
+        });
+        cx.notify();
+    }
+
+    /// Tells what became of Quake Live's data; that it was not found, only
+    /// when the user `asked`: the game's card shows it anyway.
+    fn tell_data(&mut self, data: &Outcome, asked: bool) {
+        match data {
+            Outcome::Linked | Outcome::Copied => self.notify_info(tr!(
+                "pak00.pk3 of Quake Live is connected",
+                "pak00.pk3 из Quake Live подключён"
+            )),
+            Outcome::NotFound if asked => self.notify_error(tr!(
+                "Quake Live was not found in the Steam libraries: install it in Steam, or copy its pak00.pk3 into baseqz yourself",
+                "Quake Live не найдена в библиотеках Steam: установите её в Steam или сами скопируйте её pak00.pk3 в baseqz"
+            )),
+            Outcome::Failed(e) => self.notify_error(tr!(
+                format!("pak00.pk3 of Quake Live could not be copied: {e}"),
+                format!("Не удалось скопировать pak00.pk3 из Quake Live: {e}")
+            )),
+            Outcome::Cancelled => self.notify_info(tr!(
+                "Copying pak00.pk3 was cancelled",
+                "Копирование pak00.pk3 отменено"
+            )),
+            Outcome::Present | Outcome::NotFound => {}
+        }
+    }
+
     fn cancel_update(&mut self, cx: &mut Context<Self>) {
         if let Some(task) = &self.update {
             task.cancel.store(true, Ordering::Relaxed);
@@ -158,14 +205,17 @@ impl QzApp {
 
     pub fn take_progress(&mut self, progress: Progress, cx: &mut Context<Self>) {
         match &progress {
-            Progress::Done { version } => {
-                self.update = None;
-                self.installed_version = Some(version.clone());
-                self.notify_info(tr!(
-                    format!("Quake Zero {version} is installed"),
-                    format!("Quake Zero {version} установлена")
-                ));
-                self.scan_files();
+            Progress::Done { version, data } => {
+                let asked = self.update.take().is_some_and(|t| t.asked);
+                if let Some(version) = version {
+                    self.installed_version = Some(version.clone());
+                    self.notify_info(tr!(
+                        format!("Quake Zero {version} is installed"),
+                        format!("Quake Zero {version} установлена")
+                    ));
+                    self.scan_files();
+                }
+                self.tell_data(data, asked);
             }
             Progress::Failed(e) => {
                 self.update = None;
@@ -223,11 +273,26 @@ impl QzApp {
                 format!("Installing: file {done} of {total}"),
                 format!("Установка: файл {done} из {total}")
             ),
+            Progress::Data { total: 0, .. } => {
+                tr!("Looking for Quake Live…", "Поиск Quake Live…").to_owned()
+            }
+            Progress::Data { done, total } => tr!(
+                format!(
+                    "Copying pak00.pk3: {} of {}",
+                    crate::files::human_size(*done),
+                    crate::files::human_size(*total)
+                ),
+                format!(
+                    "Копирование pak00.pk3: {} из {}",
+                    crate::files::human_size(*done),
+                    crate::files::human_size(*total)
+                )
+            ),
             _ => String::new(),
         };
         let can_cancel = matches!(
             task.progress,
-            Progress::Preparing | Progress::Downloading { .. }
+            Progress::Preparing | Progress::Downloading { .. } | Progress::Data { .. }
         );
         let fraction = task.progress.fraction();
         Some(
@@ -238,10 +303,10 @@ impl QzApp {
                         .justify_between()
                         .text_xs()
                         .text_color(palette.ink2)
-                        .child(tr!(
-                            format!("Installing {}", task.version),
-                            format!("Установка {}", task.version)
-                        ))
+                        .child(match &task.version {
+                            Some(v) => tr!(format!("Installing {v}"), format!("Установка {v}")),
+                            None => tr!("Data of Quake Live", "Данные Quake Live").to_owned(),
+                        })
                         .child(
                             fraction
                                 .map(|f| format!("{:.0} %", f * 100.0))

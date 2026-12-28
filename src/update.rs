@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::game::Install;
+use crate::game_data;
 use crate::releases::{self, ZIP_NAME};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +35,17 @@ pub enum Progress {
         done: usize,
         total: usize,
     },
+    /// Copying Quake Live's data (`game_data.rs`); no total while it is
+    /// looked for.
+    Data {
+        done: u64,
+        total: u64,
+    },
+    /// The version installed, if this was more than connecting the data,
+    /// and what became of the data.
     Done {
-        version: String,
+        version: Option<String>,
+        data: game_data::Outcome,
     },
     Failed(String),
     Cancelled,
@@ -45,7 +55,7 @@ impl Progress {
     /// The share done, 0..1, when known.
     pub fn fraction(&self) -> Option<f32> {
         match *self {
-            Progress::Downloading { done, total } if total > 0 => {
+            Progress::Downloading { done, total } | Progress::Data { done, total } if total > 0 => {
                 Some((done as f64 / total as f64) as f32)
             }
             Progress::Installing { done, total } if total > 0 => Some(done as f32 / total as f32),
@@ -69,12 +79,14 @@ impl From<String> for Stop {
 
 /// Installs `version` into `install`; reports to `sink` and returns when
 /// finished. `cancel` stops it until the unpacking, which is quick and must
-/// not leave the game half replaced.
+/// not leave the game half replaced. Quake Live's data is connected at the
+/// end when it is missing, as in a new folder.
 pub fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
     let result = run(install, version, &cancel, &sink);
     sink(match result {
         Ok(()) => Progress::Done {
-            version: version.to_owned(),
+            version: Some(version.to_owned()),
+            data: data(install, &cancel, &sink),
         },
         Err(Stop::Cancelled) => Progress::Cancelled,
         Err(Stop::Failed(e)) => {
@@ -82,6 +94,20 @@ pub fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: 
             Progress::Failed(e)
         }
     });
+}
+
+/// Only connects Quake Live's data to `install`; reports as `install` does.
+pub fn connect_data(install: &Install, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
+    sink(Progress::Done {
+        version: None,
+        data: data(install, &cancel, &sink),
+    });
+}
+
+fn data(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(Progress)) -> game_data::Outcome {
+    game_data::connect(install, cancel, &|done, total| {
+        sink(Progress::Data { done, total })
+    })
 }
 
 fn run(
@@ -258,7 +284,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// The suffix of a file being written, and of one moved aside.
-const FRESH: &str = "qznew";
+pub const FRESH: &str = "qznew";
 const ASIDE: &str = "qzold";
 
 /// Puts `fresh` in place of `target`; a target in use is moved aside first,
