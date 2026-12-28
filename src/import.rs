@@ -1,4 +1,4 @@
-//! The player's configs and demos of Quake Live, taken into Quake Zero's
+//! The player's configs, HUDs and demos of Quake Live, taken into Quake Zero's
 //! `baseqz`: by itself into a new installation (one without any config), and
 //! from the menu of the game's card.
 //!
@@ -17,13 +17,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::failure::Failure;
-use crate::files::{self, Entry};
+use crate::files;
 use crate::game::Install;
 use crate::history::{self, Source, Store};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Imported {
     pub configs: usize,
+    /// Files of the player's HUDs, the `ui` folder (`cg_hudFiles` of a
+    /// config names one).
+    pub huds: usize,
     pub demos: usize,
     /// Those that are in `baseqz` already and stay as they are.
     pub kept: usize,
@@ -78,11 +81,35 @@ fn sources(game: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A file to take: from where, to where, and whether it is a config.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Config,
+    Hud,
+    Demo,
+}
+
+/// A file to take: from where, to where.
 struct Item {
-    from: Entry,
+    from: PathBuf,
     to: PathBuf,
-    config: bool,
+    kind: Kind,
+}
+
+/// The files of `dir` and its subfolders, as paths in it.
+fn tree(dir: &Path, inner: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir.join(inner))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let path = inner.join(entry.file_name());
+        // Links are left out: they may lead out of the folder, or back.
+        match entry.file_type() {
+            Ok(t) if t.is_dir() && depth > 0 => tree(dir, &path, depth - 1, found),
+            Ok(t) if t.is_file() => found.push(path),
+            _ => {}
+        }
+    }
 }
 
 fn items(sources: &[PathBuf], install: &Install) -> Vec<Item> {
@@ -93,14 +120,21 @@ fn items(sources: &[PathBuf], install: &Install) -> Vec<Item> {
             .into_iter()
             // Quake Live's example for a server, not the player's.
             .filter(|e| !e.name.eq_ignore_ascii_case("server.cfg"))
-            .map(|e| (install.base().join(&e.name), e, true));
+            .map(|e| (install.base().join(&e.name), e.path, Kind::Config));
+        let ui = base.join("ui");
+        let mut huds = Vec::new();
+        tree(&ui, Path::new(""), 6, &mut huds);
+        let huds = huds.into_iter().map(|path| {
+            let to = install.base().join("ui").join(&path);
+            (to, ui.join(path), Kind::Hud)
+        });
         let demos = files::demos(&base.join("demos"))
             .into_iter()
-            .map(|e| (install.demos_dir().join(&e.name), e, false));
-        for (to, from, config) in configs.chain(demos) {
+            .map(|e| (install.demos_dir().join(&e.name), e.path, Kind::Demo));
+        for (to, from, kind) in configs.chain(huds).chain(demos) {
             // The player's own goes before one of the same name.
             if seen.insert(to.to_string_lossy().to_lowercase()) {
-                items.push(Item { from, to, config });
+                items.push(Item { from, to, kind });
             }
         }
     }
@@ -126,8 +160,11 @@ fn take(
         sink(i, items.len());
         match take_one(item, store, replace) {
             Ok(false) => imported.kept += 1,
-            Ok(true) if item.config => imported.configs += 1,
-            Ok(true) => imported.demos += 1,
+            Ok(true) => match item.kind {
+                Kind::Config => imported.configs += 1,
+                Kind::Hud => imported.huds += 1,
+                Kind::Demo => imported.demos += 1,
+            },
             Err(e) => {
                 log::warn!("{e}");
                 failed += 1;
@@ -140,7 +177,10 @@ fn take(
             .detail("files failed", format!("{failed} of {}", items.len()))
             .detail(
                 "files taken",
-                format!("{} configs, {} demos", imported.configs, imported.demos),
+                format!(
+                    "{} configs, {} HUD files, {} demos",
+                    imported.configs, imported.huds, imported.demos
+                ),
             )),
         None => Ok(imported),
     }
@@ -148,17 +188,19 @@ fn take(
 
 /// Takes a file; false when the one already there stays.
 fn take_one(item: &Item, store: Option<&Store>, replace: bool) -> Result<bool, Failure> {
-    let (from, to) = (item.from.path.as_path(), item.to.as_path());
+    let (from, to) = (item.from.as_path(), item.to.as_path());
+    let name = from.file_name().unwrap_or_default().to_string_lossy();
+    let config = item.kind == Kind::Config;
     let failure = |e: std::io::Error| {
         let what = tr!(
-            format!("{} of Quake Live could not be taken", item.from.name),
-            format!("Не удалось забрать {} из Quake Live", item.from.name)
+            format!("{name} of Quake Live could not be taken"),
+            format!("Не удалось забрать {name} из Quake Live")
         );
         Failure::io(what, to, &e).detail("from", from.display())
     };
     if to.exists() {
         // A config too large for the history could not be brought back.
-        let replaceable = replace && item.config && {
+        let replaceable = replace && config && {
             let size = std::fs::metadata(to).map_err(failure)?.len();
             size <= history::MAX_SIZE
         };
@@ -173,7 +215,7 @@ fn take_one(item: &Item, store: Option<&Store>, replace: bool) -> Result<bool, F
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder).map_err(failure)?;
     }
-    if !item.config && std::fs::hard_link(from, to).is_ok() {
+    if item.kind == Kind::Demo && std::fs::hard_link(from, to).is_ok() {
         return Ok(true);
     }
     // Beside its target first, so that a copy cut off is not taken for it.
@@ -202,12 +244,14 @@ mod tests {
         let live = dir.join("Quake Live");
         let player = live.join("76561190000000001").join("baseq3");
         std::fs::create_dir_all(player.join("demos")).unwrap();
+        std::fs::create_dir_all(player.join("ui").join("mine")).unwrap();
         std::fs::create_dir_all(live.join("baseq3")).unwrap();
         for (file, text) in [
             (player.join("qzconfig.cfg"), "bind w +forward"),
             (player.join("autoexec.cfg"), "exec mine"),
             (player.join("demos").join("duel.dm_91"), "demo"),
             (player.join("demos").join("notes.txt"), "no demo"),
+            (player.join("ui").join("mine").join("hud.menu"), "hud"),
             (live.join("baseq3").join("server.cfg"), "example"),
             (live.join("baseq3").join("autoexec.cfg"), "older"),
             (live.join("baseq3").join("mine.cfg"), "by hand"),
@@ -236,6 +280,10 @@ mod tests {
         assert_eq!(read("autoexec.cfg"), "exec mine");
         assert_eq!(read("mine.cfg"), "by hand");
         assert_eq!(read("demos/duel.dm_91"), "demo");
+        assert_eq!(
+            (read("ui/mine/hud.menu").as_str(), imported.huds),
+            ("hud", 1)
+        );
         assert!(!install.base().join("server.cfg").exists());
         // A config is a copy: a change here does not reach Quake Live.
         std::fs::write(install.base().join("autoexec.cfg"), "changed").unwrap();
@@ -289,7 +337,7 @@ mod tests {
         let go = AtomicBool::new(false);
         let failure = take(&sources(&live), &install, None, false, &go, &|_, _| {}).unwrap_err();
         assert!(failure.what.contains("autoexec.cfg"));
-        assert!(failure.report().contains("files failed: 1 of 4"));
+        assert!(failure.report().contains("files failed: 1 of 5"));
         assert!(install.base().join("qzconfig.cfg").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

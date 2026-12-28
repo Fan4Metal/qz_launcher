@@ -216,11 +216,11 @@ impl QzApp {
     /// when the user `asked` for it.
     fn tell_import(&mut self, imported: &Option<Imported>, asked: bool) {
         match imported {
-            Some(i) if i.configs + i.demos > 0 => {
-                let (configs, demos) = (i.configs, i.demos);
+            Some(i) if i.configs + i.huds + i.demos > 0 => {
+                let (configs, huds, demos) = (i.configs, i.huds, i.demos);
                 self.notify_info(tr!(
-                    format!("Taken from Quake Live: configs: {configs}, demos: {demos}"),
-                    format!("Из Quake Live взято: конфигов — {configs}, демок — {demos}")
+                    format!("Taken from Quake Live: configs: {configs}, HUD files: {huds}, demos: {demos}"),
+                    format!("Из Quake Live взято: конфигов — {configs}, файлов HUD — {huds}, демок — {demos}")
                 ));
             }
             Some(_) if asked => self.notify_info(tr!(
