@@ -61,7 +61,7 @@ pub enum Msg {
     Players(SocketAddrV4, Result<Vec<a2s::Player>, String>),
     /// An event of the RCON client (of that generation) of an own server.
     Rcon(SocketAddrV4, u64, rcon::Event),
-    Releases(Result<Vec<Release>, String>),
+    Releases(Result<Vec<Release>, Failure>),
     /// The version `launcher.toml` of the game in that folder records now.
     InstalledVersion(PathBuf, Option<String>),
     Notes(String, Lang, Result<String, String>),
@@ -99,12 +99,12 @@ fn scans_servers_by_itself() -> bool {
 
 /// Something loaded in the background.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum Load {
+pub enum Load<E = String> {
     #[default]
     Idle,
     Loading,
     Ready,
-    Failed(String),
+    Failed(E),
 }
 
 pub use crate::settings::ServerTab;
@@ -171,7 +171,7 @@ pub struct QzApp {
 
     // Updates.
     pub releases: Vec<Release>,
-    pub releases_state: Load,
+    pub releases_state: Load<Failure>,
     pub selected_release: Option<String>,
     pub notes: HashMap<(String, Lang), Result<String, String>>,
     pub notes_loading: HashSet<(String, Lang)>,

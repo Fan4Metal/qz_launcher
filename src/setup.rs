@@ -132,6 +132,12 @@ impl QzApp {
         releases::update_for(&self.releases, None, self.prefs.experimental)
     }
 
+    /// Whether there is no version to install because their list was not
+    /// received (one received before is in the cache).
+    fn lacks_list(&self) -> bool {
+        self.newest().is_none() && matches!(self.releases_state, Load::Failed(_))
+    }
+
     /// Installs the newest version into the setup's folder.
     fn install_new(&mut self, cx: &mut Context<Self>) {
         if self.game_dir_is_held(cx) {
@@ -259,7 +265,11 @@ impl QzApp {
                             .w_full()
                             .max_w(width)
                             .gap_3()
-                            .children(self.render_failure(palette, cx))
+                            .children(if self.lacks_list() {
+                                self.render_list_failure(palette, cx)
+                            } else {
+                                self.render_failure(palette, cx)
+                            })
                             .children(self.render_progress(palette, cx))
                             .child(self.render_setup_buttons(palette, busy, cx)),
                     ),
@@ -268,7 +278,8 @@ impl QzApp {
 
     fn render_setup_buttons(&self, palette: &Palette, busy: bool, cx: &mut Context<Self>) -> Div {
         // The failure has its own button to try again.
-        let failed = matches!(&self.update_failed, Some((Job::Install { .. }, _)));
+        let failed =
+            self.lacks_list() || matches!(&self.update_failed, Some((Job::Install { .. }, _)));
         let ready = self.setup_dir().is_some() && self.newest().is_some();
         h_flex()
             .w_full()
@@ -320,22 +331,14 @@ impl QzApp {
                 )),
                 Spinner::new().small(),
             ),
-            Load::Failed(e) => row(
+            // Why, and what to do, is told above the buttons.
+            Load::Failed(_) => row(
                 palette,
                 title,
-                Some(hint(
-                    palette,
-                    tr!(
-                        format!("The list of versions was not received: {e}"),
-                        format!("Не удалось получить список версий: {e}")
-                    ),
-                )),
-                Button::new("setup-releases")
-                    .small()
-                    .outline()
-                    .icon(IconName::RefreshCw)
-                    .label(tr!("Try again", "Повторить"))
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh_releases(cx))),
+                Some(hint(palette, tr!("unknown", "неизвестна"))),
+                gpui_kit::component::Icon::new(IconName::CircleX)
+                    .size(sc(18.))
+                    .text_color(palette.bad),
             ),
             Load::Ready => row(
                 palette,

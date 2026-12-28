@@ -9,6 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::failure::Failure;
 use crate::i18n::Lang;
 
 const LIST_URL: &str = "https://api.github.com/repos/foressssst/quakezero/releases?per_page=40";
@@ -105,13 +106,17 @@ pub fn english_part(body: &str) -> String {
 }
 
 /// The releases, newest first, drafts left out.
-pub fn fetch_list() -> Result<Vec<Release>, String> {
+pub fn fetch_list() -> Result<Vec<Release>, Failure> {
     match get_json::<Vec<Release>>(LIST_URL) {
         Ok(list) => Ok(clean(list)),
         Err(github) => {
             log::warn!("releases from GitHub: {github}; trying the mirror");
-            let mut list = get_json::<Vec<Release>>(&format!("{R2}/launcher/release-beta.json"))
-                .map_err(|e| format!("{github}; mirror: {e}"))?;
+            let mirror = format!("{R2}/launcher/release-beta.json");
+            // GitHub's failure is the one told, the mirror's among the details.
+            let mut list = get_json::<Vec<Release>>(&mirror).map_err(|e| Failure {
+                details: [github.details.clone(), e.details].concat(),
+                ..github
+            })?;
             if let Ok(latest) = get_json::<Release>(&format!("{R2}/launcher/release-latest.json"))
                 && !list.iter().any(|r| r.tag == latest.tag)
             {
@@ -128,14 +133,36 @@ fn clean(mut list: Vec<Release>) -> Vec<Release> {
     list
 }
 
-fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
-    let host = url.split('/').nth(2).unwrap_or(url);
-    let (status, body) =
-        crate::win::https_get(url, 15_000, 8 << 20).map_err(|e| format!("{host}: {e}"))?;
+fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, Failure> {
+    let (status, body) = crate::win::https_get(url, 15_000, 8 << 20)
+        .map_err(|e| Failure::http(no_list(), url, &e))?;
     if status != 200 {
-        return Err(format!("{host}: HTTP {status}"));
+        return Err(Failure::status(no_list(), url, status));
     }
-    serde_json::from_slice(&body).map_err(|e| format!("{host}: unreadable answer: {e}"))
+    parse_json(url, &body)
+}
+
+fn parse_json<T: serde::de::DeserializeOwned>(url: &str, body: &[u8]) -> Result<T, Failure> {
+    serde_json::from_slice(body).map_err(|e| {
+        let cause = crate::tr!(
+            "the server's answer could not be read",
+            "не удалось прочитать ответ сервера"
+        );
+        Failure::new(no_list(), cause)
+            .hint(crate::tr!(
+                "A proxy, a VPN or the sign-in page of a network may have answered instead: check the connection and try again.",
+                "Вместо сервера могли ответить прокси, VPN или страница входа в сеть: проверьте подключение и повторите."
+            ))
+            .detail("url", url)
+            .detail("error", e)
+    })
+}
+
+fn no_list() -> &'static str {
+    crate::tr!(
+        "The list of versions was not received",
+        "Не удалось получить список версий"
+    )
 }
 
 /// The release's notes in `lang`: its notes file, else the body's English part.
@@ -377,6 +404,14 @@ mod tests {
         assert_eq!(list[0].notes_asset(Lang::Ru).unwrap().size, 1731);
         assert!(list[0].notes_asset(Lang::En).is_none());
         assert!(list[0].installable());
+    }
+
+    #[test]
+    fn an_answer_that_is_no_list_is_told_with_what_to_try() {
+        let page = b"<html>Sign in to the network</html>";
+        let failure = parse_json::<Vec<Release>>(LIST_URL, page).unwrap_err();
+        assert!(failure.hint.is_some());
+        assert!(failure.report().contains(LIST_URL));
     }
 
     /// Asks GitHub: `cargo test fetches_the_list -- --ignored`.

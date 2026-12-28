@@ -55,7 +55,7 @@ impl QzApp {
         cx.notify();
     }
 
-    pub fn take_releases(&mut self, result: Result<Vec<Release>, String>, cx: &mut Context<Self>) {
+    pub fn take_releases(&mut self, result: Result<Vec<Release>, Failure>, cx: &mut Context<Self>) {
         match result {
             Ok(list) => {
                 releases::save_cached_list(&list);
@@ -384,107 +384,141 @@ impl QzApp {
         }
     }
 
-    /// The last failure: what, why, what to try, the technical details.
+    /// The last failure, with what can be done about it.
     pub fn render_failure(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (job, failure) = self.update_failed.as_ref()?;
-        let report = failure.report();
-        let distrusted = match job {
-            Job::Install { version, .. } if failure.distrusted => Some(version.clone()),
-            _ => None,
+        let mut actions = vec![
+            Button::new("retry-update")
+                .small()
+                .primary()
+                .icon(IconName::RefreshCw)
+                .label(tr!("Try again", "Повторить"))
+                .on_click(cx.listener(|this, _, _, cx| this.retry_update(cx))),
+        ];
+        if let Job::Install { version, .. } = job
+            && failure.distrusted
+        {
+            let version = version.clone();
+            actions.push(
+                Button::new("install-anyway")
+                    .small()
+                    .outline()
+                    .icon(IconName::TriangleAlert)
+                    .label(tr!("Install anyway", "Всё равно установить"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.install_version(version.clone(), true, cx);
+                    })),
+            );
+        }
+        let close = Button::new("close-failure")
+            .small()
+            .ghost()
+            .label(tr!("Close", "Закрыть"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.update_failed = None;
+                cx.notify();
+            }));
+        Some(Self::failure_box(
+            failure,
+            actions,
+            Some(close),
+            palette,
+            cx,
+        ))
+    }
+
+    /// Why the list of versions was not received, for the setup, which can
+    /// do nothing without it.
+    pub fn render_list_failure(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Load::Failed(failure) = &self.releases_state else {
+            return None;
         };
-        Some(
-            v_flex()
-                .flex_none()
-                .w_full()
-                .p_4()
-                .gap_2()
-                .rounded(px(10.))
-                .bg(palette.layer)
-                .border_1()
-                .border_color(palette.bad)
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .text_color(palette.bad)
-                        .child(Icon::new(IconName::CircleX).size(px(18.)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(failure.what.clone()),
-                        ),
-                )
-                .child(div().text_sm().child(tr!(
-                    format!("Cause: {}", failure.cause),
-                    format!("Причина: {}", failure.cause)
-                )))
-                .children(
-                    failure
-                        .hint
-                        .clone()
-                        .map(|hint| div().text_sm().text_color(palette.ink2).child(hint)),
-                )
-                .child(
-                    v_flex().text_xs().text_color(palette.ink3).children(
-                        failure
-                            .details
-                            .iter()
-                            .map(|line| div().w_full().child(line.clone())),
+        let retry = Button::new("retry-releases")
+            .small()
+            .primary()
+            .icon(IconName::RefreshCw)
+            .label(tr!("Try again", "Повторить"))
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_releases(cx)));
+        Some(Self::failure_box(failure, vec![retry], None, palette, cx))
+    }
+
+    /// A failure: what, why, what to try, the technical details, and the
+    /// buttons, `actions` before **Copy** and `close` after it.
+    fn failure_box(
+        failure: &Failure,
+        actions: Vec<Button>,
+        close: Option<Button>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let report = failure.report();
+        v_flex()
+            .flex_none()
+            .w_full()
+            .p_4()
+            .gap_2()
+            .rounded(px(10.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.bad)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_color(palette.bad)
+                    .child(Icon::new(IconName::CircleX).size(px(18.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(failure.what.clone()),
                     ),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("retry-update")
-                                .small()
-                                .primary()
-                                .icon(IconName::RefreshCw)
-                                .label(tr!("Try again", "Повторить"))
-                                .on_click(cx.listener(|this, _, _, cx| this.retry_update(cx))),
-                        )
-                        .children(distrusted.map(|version| {
-                            Button::new("install-anyway")
-                                .small()
-                                .outline()
-                                .icon(IconName::TriangleAlert)
-                                .label(tr!("Install anyway", "Всё равно установить"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.install_version(version.clone(), true, cx);
-                                }))
-                        }))
-                        .child(
-                            Button::new("copy-failure")
-                                .small()
-                                .outline()
-                                .icon(IconName::Copy)
-                                .label(tr!("Copy", "Скопировать"))
-                                .tooltip(tr!(
-                                    "Copy the message with its details",
-                                    "Скопировать сообщение с подробностями"
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        report.clone(),
-                                    ));
-                                    this.notify_info(tr!("Copied", "Скопировано"));
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("close-failure")
-                                .small()
-                                .ghost()
-                                .label(tr!("Close", "Закрыть"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.update_failed = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .into_any_element(),
-        )
+            )
+            .child(div().text_sm().child(tr!(
+                format!("Cause: {}", failure.cause),
+                format!("Причина: {}", failure.cause)
+            )))
+            .children(
+                failure
+                    .hint
+                    .clone()
+                    .map(|hint| div().text_sm().text_color(palette.ink2).child(hint)),
+            )
+            .child(
+                v_flex().text_xs().text_color(palette.ink3).children(
+                    failure
+                        .details
+                        .iter()
+                        .map(|line| div().w_full().child(line.clone())),
+                ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .children(actions)
+                    .child(
+                        Button::new("copy-failure")
+                            .small()
+                            .outline()
+                            .icon(IconName::Copy)
+                            .label(tr!("Copy", "Скопировать"))
+                            .tooltip(tr!(
+                                "Copy the message with its details",
+                                "Скопировать сообщение с подробностями"
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(report.clone()));
+                                this.notify_info(tr!("Copied", "Скопировано"));
+                                cx.notify();
+                            })),
+                    )
+                    .children(close),
+            )
+            .into_any_element()
     }
 
     fn cancel_update(&mut self, cx: &mut Context<Self>) {
@@ -918,10 +952,20 @@ impl QzApp {
                     .child(summary)
                     .children(progress)
                     .when_some(failed, |d, e| {
-                        d.child(div().text_xs().text_color(palette.bad).child(tr!(
-                            format!("The list could not be refreshed: {e}"),
-                            format!("Не удалось обновить список: {e}")
-                        )))
+                        let cause = e.cause;
+                        d.child(
+                            v_flex()
+                                .gap_1()
+                                .text_xs()
+                                .child(div().text_color(palette.bad).child(tr!(
+                                    format!("The list could not be refreshed: {cause}"),
+                                    format!("Не удалось обновить список: {cause}")
+                                )))
+                                .children(
+                                    e.hint
+                                        .map(|hint| div().text_color(palette.ink3).child(hint)),
+                                ),
+                        )
                     }),
             )
             .child(

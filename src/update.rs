@@ -379,7 +379,14 @@ fn download(
         )
     };
     let url = releases::file_url(version, ZIP_NAME);
-    let unwritten = |e: std::io::Error| Failure::io(what(), part, &e).detail("url", &url);
+    // The folder is to blame, not the download.
+    let unwritten = |e: std::io::Error| {
+        let what = crate::tr!(
+            "The game's folder could not be written to",
+            "Не удалось записать файл в папку игры"
+        );
+        Failure::io(what, part, &e)
+    };
     let unhashed = |e: String| Failure::new(what(), e);
     let mut file = std::io::BufWriter::new(std::fs::File::create(part).map_err(unwritten)?);
     let mut hash = crate::win::Sha256::new().map_err(unhashed)?;
