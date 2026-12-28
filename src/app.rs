@@ -28,7 +28,7 @@ use crate::a2s;
 use crate::about::AboutView;
 use crate::failure::Failure;
 use crate::files::{ConfigText, Entry};
-use crate::game::{self, Install, Joined};
+use crate::game::{self, Install, Joined, Shown};
 use crate::i18n::{Lang, LangChoice};
 use crate::rcon;
 use crate::releases::{self, Release};
@@ -75,8 +75,11 @@ pub enum Msg {
     Launcher(self_update::Event),
     /// The versions of a config (`config_history.rs`).
     History(PathBuf, Result<Vec<crate::config_history::Loaded>, String>),
-    /// The game started here has quit, its configs copied into the history.
-    GameExited,
+    /// The game started here has quit, its configs copied into the history;
+    /// whether it was a demo with its own options (`QzApp::demo_games`).
+    GameExited(bool),
+    /// The running game could not be shown.
+    NotShown(Shown),
     /// What became of a server handed to the running game.
     Joined(SocketAddrV4, std::io::Result<Joined>),
     /// A demo or a config went to the Recycle Bin, or could not.
@@ -115,6 +118,9 @@ pub struct UpdateTask {
 pub struct QzApp {
     pub prefs: Prefs,
     pub install: Option<Install>,
+    /// The games running a demo with its own options, whose configs are put
+    /// back when they quit.
+    demo_games: usize,
     pub installed_version: Option<String>,
     /// The game's folder is being looked for (the first start).
     pub finding: bool,
@@ -440,6 +446,7 @@ impl QzApp {
             selected_release,
             notes: HashMap::new(),
             notes_loading: HashSet::new(),
+            demo_games: 0,
             update: None,
             update_failed: None,
             launcher: self_update::Updates::new(),
@@ -643,7 +650,11 @@ impl QzApp {
                 Msg::History(path, versions) => self.take_config_history(path, versions),
                 // The game may have rewritten the config shown, which the scan
                 // reads again.
-                Msg::GameExited => self.scan_files(),
+                Msg::GameExited(own_options) => {
+                    self.demo_games -= usize::from(own_options);
+                    self.scan_files();
+                }
+                Msg::NotShown(shown) => self.take_not_shown(shown, cx),
                 Msg::Joined(server, result) => self.take_joined(server, result, cx),
                 Msg::Recycled(result) => {
                     if let Err(e) = result {
@@ -747,6 +758,16 @@ impl QzApp {
 
     /// Play and both ways of joining a server use the client on the card.
     pub fn play(&mut self, server: Option<SocketAddrV4>, cx: &mut Context<Self>) {
+        // Not in a game with a demo's options: what is changed in it is lost,
+        // as the configs are put back when it quits.
+        if self.prefs.game_client == GameClient::QuakeZero && self.demo_games > 0 {
+            self.notify_error(tr!(
+                "The game runs with the demos' own options. Close it to play",
+                "Игра запущена с параметрами для демок. Закройте её, чтобы играть"
+            ));
+            cx.notify();
+            return;
+        }
         let can_start = self.install.is_some() && self.update.is_none();
         if let Some(addr) = server
             && (can_start || self.prefs.game_client == GameClient::QuakeLive)
@@ -786,16 +807,34 @@ impl QzApp {
         }
         self.work(move |tx| {
             // Shown at once: the click lets the launcher give the focus away.
-            install.show();
             if let Some(server) = server {
+                install.show();
                 // Longer than a map takes to load.
                 let result = install.join(server, std::time::Duration::from_secs(20));
                 log::info!("{server} for the running game: {result:?}");
                 let _ = tx.send_blocking(Msg::Joined(server, result));
+                return;
+            }
+            let shown = install.show_soon(std::time::Duration::from_secs(5));
+            if shown != Shown::Window {
+                log::info!("the running game: {shown:?}");
+                let _ = tx.send_blocking(Msg::NotShown(shown));
             }
         });
         cx.notify();
         true
+    }
+
+    fn take_not_shown(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        match shown {
+            Shown::Window => {}
+            // It was closing as Play was pressed.
+            Shown::Quit => self.play(None, cx),
+            Shown::NoWindow => self.notify_error(tr!(
+                "The game is running already, but it has no window. If none appears, end the quakezero process in the Task Manager and press Play again",
+                "Игра уже запущена, но её окна нет. Если оно не появится, завершите процесс quakezero в диспетчере задач и нажмите «Играть» снова"
+            )),
+        }
     }
 
     fn take_joined(
@@ -859,23 +898,26 @@ impl QzApp {
         match install.launch(launch.renderer, &args, &launch.extra) {
             // The configs copied as they are before the game and again when
             // it quits, so that what it wrote itself shows in their history.
-            Ok(mut game) => self.work(move |tx| {
-                let store = crate::history::Store::of(&install.dir);
-                let snapshot = |source| {
-                    if let Some(store) = &store {
-                        let list = crate::files::configs(&install.base());
-                        store.snapshot_all(list.iter().map(|c| c.path.as_path()), source);
+            Ok(mut game) => {
+                self.demo_games += usize::from(launch.keep_configs);
+                self.work(move |tx| {
+                    let store = crate::history::Store::of(&install.dir);
+                    let snapshot = |source| {
+                        if let Some(store) = &store {
+                            let list = crate::files::configs(&install.base());
+                            store.snapshot_all(list.iter().map(|c| c.path.as_path()), source);
+                        }
+                    };
+                    snapshot(crate::history::Source::Outside);
+                    let _ = game.wait();
+                    if let Some(written) = written {
+                        let count = written.restore();
+                        log::info!("demo's options: {count} written configs put back");
                     }
-                };
-                snapshot(crate::history::Source::Outside);
-                let _ = game.wait();
-                if let Some(written) = written {
-                    let count = written.restore();
-                    log::info!("demo's options: {count} written configs put back");
-                }
-                snapshot(crate::history::Source::Game);
-                let _ = tx.send_blocking(Msg::GameExited);
-            }),
+                    snapshot(crate::history::Source::Game);
+                    let _ = tx.send_blocking(Msg::GameExited(launch.keep_configs));
+                })
+            }
             Err(e) => self.notify_error(e),
         }
         cx.notify();

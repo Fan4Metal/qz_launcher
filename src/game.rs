@@ -35,6 +35,17 @@ pub enum Joined {
     Unanswered,
 }
 
+/// What became of showing the running game (`Install::show_soon`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shown {
+    Window,
+    /// It runs without a window: hung as it quit, or its exe is held by
+    /// another program.
+    NoWindow,
+    /// It has quit meanwhile.
+    Quit,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Install {
     pub dir: PathBuf,
@@ -85,6 +96,24 @@ impl Install {
     /// Brings the running game's window to the front; not on the UI thread.
     pub fn show(&self) -> bool {
         crate::win::bring_to_front(&self.exes())
+    }
+
+    /// `show`, waiting for the window of a game that is starting up; what the
+    /// game does when there is none after `wait`.
+    pub fn show_soon(&self, wait: std::time::Duration) -> Shown {
+        let until = std::time::Instant::now() + wait;
+        loop {
+            if self.show() {
+                return Shown::Window;
+            }
+            if !self.running() {
+                return Shown::Quit;
+            }
+            if std::time::Instant::now() >= until {
+                return Shown::NoWindow;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
     }
 
     /// Makes the running game connect to `server`: four times a second it
@@ -455,6 +484,15 @@ mod tests {
         let wait = std::time::Duration::from_secs(10);
         assert_eq!(install.join(server, wait).unwrap(), Joined::Taken);
         assert_eq!(game.join().unwrap(), "127.0.0.1:27960");
+        let _ = std::fs::remove_dir_all(&install.dir);
+    }
+
+    #[test]
+    fn a_game_without_a_window_is_told_from_one_that_quit() {
+        let (install, held) = running_game("window");
+        assert_eq!(install.show_soon(SOON), Shown::NoWindow);
+        drop(held);
+        assert_eq!(install.show_soon(SOON), Shown::Quit);
         let _ = std::fs::remove_dir_all(&install.dir);
     }
 
