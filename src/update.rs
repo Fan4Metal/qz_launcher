@@ -209,7 +209,7 @@ fn run(
         );
         Failure::io(what, &install.dir, &e)
     })?;
-    let part = install.dir.join("qz_launcher-download.part");
+    let part = install.dir.join(PART);
     let result = download(version, entry, &part, cancel, sink);
     // Also when it was cancelled as the last piece came, or while the file
     // was checked: nothing is replaced yet.
@@ -528,6 +528,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 /// The suffix of a file being written, and of one moved aside.
 pub const FRESH: &str = "qznew";
+
+/// The archive being downloaded, in the game's folder.
+pub const PART: &str = "qz_launcher-download.part";
 const ASIDE: &str = "qzold";
 
 /// Puts `fresh` in place of `target`; a target in use is moved aside first,

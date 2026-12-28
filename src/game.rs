@@ -360,10 +360,13 @@ pub fn split_args(text: &str) -> Vec<String> {
 }
 
 /// Whether `dir` looks like a game folder the user may pick: a Quake Zero
-/// folder, or an empty one to install into.
+/// folder, or an empty one to install into. What a first installation cut off
+/// left of its download does not count.
 pub fn acceptable_dir(dir: &Path) -> bool {
     Install::at(dir).is_some()
-        || std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+        || std::fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|e| e.is_ok_and(|e| e.file_name() == crate::update::PART))
+        })
 }
 
 #[cfg(test)]
@@ -544,6 +547,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let saved = dir.display().to_string();
+        assert_eq!(new_dir(&saved, None).as_ref(), Some(&dir));
+        // The launcher was closed or killed during the download.
+        std::fs::write(dir.join(crate::update::PART), b"x").unwrap();
         assert_eq!(new_dir(&saved, None).as_ref(), Some(&dir));
         std::fs::write(dir.join("theirs.txt"), b"x").unwrap();
         assert_ne!(new_dir(&saved, None).as_ref(), Some(&dir));
