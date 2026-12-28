@@ -318,6 +318,9 @@ pub struct Prefs {
     pub game_dir: String,
     pub game_client: GameClient,
     pub renderer: Renderer,
+    /// Ask for the game's releases at start; off, only once the Updates page
+    /// is opened, or for a game still to be installed.
+    pub check_game_updates: bool,
     /// Offer preview releases ("experimental") as updates.
     pub experimental: bool,
     /// Favourite servers, `ip:port`.
@@ -402,6 +405,7 @@ impl Default for Prefs {
             game_dir: String::new(),
             game_client: GameClient::default(),
             renderer: Renderer::Vulkan,
+            check_game_updates: true,
             experimental: false,
             favorites: Vec::new(),
             favorites_imported: false,
@@ -470,6 +474,11 @@ impl Prefs {
             _ => {}
         }
         Some((self.sort, self.sort_reverse))
+    }
+
+    /// Whether the start asks for the game's releases, with `page` open.
+    pub fn asks_releases_at_start(&self, page: Page) -> bool {
+        self.check_game_updates || page == Page::Updates
     }
 
     pub fn has_recent_tab(&self) -> bool {
@@ -1068,6 +1077,18 @@ mod tests {
         assert_eq!(prefs.server_folders.len(), 2);
         prefs.server_tab = ServerTab::Folder(2);
         assert_eq!(prefs.active_server_tab(), ServerTab::All);
+    }
+
+    #[test]
+    fn the_games_releases_are_asked_for_until_turned_off() {
+        assert!(Prefs::parse("{}").unwrap().check_game_updates);
+        let off = Prefs {
+            check_game_updates: false,
+            ..Prefs::default()
+        };
+        assert!(off.asks_releases_at_start(Page::Updates));
+        assert!(!off.asks_releases_at_start(Page::Servers));
+        assert!(Prefs::default().asks_releases_at_start(Page::Servers));
     }
 
     #[test]

@@ -25,6 +25,14 @@ use crate::theme::{Palette, sc};
 use crate::update::{self, Job, Progress};
 
 impl QzApp {
+    /// Asks for the releases where they are needed, unless this run has: the
+    /// check at start may be off (`Prefs::check_game_updates`).
+    pub fn need_releases(&mut self, cx: &mut Context<Self>) {
+        if self.releases_state == Load::Idle {
+            self.refresh_releases(cx);
+        }
+    }
+
     pub fn refresh_releases(&mut self, cx: &mut Context<Self>) {
         if self.releases_state == Load::Loading {
             return;

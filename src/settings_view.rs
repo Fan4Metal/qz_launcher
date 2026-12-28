@@ -1221,6 +1221,13 @@ impl SettingsView {
                     .ok();
             });
         let app = self.app.clone();
+        let check_game_switch = Switch::new("check-game-updates")
+            .checked(state.prefs.check_game_updates)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_check_game_updates(*on, cx))
+                    .ok();
+            });
+        let app = self.app.clone();
         let experimental_switch =
             Switch::new("experimental")
                 .checked(experimental)
@@ -1260,18 +1267,32 @@ impl SettingsView {
             section(
                 palette,
                 "Quake Zero",
-                vec![row(
-                    palette,
-                    tr!("Experimental versions", "Экспериментальные версии"),
-                    Some(hint(
+                vec![
+                    row(
                         palette,
-                        tr!(
-                            "Offer previews as updates too; the Updates page lists every version",
-                            "Предлагать и предварительные версии; на странице «Обновления» видны все"
-                        ),
-                    )),
-                    experimental_switch,
-                )],
+                        tr!("Check at start", "Проверять при запуске"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "When off, new versions are looked for only when you open the Updates page",
+                                "Если выключено, новые версии ищутся, только когда вы открываете страницу «Обновления»"
+                            ),
+                        )),
+                        check_game_switch,
+                    ),
+                    row(
+                        palette,
+                        tr!("Experimental versions", "Экспериментальные версии"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Offer previews as updates too; the Updates page lists every version",
+                                "Предлагать и предварительные версии; на странице «Обновления» видны все"
+                            ),
+                        )),
+                        experimental_switch,
+                    ),
+                ],
             ),
         ]
     }

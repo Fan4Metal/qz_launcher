@@ -491,7 +491,9 @@ impl QzApp {
                 app.query_saved_servers();
             }
         }
-        app.refresh_releases(cx);
+        if app.prefs.asks_releases_at_start(app.prefs.page) {
+            app.refresh_releases(cx);
+        }
         if app.prefs.check_updates
             && self_update::due(self_update::now(), app.prefs.last_update_check)
         {
@@ -528,6 +530,10 @@ impl QzApp {
                         && self.install.is_none()
                     {
                         self.set_install(install, cx);
+                    }
+                    if self.install.is_none() {
+                        // The card offers to install the newest version.
+                        self.need_releases(cx);
                     }
                 }
                 Msg::Steam(generation, event) => {
@@ -898,7 +904,7 @@ impl QzApp {
 
     /// Takes a folder without the game: it is installed there from Updates,
     /// which is shown.
-    fn set_new_dir(&mut self, dir: PathBuf) {
+    fn set_new_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.prefs.game_dir = dir.display().to_string();
         self.prefs.page = Page::Updates;
         self.prefs.save();
@@ -907,6 +913,7 @@ impl QzApp {
         self.update_failed = None;
         // The previous folder's demos and configs go.
         self.scan_files();
+        self.need_releases(cx);
     }
 
     fn tell_to_install(&mut self) {
@@ -929,7 +936,7 @@ impl QzApp {
             self.set_install(install, cx);
             return;
         }
-        self.set_new_dir(dir);
+        self.set_new_dir(dir, cx);
         match self.available_update().map(|r| r.version().to_owned()) {
             Some(version) => self.start_update(version, cx),
             // The releases are not here yet, or none is stable.
@@ -998,7 +1005,7 @@ impl QzApp {
                 if let Some(install) = Install::at(&dir) {
                     app.set_install(install, cx);
                 } else if game::acceptable_dir(&dir) {
-                    app.set_new_dir(dir);
+                    app.set_new_dir(dir, cx);
                     app.tell_to_install();
                 } else {
                     app.notify_error(tr!(
@@ -1030,6 +1037,9 @@ impl QzApp {
         }
         if page == Page::Demos || page == Page::Configs {
             self.scan_files();
+        }
+        if page == Page::Updates {
+            self.need_releases(cx);
         }
         cx.notify();
     }
@@ -1114,6 +1124,7 @@ impl QzApp {
         self.prefs.editor = defaults.editor;
         self.prefs.hidden_editors = defaults.hidden_editors;
         self.prefs.experimental = defaults.experimental;
+        self.set_check_game_updates(defaults.check_game_updates, cx);
         self.prefs.check_updates = defaults.check_updates;
         self.prefs.save();
         cx.notify();
@@ -1235,6 +1246,15 @@ impl QzApp {
         self.prefs.save();
         if on && self.launcher.status == self_update::Status::Unknown {
             self.check_launcher_update();
+        }
+        cx.notify();
+    }
+
+    pub fn set_check_game_updates(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.check_game_updates = on;
+        self.prefs.save();
+        if on {
+            self.need_releases(cx);
         }
         cx.notify();
     }
