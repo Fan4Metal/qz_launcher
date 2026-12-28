@@ -1,4 +1,4 @@
-# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 2c47aa4 (GPL-2.0).
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 446d135 (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
@@ -144,7 +144,7 @@ v	botsession#					set by the game: what a bot keeps across a map change, one per
 c	callvote					calls a vote\nusage: callvote <what> [value]
 v	capturelimit	8			sa	captures that win the match; 0 for no limit
 c	centerview					looks straight ahead again
-v	cg_allowTaunt	1	0	1	a	plays other players' taunts
+v	cg_allowTaunt	1	0	1	a	plays and shows other players' taunts
 v	cg_animateChatBalloon	1			a	animates the balloon over a player who is typing
 v	cg_animspeed	1			c	player animations; 0 freezes them
 v	cg_announcer	1	1	4	a	announcer voice\n    1 = Default\n    2 = Vadrigar\n    3 = Daemia\n    4 = Classic, the old Quake Live voice; lines it never had stay silent
@@ -177,6 +177,7 @@ v	cg_cgazY	250	0	480	a	vertical position of the CGaz bar in virtual 480p coordin
 v	cg_chatbeep	0	0	1	a	beeps on chat messages
 v	cg_chatHistoryLength	6	0	24	a	lines kept in the chat history
 v	cg_complaintWarning	1	0	1	a	after a teammate kills you, asks whether to file a complaint
+v	cg_crosshairAutoScale	0	0	1	a	shrink the crosshair from 100% to 60% between 200 and 2200 units from the aimed surface
 v	cg_crosshairBrightness	1.0	0	1	a	crosshair brightness
 v	cg_crosshairColor	25	1	26	a	crosshair colour, from a palette of 26: 1 to 24 go round the colour wheel from red,\n25 is white and 26 grey
 v	cg_crosshairDot	0	0	1		draws a dot in the middle of the crosshair
@@ -222,14 +223,17 @@ v	cg_damagePlum	g mg sg gl rl lg rg pg bfg gh cg ng pl hmg			a	weapons whose hit
 v	cg_damagePlumColor	0xFFFFFFFF			a	colour of the damage numbers when cg_damagePlumColorStyle is 4, 0xRRGGBBAA
 v	cg_damagePlumColorStyle	1	1	4	a	colour of the damage numbers\n    1 = One colour that fades\n    2 = By damage\n    3 = By weapon\n    4 = Custom, cg_damagePlumColor
 v	cg_damagePlumMotion	0	0	4	a	how damage numbers move\n    0 = Float up, slow down, sink back a little (stock)\n    1 = Pop and fall: a small hop, then they fall and fan out\n    2 = Rise straight up at an even speed\n    3 = Still: stay put and only fade\n    4 = Drift Up: rises slowly along the world Z axis without random scatter
+v	cg_damagePlumOrange	51	1	999	a	minimum damage for orange numbers when cg_damagePlumColorStyle is 2
 v	cg_damagePlumOutline	0	0	4	a	outline around the damage numbers, in screen pixels, 0 to 4; 0 = none
 v	cg_damagePlumOutlineColor	0x000000FF			a	colour of the damage-number outline, 0xRRGGBBAA; default black
 v	cg_damagePlumPop	0	0	1	a	damage numbers pop in: 1.6x size shrinking to normal in 150 ms
 v	cg_damagePlumPosition	0	0	1	a	where damage numbers appear\n    0 = Around the top of the player hit, with random scatter except in Drift Up mode\n    1 = One steady spot higher above the head
+v	cg_damagePlumRed	76	1	999	a	minimum damage for red numbers when cg_damagePlumColorStyle is 2
 v	cg_damagePlumScale	1	0.5	4	a	size of the damage numbers, 1 = normal, 0.5 to 4
 v	cg_damagePlumStack	0	0	3	a	how damage numbers of hits close together are shown\n    0 = One number per hit\n    1 = Combine: each hit replaces the recent numbers with one new number (OSP)\n    2 = Grow in place: one number stays still and counts up, then floats away\n    3 = Total only: nothing until the hits stop, then the total
 v	cg_damagePlumStackTime	750	0	2000	a	how long cg_damagePlumStack waits for the next hit, in milliseconds;\ngrow and total stacks also end when you stop firing that weapon or get a kill
 v	cg_damagePlumStackWeapons	g mg sg gl rl lg rg pg bfg gh cg ng pl hmg			a	weapons whose damage numbers stack, by short names (g mg sg gl rl lg rg pg bfg gh cg ng pl hmg);\nother weapons show one number per hit
+v	cg_damagePlumYellow	26	1	999	a	minimum damage for yellow numbers when cg_damagePlumColorStyle is 2. Lower values appear in blue
 v	cg_damageReport	1			a	Clan Arena: at the end of each round, prints the damage you gave and took against each player, with the health and armor they had left
 v	cg_damageSound	0	0	1	a	OSP Quake Champions damage_qc25, 50, 75 or 100 sounds when you take damage,\npicked by how much damage you took
 v	cg_deadBodyColor	0x101010FF			a	colour of dead bodies, as 0xRRGGBBAA
@@ -279,7 +283,7 @@ v	cg_drawInputCmdsX	320	0	640	a	horizontal position of the movement keys
 v	cg_drawInputCmdsY	240	0	480	a	vertical position of the movement keys
 v	cg_drawItemPickups	3	0	7	a	the last item you picked up, in the lower left; add the values\n    1 = Icon\n    2 = Name\n    4 = The match time of the pickup
 v	cg_drawPregameMessages	1	0	1		shows what the warmup is waiting for
-v	cg_drawProfileImages	1	0	1	a	shows players' Steam profile pictures where the HUD has them
+v	cg_drawProfileImages	1	0	1	a	shows players' Steam profile pictures where the HUD has them; 0 also leaves the chat and the console without pictures
 v	cg_drawRewards	1	0	1	a	shows medals
 v	cg_drawRewardsRowSize	1	1	9	a	medals shown side by side; past that, one medal with its count
 v	cg_drawSnapshot	0	0	2	a	shows the number of the current snapshot
@@ -315,7 +319,7 @@ v	cg_footsteps	1			c	footstep sounds
 v	cg_forceBlueTeamModel				a	model the blue team is drawn with, for spectators
 v	cg_forceDrawCrosshair	0	0	1	a	draws the crosshair and the name under it even with cg_draw2D at 0
 v	cg_forceEnemyModel				a	model every enemy is drawn with; empty for their own
-v	cg_forceEnemySkin				a	skin every enemy is drawn with, over cg_forceEnemyModel or their own model\n    bright = A flat skin in your enemy colours\n    sport = The sport skin\nEmpty leaves each of them their own.
+v	cg_forceEnemySkin				a	Sets the skin for all enemies, with or without cg_forceEnemyModel.\n    red = Red team skin\n    blue = Blue team skin\n    bright = Flat skin in your chosen enemy colours\n    sport = Sport skin\n    sport_red = Red sport skin\n    sport_blue = Blue sport skin\n    fb = Single unlit colour (fullbright), as with cg_fullbright 1\nLeave empty to keep each enemy's own skin.
 v	cg_forceEnemyWeaponColor	0	0	1	a	enemies' weapons take the enemy model's colours
 v	cg_forceRedTeamModel				a	model the red team is drawn with, for spectators
 v	cg_forceTeamModel				a	model every teammate is drawn with; empty for their own
@@ -324,6 +328,7 @@ v	cg_forceTeamWeaponColor	0	0	1	a	teammates' weapons take the teammate model's c
 v	cg_fov	100	10	130	a	field of view, in degrees
 v	cg_fovAspect	1	0	1	a	adjusts the horizontal field of view on screens wider than 16:9\n    0 = original Quake Live behavior (stretched image)\n    1 = horizontal FOV based on the actual screen aspect ratio
 v	cg_freecam	0	0	1		a free camera in demos, flown with the movement keys and the mouse
+v	cg_freezeTotals	0	0	1	a	1 shows the total score and thaws of each team on the Freeze Tag scoreboard
 v	cg_fullbright	0	0	1	a	1 uses the fullbright skin on enemy players
 v	cg_gametype	0			r	set by the game: the game type of the server
 v	cg_gibBounceFactor	0.6			a	how much the gib spheres bounce, 0 to 1
@@ -365,13 +370,14 @@ v	cg_impactSparksSize	8	2	16	a	size of the impact sparks
 v	cg_impactSparksVelocity	128	-128	128	a	vertical speed of the impact sparks: negative falls, positive rises
 v	cg_itemFx	7	0	7	a	item effects, adding up bobbing, spinning and the respawn scaling
 v	cg_itemTimers	1	0	1	a	shows item respawn times when the server sends them (g_itemTimers)
+v	cg_keepSpec	0	0	1	a	1 skips the join menu when you continue spectating after a map change on the same server
 v	cg_kickScale	0.25	0	1	a	how much taking damage kicks the view
 v	cg_killBeep	7	0	16	a	sound when you frag someone\n    0 = Off\n    1 = Ting\n    2 = Tink\n    3 = Dramatic\n    4 = Voosh\n    5 = Drum\n    6 = Bang\n    7 = Ding\n    8 = Cha-ching\n    9 = Tonal D\n    10 = Tonal E\n    11 = Tonal F#\n    12 = Tonal G\n    13 = Cork pop\n    14 = Cash register\n    15 = Grapple\n    16 = Quake Champions
 v	cg_lagometer	0	0	2	a	network graph in the lower right\n    0 = Off\n    1 = Basic\n    2 = Advanced, with the ping
 v	cg_lastmsg					the last chat message, which the chat recall shows again
 v	cg_latchedHookOffset	1.0			r	set by the game (no effect in this build)
 v	cg_levelTimerDirection	1	0	1	a	the match clock\n    0 = Counts up\n    1 = Counts down when there is a time limit
-v	cg_lightningColor	0			a	color of your own LG beam as 0xRRGGBBAA, like cg_enemyUpperColor; 0 keeps the beam's own colors
+v	cg_lightningColor	0			a	color of your own LG beam as 0xRRGGBB or 0xRRGGBBAA; 0 keeps the beam's own colors
 v	cg_lightningImpact	1	0	1	a	draws where the lightning beam hits
 v	cg_lightningImpactCap	192	0	768	a	closer than this distance the lightning gun's impact gets smaller; 0 keeps it whole
 v	cg_lightningOpacity	1	0	1	a	opacity of your own LG, from 0 (hidden) to 1 (fully visible)
@@ -398,6 +404,8 @@ v	cg_modeConfig_tdm				a	commands run when a map loads in Team Deathmatch
 v	cg_muzzleFlash	1	0	1	a	muzzle flash on your own weapon
 v	cg_noplayeranims	0			c	freezes player animations
 v	cg_nopredict	0	0	1		turns off movement prediction; the view waits for the server
+v	cg_obituaryDirectHit	0	0	1	a	1 marks direct rocket, grenade and BFG hits with an arrow in the kill feed
+v	cg_obituaryHighlight	0	0	2	a	border around your own kills and deaths in the kill feed\n    1 = Red\n    2 = Green when you kill an enemy, red when you die or kill a teammate, gray for suicides
 v	cg_obituaryRowSize	5	0	5	a	frag messages shown at once
 v	cg_overheadNamesWidth	75	50	100	a	most width of the names over players
 v	cg_plasmaStyle	1	1	3	a	plasma bolts\n    1 = No trail\n    2 = Particle trails\n    3 = Square
@@ -417,6 +425,7 @@ v	cg_railStyle	1	1	2	a	rail trail\n    1 = Beam\n    2 = Spiral
 v	cg_railTrailTime	400	0	2000	a	milliseconds rail trails last
 v	cg_redTeamName					name the scoreboards show for the red team; empty shows Red Team
 v	cg_rocketStyle	1	1	3	a	rocket trail\n    1 = No plume\n    2 = Fire plume\n    3 = Square
+v	cg_santaHats	1			a	shows the Christmas hats on the players, from December 20 to 25
 v	cg_scalePlayerModelsToBB	1			c	scales player models to their bounding boxes
 v	cg_scorePlums	0	0	1	a	shows score changes over players
 v	cg_screenDamage	0x700000C8			a	colour of the flash when an enemy hurts you, as 0xRRGGBBAA
@@ -454,6 +463,7 @@ v	cg_spawnPeekSim	0	0	1	a
 v	cg_spawnPeekSpawns	1	0	1	a	
 v	cg_spawnPeekThroughWalls	0	0	1	a	
 v	cg_spawnPeekWeighted	0	0	1	a	
+v	cg_specAutoFollow	0	0	1	a	1 resumes following the same player after map changes and finds another player if they leave
 v	cg_specCrosshair	1	0	1	a	1 shows the crosshair of the player you follow or the demo you watch, when the server shares it; 0 keeps yours
 v	cg_specDuelHealthArmor	1	0	3	a	duel spectators: bars with both players' health and armor\n    0 = Off\n    1 = On\n    2 = With the health and armor as numbers\n    3 = Segmented (four equal sections per bar)
 v	cg_specDuelHealthColor	0	0	1	a	tints the duel spectator bars by health
@@ -494,6 +504,9 @@ v	cg_teammateNames	1	0	2	a	names over your teammates, with their health and armo
 v	cg_teammatePOIs	1	0	1	a	markers over your teammates when cg_teammateNames is 0
 v	cg_teammatePOIsMaxWidth	24.0	16	32	a	largest size of the teammate markers
 v	cg_teammatePOIsMinWidth	4.0	2	16	a	smallest size of the teammate markers
+v	cg_teamOutline	0	0	3	a	outline around teammate models, only where they can be seen: 0 off, 1 thin, 2 medium, 3 thick\n(about 1.4, 2.2 and 3.2 screen pixels at any distance)
+v	cg_teamOutlineColor	0x3090FFFF			a	colour of the team outline, as 0xRRGGBBAA
+v	cg_teamOutlineEdge	0	0	1	a	1 adds a dark rim one pixel outside the team outline
 v	cg_teamUpperColor	0x808080FF			a	colour of the forced teammate model's torso, as 0xRRGGBBAA
 v	cg_thirdPerson	0			c	third person view
 v	cg_thirdPersonAngle	0			c	angle of the third person camera around the player
@@ -509,6 +522,7 @@ v	cg_trueLightning	1	0	1	a	how closely the lightning beam follows your aim: 1 ex
 v	cg_trueShotgun	0	0	1	a	shotgun impacts\n    0 = A fancy spread\n    1 = Where the server's pellets land
 v	cg_useItemMessage	1	0	2	a	message when you use an item\n    0 = Off\n    1 = Large\n    2 = Small
 v	cg_useItemWarning	1	0	2	a	message when you try to use an item and have none\n    0 = Off\n    1 = Large\n    2 = Small
+v	cg_useSound	1	0	1	a	play a sound when Use Item is pressed without a holdable item
 v	cg_version	1069 win-x86 May 25 2016 15:18:10			r	set by the game: the version of the game module
 v	cg_viewsize	100	30	100	a	size of the 3D view, in percent of the screen
 v	cg_vignette	0	0	1	a	darkens the edges of the screen
@@ -545,11 +559,13 @@ v	ch_animateRewardIcons	1			a	animates the medals when you earn one\n    0 = S
 v	ch_animateScroll	1			a	the chat, the item pickups and the name under the crosshair fade in, slide as lines come and go, and fade out; the chat history and the chat behind the scoreboard come and go the same way
 v	ch_autoStats	0			a	when a match ends, writes the console, with the scores in it, to a file under stats/
 v	ch_chatLines	3			a	lines of chat shown with ch_animateScroll
+v	ch_chatScale	1	0.5	2	a	size of the chat text and its history, from 0.5 to 2; 1 is the standard size
 v	ch_drawLocalTime	0			a	the clock of your machine, over the game\n    0 = Off\n    1 = 24 hours\n    2 = 12 hours, with am and pm
 v	ch_drawSpectators	1			au	how many players are watching you, next to the fps counter; the server has to send it
 v	ch_drawTargetStatus	1			a	watching a demo or spectating, the health and armour under the crosshair are anybody's, not only your team's; it needs cg_drawCrosshairTeamHealth
 v	ch_followKiller	0			a	watching, the camera jumps to whoever gets a frag, at most once every two seconds; cg_followPowerup does the same with the powerups and the flag
 v	ch_gameEvents	1			a	the kill feed also carries the flag taken and captured, and, while you watch, what the players pick up
+v	ch_predictLocalProjectiles	0	0	1	a	draws your own rockets, plasma and BFG shots at once, before the server confirms them; hits are still decided by the server
 v	ch_recordingDemo	0			a	CPMA's REC with the demo's name in the upper right while recording; the engine's own indicator is cl_demoRecordMessage
 v	ch_recordMessage	1			a	while a demo is being recorded, its name on the screen
 c	changeVectors					prints how often each network field changes, for the delta tables
@@ -566,7 +582,7 @@ v	cl_avidemo_maxtime					demo time, in milliseconds, at which cl_avidemo ends 
 v	cl_avidemo_mintime					demo time, in milliseconds, from which cl_avidemo saves
 v	cl_aviMotionJpeg	1			a	captures video as motion JPEG
 v	cl_checkUpdates	1			a	1 asks at startup whether a newer stable version is out and says so in the main menu; 0 never asks
-v	cl_cmdPerFrame	0	0	1	a	commands sent above 250 fps or with no fps limit\n    0 = 4 ms each, like Quake Live at 250 fps\n    1 = One per frame, 1 ms at 1000 fps
+v	cl_cmdPerFrame	0	0	1	a	commands sent above 250 fps or with no fps limit\n    0 = 4 ms each, like Quake Live at 250 fps\n    1 = One movement command per frame (1 ms at 1000 FPS). Quake Zero servers only
 v	cl_conXOffset	0				moves the console text right, in pixels
 v	cl_crosshairCode				r	current crosshair code (set by the game)
 v	cl_crosshairShare	1			a	1 = share your crosshair code with spectators, 0 = do not share
@@ -595,6 +611,7 @@ v	cl_freelook	1			a	the mouse also looks up and down
 v	cl_freezeDemo	0				freezes demo playback
 v	cl_gametypeConfig	0			a	automatically executes the corresponding game mode config when loading a map, if the file exists in baseqz: ffa.cfg, duel.cfg, race.cfg, tdm.cfg, ca.cfg, ctf.cfg, 1f.cfg, ob.cfg, har.cfg, ft.cfg, dom.cfg, ad.cfg or rr.cfg
 v	cl_lanForcePackets	1			a	sends a packet every frame on the local network
+v	cl_mapConfig	0			a	executes mapConfig-<map>.cfg before the map loads, if the file exists in baseqz, as in mapConfig-campgrounds.cfg; maps without a file of their own use mapConfig-default.cfg
 v	cl_matchAlerts	7			a	lets you know a match or a round is starting while the game is minimized; add the values\n    1 = Also when the window is only out of focus\n    2 = Flashes the task bar\n    4 = Beeps once, on Windows\n    8 = Turns the sound back on
 v	cl_maxpackets	125			c	most packets per second sent to the server
 v	cl_maxPing	800			a	the server browser leaves out servers with a higher ping
@@ -634,6 +651,7 @@ v	cl_timedemoLog				a	file timedemo writes its frame times to
 v	cl_timeNudge	0	-20	0	a	shifts the view in time, in milliseconds: negative is closer to the server's present
 v	cl_timeout	40				seconds without server packets before disconnecting
 v	cl_updateAuto	0			r	set by the game: 1 when the new version can be downloaded and installed from the main menu
+v	cl_updateName				r	set by the game: the name of the version in cl_updateVersion, such as 4.0.0 Hotfix
 v	cl_updateProgress	0			r	set by the game: percent of the update downloaded
 v	cl_updateStatus				r	set by the game: latest if this is the newest stable version, available if there is a newer one
 v	cl_updateVersion				r	set by the game: the version the main menu shows, yours when it is the newest, the new one when there is one
@@ -722,6 +740,7 @@ v	con_opacity	0.9	0.1	1	a	opacity of the console background
 v	con_scale	0.5	0.5	3	a	console text scale
 v	con_speed	3	0.1	1000	a	console opening/closing speed
 v	con_style	1	0	1	a	console style\n    0 = Quake Live\n    1 = Panel with shadows, the con_col* colors, help panel and faster scrolling
+v	con_suggestions	0			a	show command and variable matches after two characters (Tab / Shift+Tab to cycle)
 v	con_timestamps	0			a	prefixes new console lines with a time: 1 the match clock, as on the HUD timer, 2 the time since the game started
 c	condump					dumps the console text to a file\nUsage: condump <filename>
 c	configstrings					prints the configstrings the server has sent
@@ -1155,7 +1174,7 @@ v	j_up_axis	4			a	joystick axis that moves you up and down
 v	j_yaw	-0.022			a	how much the joystick turns you
 v	j_yaw_axis	2			a	joystick axis that turns you
 v	journal	0			i	records or plays back a journal of input
-v	joy_threshold	0.15			a	dead zone of the joystick axes
+v	joy_threshold	0.15	0	0.95	a	dead zone of the joystick axes
 c	kick					removes a player by name\nusage: kick <player>
 c	kill					kills you
 c	killserver					shuts the server down without leaving the game
@@ -1264,9 +1283,8 @@ c	prevTeamMember					picks the teammate before that one
 c	print					prints what it is given on your own console\nusage: print <text>
 v	protocol					set by the game: the protocol this build speaks
 c	put					moves a player to a team (referee)\nusage: put <player> <r|b|s|f>
-c	queue					shows the wait for a slot on a full server\nusage: queue [go|cancel]; go joins when a slot is free, cancel stops waiting
 c	quit					leaves the game
-v	qz				ur	set by the game: the Quake Zero version, sent to the server you join
+v	qz				urs	set by the game: the Quake Zero version, sent to the server you join
 v	qz_build				r	set by the game in test builds: when it was compiled
 v	qz_ingame	0			s	set by the server: how many players are in the game, not spectating, so the launcher knows when the arena is full
 v	r_allowExtensions	1			al	Use all of the OpenGL extensions your card is capable of.
@@ -1504,7 +1522,7 @@ v	r_zproj	64				Projected viewport frustum.
 c	ragequit					leaves the server there and then
 v	rate	25000	8000	25000	ua	most bytes per second the server may send you
 c	rcon					runs a command on the server as its administrator\nusage: rcon <command>\nthe password comes from rconpassword, and retail takes rcon over ZeroMQ
-v	rconAddress					server rcon commands are sent to; empty for the one you are on
+v	rconAddress					server rcon commands are sent to when you are not on one
 v	rconPassword					password for remote console commands
 c	readyup					readies you up during warmup
 c	reconnect					rejoins the last server
@@ -1565,7 +1583,7 @@ c	sectorlist					prints how the world is divided for collision, and what is in e
 c	seekdemo					jumps to a time counted from the start of the demo\nusage: seekdemo <seconds> or <m:ss>
 v	sensitivity	4			a	mouse sensitivity
 v	server#					address of a server kept in the favourites (no effect in this build)
-c	serverinfo					prints the server's own settings
+c	serverinfo					prints the settings of the server you are on
 v	session#					set by the game: what a player keeps across a map change, one per client slot
 c	set					sets a cvar, creating it when it doesn't exist\nUsage: set <cvar> <value>
 c	seta					sets a cvar and saves it in the config\nUsage: seta <cvar> <value>
@@ -1583,6 +1601,7 @@ v	showpackets	0				prints packets
 c	sizedown					makes the view smaller
 c	sizeup					makes the view bigger
 c	skinlist					prints the loaded skins
+c	slot					shows the wait for a slot on a full server\nusage: slot [go|cancel]; go joins when a slot is free, cancel stops waiting
 c	snd_restart					restarts the sound system, reloading every sound
 c	soundload					prints where the time went while loading this map's sounds
 c	spec					watches the next player that matches\nusage: spec [stats|red|blue|powerup], and with nothing it watches the next one
@@ -1851,6 +1870,7 @@ c	weapprev					takes the weapon before the one you carry
 v	web_browserActive	0			r	set by the game: 1 while the in-game web page is open
 c	web_changeHash					moves the embedded browser to another page\nusage: web_changeHash <path>, and only while in a match
 c	web_hideBrowser					closes the embedded browser
+c	web_showBrowser					opens the server browser
 v	winkey_disable	0				the Windows key does nothing while the game window has focus; Alt+Tab still works
 c	writeClientConfig					writes the client's own settings to a config file\nusage: writeClientConfig <name>
 c	writeconfig					writes the settings to a config file\nusage: writeconfig <name>
