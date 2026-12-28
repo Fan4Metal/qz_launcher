@@ -2,8 +2,8 @@
 //! Windows build downloaded next to the game with its size and SHA-256
 //! checked, then unpacked over the installation.
 //!
-//! The manifest's Ed25519 signature (`files.txt.sig`) is not checked: the
-//! public key is not published. The manifest comes over HTTPS from the
+//! The manifest's Ed25519 signature (`files.txt.sig`) is not checked yet
+//! (the keys and the format are in `docs/dev/architecture.md`). The manifest comes over HTTPS from the
 //! project's bucket, and the archive must match its size and hash.
 //!
 //! Files are replaced one by one: each is written beside its target as

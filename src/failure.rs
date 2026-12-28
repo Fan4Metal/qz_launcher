@@ -45,7 +45,9 @@ impl Failure {
 
     /// A file or a folder that could not be read or written.
     pub fn io(what: impl Into<String>, path: &Path, e: &std::io::Error) -> Self {
-        let failure = Self::new(what, e.to_string()).detail("file", path.display());
+        // Names from an archive have `/`.
+        let file = path.display().to_string().replace('/', "\\");
+        let failure = Self::new(what, e.to_string()).detail("file", file);
         match e.raw_os_error().and_then(io_hint) {
             Some(hint) => failure.hint(hint),
             None => failure,
@@ -214,7 +216,7 @@ mod tests {
     #[test]
     fn a_file_error_names_the_file_and_what_to_try() {
         let e = std::io::Error::from_raw_os_error(112);
-        let f = Failure::io("Unpacking", Path::new(r"E:\Games\a.pk3"), &e);
+        let f = Failure::io("Unpacking", Path::new(r"E:\Games/a.pk3"), &e);
         assert_eq!(f.details, [r"file: E:\Games\a.pk3"]);
         assert!(f.cause.contains("112"), "{}", f.cause);
         assert!(f.hint.is_some());
