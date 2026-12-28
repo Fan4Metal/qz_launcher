@@ -1,7 +1,8 @@
 //! Installing a version of the game: the manifest (`files.txt`) with its
 //! signature checked (`signature.rs`), the Windows build downloaded next to
 //! the game with the size and SHA-256 the manifest gives, then unpacked over
-//! the installation. A version without a valid signature is not installed.
+//! the installation. A version without a signature is not installed, one
+//! whose signature does not match only when the user says so.
 //!
 //! Files are replaced one by one: each is written beside its target as
 //! `.qznew`, then renamed over it. A target that cannot be replaced (a
@@ -25,8 +26,9 @@ use crate::signature::{self, Fault};
 /// What is done in the game's folder.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
-    /// Installing a version, with what a new installation needs.
-    Install(String),
+    /// Installing a version, with what a new installation needs; `anyway`
+    /// when the user has been told that its signature does not match.
+    Install { version: String, anyway: bool },
     /// Connecting Quake Live's data.
     Data,
     /// Taking Quake Live's configs and demos, in place of the configs there
@@ -106,7 +108,7 @@ impl From<Failure> for Stop {
 /// Does `job` in `install`; reports to `sink` and returns when finished.
 pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
     match job {
-        Job::Install(version) => self::install(install, &version, cancel, sink),
+        Job::Install { version, anyway } => self::install(install, &version, anyway, cancel, sink),
         Job::Data => sink(Progress::Done(Finished {
             data: Some(data(install, &cancel, &sink)),
             ..Finished::default()
@@ -123,9 +125,15 @@ pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn
 /// not leave the game half replaced. Quake Live's data is connected at the
 /// end when it is missing, as in a new folder; a game without any config
 /// gets the player's configs and demos of Quake Live.
-fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
+fn install(
+    install: &Install,
+    version: &str,
+    anyway: bool,
+    cancel: Arc<AtomicBool>,
+    sink: impl Fn(Progress),
+) {
     let new = crate::files::configs(&install.base()).is_empty();
-    let result = run(install, version, &cancel, &sink);
+    let result = run(install, version, anyway, &cancel, &sink);
     sink(match result {
         // The data last: cancelling its copying leaves the rest done.
         Ok(()) => Progress::Done(Finished {
@@ -161,12 +169,13 @@ fn data(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(Progress)) -> game
 fn run(
     install: &Install,
     version: &str,
+    anyway: bool,
     cancel: &AtomicBool,
     sink: &dyn Fn(Progress),
 ) -> Result<(), Stop> {
     let cancelled = || cancel.load(Ordering::Relaxed);
     sink(Progress::Preparing);
-    let files = manifest(version, cancel)?;
+    let files = manifest(version, anyway, cancel)?;
     let Some(entry) = files.iter().find(|f| f.name == ZIP_NAME) else {
         let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
         return Err(Failure::new(
@@ -236,8 +245,9 @@ fn run(
     Ok(())
 }
 
-/// The files of `version`, as its authors signed them.
-fn manifest(version: &str, cancel: &AtomicBool) -> Result<Vec<FileEntry>, Stop> {
+/// The files of `version`, as its authors signed them; with `anyway` also
+/// when the signature does not match.
+fn manifest(version: &str, anyway: bool, cancel: &AtomicBool) -> Result<Vec<FileEntry>, Stop> {
     let get = |url: &str, limit| {
         let answer = crate::win::https_get(url, 15_000, limit);
         if cancel.load(Ordering::Relaxed) {
@@ -270,8 +280,13 @@ fn manifest(version: &str, cancel: &AtomicBool) -> Result<Vec<FileEntry>, Stop> 
         404 => return Err(unsigned(version, &url).into()),
         _ => return Err(Failure::status(what(), &url, status).into()),
     }
-    signature::check(version, &files, &signature)
-        .map_err(|fault| distrusted(version, &url, fault, &files))?;
+    match signature::check(version, &files, &signature) {
+        Ok(()) => {}
+        Err(Fault::Wrong) if anyway => {
+            log::warn!("{version}: the signature does not match, installed at the user's word");
+        }
+        Err(fault) => return Err(distrusted(version, &url, fault, &files).into()),
+    }
     Ok(releases::parse_files(&String::from_utf8_lossy(&files)))
 }
 
@@ -301,30 +316,37 @@ fn unsigned(version: &str, url: &str) -> Failure {
 
 /// A version whose signature is not that of its files.
 fn distrusted(version: &str, url: &str, fault: Fault, files: &[u8]) -> Failure {
-    let (cause, error) = match fault {
+    let (cause, hint, error) = match fault {
         Fault::Unreadable => (
             crate::tr!(
                 "its signature cannot be read",
                 "её подпись не удаётся прочитать"
             ),
+            crate::tr!(
+                "The game is as it was. Try later; if it repeats, a proxy, a VPN or an antivirus may be changing the download.",
+                "Игра осталась как была. Попробуйте позже; если ошибка повторится, загрузку могут менять прокси, VPN или антивирус."
+            ),
             "not an Ed25519 signature in hex",
         ),
         Fault::Wrong => (
             crate::tr!(
-                "its signature does not match: these may not be its authors' files",
-                "подпись не совпадает: возможно, это файлы не её авторов"
+                "its signature fits none of the authors' keys known to the launcher",
+                "её подпись не подходит ни к одному из известных лаунчеру ключей авторов"
+            ),
+            crate::tr!(
+                "The game is as it was. Either the authors have changed their keys (a newer launcher will then know them), or the files were replaced, on the server or on the way. Install it anyway only if you are sure that the version is genuine: it will run on your computer.",
+                "Игра осталась как была. Либо авторы сменили ключи (тогда их будет знать новая версия лаунчера), либо файлы подменили на сервере или по дороге. Ставьте её всё равно, только если уверены, что версия настоящая: она будет работать на вашем компьютере."
             ),
             "the Ed25519 signature does not verify",
         ),
     };
-    Failure::new(not_installed(version), cause)
-        .hint(crate::tr!(
-            "The game is as it was. Try later; if it repeats, a proxy, a VPN or an antivirus may be changing the download, or the files on the server were replaced.",
-            "Игра осталась как была. Попробуйте позже; если ошибка повторится, загрузку могут менять прокси, VPN или антивирус либо файлы подменили на сервере."
-        ))
+    let mut failure = Failure::new(not_installed(version), cause)
+        .hint(hint)
         .detail("url", url)
         .detail("error", error)
-        .detail("files.txt", format!("{} bytes", files.len()))
+        .detail("files.txt", format!("{} bytes", files.len()));
+    failure.distrusted = fault == Fault::Wrong;
+    failure
 }
 
 fn download(
@@ -683,6 +705,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_signature_by_other_keys_can_be_overruled() {
+        let told = |fault| distrusted("4.2.0", "https://example.com", fault, b"x");
+        assert!(told(Fault::Wrong).distrusted);
+        assert!(!told(Fault::Unreadable).distrusted);
+        assert!(!unsigned("4.2.0", "https://example.com").distrusted);
+    }
+
     /// The signatures of all the versions offered:
     /// `cargo test the_releases_are_signed -- --ignored --nocapture` (network).
     #[test]
@@ -696,7 +726,7 @@ mod tests {
             .collect();
         assert!(!versions.is_empty());
         for version in versions {
-            match manifest(version, &AtomicBool::new(false)) {
+            match manifest(version, false, &AtomicBool::new(false)) {
                 Ok(files) => println!("{version}: signed, {} files", files.len()),
                 Err(Stop::Failed(e)) => panic!("{version}: {}", e.report()),
                 Err(Stop::Cancelled) => unreachable!(),
@@ -714,7 +744,13 @@ mod tests {
         let install = Install {
             dir: temp_dir("install"),
         };
-        match run(&install, newest.version(), &AtomicBool::new(false), &|_| {}) {
+        match run(
+            &install,
+            newest.version(),
+            false,
+            &AtomicBool::new(false),
+            &|_| {},
+        ) {
             Ok(()) => {}
             Err(Stop::Failed(e)) => panic!("{}", e.report()),
             Err(Stop::Cancelled) => unreachable!(),

@@ -16,6 +16,9 @@ pub struct Failure {
     pub hint: Option<String>,
     /// `name: value` lines.
     pub details: Vec<String>,
+    /// A version was refused only for its signature, which is not by the
+    /// keys known here: the user may install it anyway.
+    pub distrusted: bool,
 }
 
 impl Failure {
@@ -25,6 +28,7 @@ impl Failure {
             cause: cause.into(),
             hint: None,
             details: Vec::new(),
+            distrusted: false,
         }
     }
 

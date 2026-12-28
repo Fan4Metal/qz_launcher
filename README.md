@@ -118,7 +118,7 @@ When a download or an installation fails, the page tells what could not be done,
 <details><summary>Limits</summary>
 
 - The releases before 4.0 have no build of this layout and are not installable from the launcher.
-- A version that is not signed, or whose signature does not match, is not installed, and there is no way around it in the launcher. All the 4.x releases so far are signed.
+- A version whose signature does not match is not installed at once: the page warns of it and offers **Install anyway**, for the case that the authors have changed their keys and the launcher does not know the new ones yet. A version without a signature, or with an unreadable one, is not installed at all. All the 4.x releases so far are signed.
 - When GitHub does not answer, the newest release is taken from the project's mirror; the older ones are then not listed.
 
 </details>

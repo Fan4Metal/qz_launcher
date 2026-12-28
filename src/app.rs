@@ -312,7 +312,7 @@ impl QzApp {
                     let updating = app
                         .update
                         .as_ref()
-                        .is_some_and(|t| matches!(t.job, Job::Install(_)) && !matches!(t.progress, Progress::Data { .. }));
+                        .is_some_and(|t| matches!(t.job, Job::Install { .. }) && !matches!(t.progress, Progress::Data { .. }));
                     (updating, app.config_dirty, app.config_name())
                 })
                 .unwrap_or_default();

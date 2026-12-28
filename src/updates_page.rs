@@ -120,6 +120,12 @@ impl QzApp {
     }
 
     pub fn start_update(&mut self, version: String, cx: &mut Context<Self>) {
+        self.install_version(version, false, cx);
+    }
+
+    /// `anyway`: also when the version's signature does not match, which the
+    /// user has been told.
+    fn install_version(&mut self, version: String, anyway: bool, cx: &mut Context<Self>) {
         if self.update.is_some() {
             return;
         }
@@ -134,7 +140,7 @@ impl QzApp {
         if self.game_runs(cx) {
             return;
         }
-        self.start_job(Job::Install(version), true, cx);
+        self.start_job(Job::Install { version, anyway }, true, cx);
     }
 
     /// Whether the game runs, which is told: its files cannot be changed.
@@ -198,7 +204,7 @@ impl QzApp {
             job: job.clone(),
             asked,
             progress: match job {
-                Job::Install(_) => Progress::Preparing,
+                Job::Install { .. } => Progress::Preparing,
                 Job::Data => Progress::Data { done: 0, total: 0 },
                 Job::Import { .. } => Progress::Importing { done: 0, total: 0 },
             },
@@ -270,7 +276,7 @@ impl QzApp {
 
     fn retry_update(&mut self, cx: &mut Context<Self>) {
         match self.update_failed.as_ref().map(|(job, _)| job.clone()) {
-            Some(Job::Install(version)) => self.start_update(version, cx),
+            Some(Job::Install { version, anyway }) => self.install_version(version, anyway, cx),
             Some(Job::Data) => self.connect_data(true, cx),
             Some(Job::Import { replace }) => self.import_quake_live(replace, cx),
             None => {}
@@ -279,8 +285,12 @@ impl QzApp {
 
     /// The last failure: what, why, what to try, the technical details.
     fn render_failure(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (_, failure) = self.update_failed.as_ref()?;
+        let (job, failure) = self.update_failed.as_ref()?;
         let report = failure.report();
+        let distrusted = match job {
+            Job::Install { version, .. } if failure.distrusted => Some(version.clone()),
+            _ => None,
+        };
         Some(
             v_flex()
                 .flex_none()
@@ -333,6 +343,16 @@ impl QzApp {
                                 .label(tr!("Try again", "Повторить"))
                                 .on_click(cx.listener(|this, _, _, cx| this.retry_update(cx))),
                         )
+                        .children(distrusted.map(|version| {
+                            Button::new("install-anyway")
+                                .small()
+                                .outline()
+                                .icon(IconName::TriangleAlert)
+                                .label(tr!("Install anyway", "Всё равно установить"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.install_version(version.clone(), true, cx);
+                                }))
+                        }))
                         .child(
                             Button::new("copy-failure")
                                 .small()
@@ -506,7 +526,7 @@ impl QzApp {
                         .text_xs()
                         .text_color(palette.ink2)
                         .child(match &task.job {
-                            Job::Install(v) => {
+                            Job::Install { version: v, .. } => {
                                 tr!(format!("Installing {v}"), format!("Установка {v}"))
                             }
                             Job::Data => tr!("Data of Quake Live", "Данные Quake Live").to_owned(),
