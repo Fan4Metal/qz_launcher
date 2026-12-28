@@ -26,6 +26,7 @@ mod game_data;
 mod geo;
 mod history;
 mod icon;
+mod import;
 mod licenses;
 mod my_servers;
 mod player_menu;

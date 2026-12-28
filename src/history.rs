@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// The copies kept of each config; older ones are removed.
 pub const KEEP: usize = 100;
 /// A config larger than this is not copied (the editor takes 1 MB).
-const MAX_SIZE: u64 = 1024 * 1024;
+pub const MAX_SIZE: u64 = 1024 * 1024;
 
 /// Held while a copy is taken: scans, saves and games do it on threads of
 /// their own, and two at once would each find the other's copy missing.

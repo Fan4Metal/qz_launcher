@@ -47,10 +47,11 @@ pub fn connect(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(u64, u64)) 
     outcome
 }
 
-/// A path of Quake Live, to tell its drive: of its data, else of its folder
-/// (Steam may still be downloading it).
+/// Quake Live's folder: the one with its data, else any (Steam may still be
+/// downloading it).
 pub fn quake_live() -> Option<PathBuf> {
-    find().or_else(|| {
+    let whole = find().and_then(|pak| Some(pak.parent()?.parent()?.to_path_buf()));
+    whole.or_else(|| {
         folders()
             .into_iter()
             .map(|folder| folder.join(GAME_IN_LIBRARY))

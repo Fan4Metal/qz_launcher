@@ -39,7 +39,7 @@ use crate::settings::{GameClient, Page, Placement, Prefs, Renderer};
 use crate::settings_view::SettingsView;
 use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
-use crate::update::Progress;
+use crate::update::{Job, Progress};
 use crate::{
     About, ClearConsole, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh,
     SaveConfig, ToggleComment,
@@ -101,10 +101,9 @@ pub enum Load {
 
 pub use crate::settings::ServerTab;
 
-/// An installation under way, or Quake Live's data being connected.
+/// An installation under way, or files of Quake Live being taken.
 pub struct UpdateTask {
-    /// The version being installed; none when only the data is connected.
-    pub version: Option<String>,
+    pub job: Job,
     /// Begun by the user, who is told also that Quake Live was not found.
     pub asked: bool,
     pub progress: Progress,
@@ -165,9 +164,9 @@ pub struct QzApp {
     pub notes: HashMap<(String, Lang), Result<String, String>>,
     pub notes_loading: HashSet<(String, Lang)>,
     pub update: Option<UpdateTask>,
-    /// Why the last installation failed (of that version, or of the data
-    /// alone), shown on the Updates page until closed or repeated.
-    pub update_failed: Option<(Option<String>, Failure)>,
+    /// Why the last job in the game's folder failed, shown on the Updates
+    /// page until closed or repeated.
+    pub update_failed: Option<(Job, Failure)>,
     /// The launcher's own update.
     pub launcher: self_update::Updates,
 
@@ -311,7 +310,7 @@ impl QzApp {
                     let updating = app
                         .update
                         .as_ref()
-                        .is_some_and(|t| !matches!(t.progress, Progress::Data { .. }));
+                        .is_some_and(|t| matches!(t.job, Job::Install(_)) && !matches!(t.progress, Progress::Data { .. }));
                     (updating, app.config_dirty, app.config_name())
                 })
                 .unwrap_or_default();
@@ -811,7 +810,7 @@ impl QzApp {
 
     /// Whether the game's folder cannot be changed now, which is told: an
     /// update goes into it, or a config of it is edited.
-    fn game_dir_is_held(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn game_dir_is_held(&mut self, cx: &mut Context<Self>) -> bool {
         let why = if self.update.is_some() {
             tr!(
                 "Wait for the update to finish",
@@ -1708,6 +1707,35 @@ impl QzApp {
                                             },
                                         ),
                                     )
+                                    .when(has_game, |menu| {
+                                        let (add, replace) = (weak.clone(), weak.clone());
+                                        menu.separator()
+                                            .item(
+                                                PopupMenuItem::new(tr!(
+                                                    "Take configs and demos from Quake Live",
+                                                    "Забрать конфиги и демки из Quake Live"
+                                                ))
+                                                .on_click(move |_, _, cx| {
+                                                    add.update(cx, |this, cx| {
+                                                        this.import_quake_live(false, cx)
+                                                    })
+                                                    .ok();
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(tr!(
+                                                    "Replace configs with those of Quake Live…",
+                                                    "Заменить конфиги на конфиги Quake Live…"
+                                                ))
+                                                .on_click(move |_, window, cx| {
+                                                    QzApp::confirm_import(
+                                                        replace.clone(),
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }),
+                                            )
+                                    })
                                 }),
                         )
                     }),

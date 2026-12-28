@@ -11,17 +11,18 @@ use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Load, Msg, QzApp, UpdateTask};
 use crate::failure::Failure;
 use crate::game_data::Outcome;
+use crate::import::Imported;
 use crate::releases::{self, Release};
 use crate::settings::Page;
 use crate::theme::{Palette, sc};
-use crate::update::{self, Progress};
+use crate::update::{self, Job, Progress};
 
 impl QzApp {
     pub fn refresh_releases(&mut self, cx: &mut Context<Self>) {
@@ -122,60 +123,117 @@ impl QzApp {
         if self.update.is_some() {
             return;
         }
-        let Some(install) = self.install.clone() else {
+        if self.install.is_none() {
             self.notify_error(tr!(
                 "Choose the game's folder first",
                 "Сначала выберите папку игры"
             ));
             cx.notify();
             return;
-        };
-        if install.running() {
-            self.notify_error(tr!(
-                "Close the game before updating it",
-                "Закройте игру перед обновлением"
-            ));
-            cx.notify();
+        }
+        if self.game_runs(cx) {
             return;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.update_failed = None;
-        self.update = Some(UpdateTask {
-            version: Some(version.clone()),
-            asked: true,
-            progress: Progress::Preparing,
-            cancel: cancel.clone(),
-        });
-        self.work(move |tx| {
-            update::install(&install, &version, cancel, |p| {
-                let _ = tx.send_blocking(Msg::Update(p));
-            });
-        });
-        cx.notify();
+        self.start_job(Job::Install(version), true, cx);
+    }
+
+    /// Whether the game runs, which is told: its files cannot be changed.
+    fn game_runs(&mut self, cx: &mut Context<Self>) -> bool {
+        let runs = self.install.as_ref().is_some_and(|i| i.running());
+        if runs {
+            self.notify_error(tr!("Close the game first", "Сначала закройте игру"));
+            cx.notify();
+        }
+        runs
     }
 
     /// Connects Quake Live's `pak00.pk3`, missing in the game's folder: by
     /// itself when the folder is found, or `asked` for on the game's card.
     pub fn connect_data(&mut self, asked: bool, cx: &mut Context<Self>) {
+        self.start_job(Job::Data, asked, cx);
+    }
+
+    /// Takes the player's configs and demos of Quake Live, asked for in the
+    /// menu of the game's card.
+    pub fn import_quake_live(&mut self, replace: bool, cx: &mut Context<Self>) {
+        // The game writes its configs as it quits; an edited one is not to
+        // change under the editor.
+        if self.game_dir_is_held(cx) || self.game_runs(cx) {
+            return;
+        }
+        self.start_job(Job::Import { replace }, true, cx);
+    }
+
+    pub fn confirm_import(app: WeakEntity<Self>, window: &mut Window, cx: &mut App) {
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let app = app.clone();
+            alert
+                .title(tr!(
+                    "Replace the configs with those of Quake Live?",
+                    "Заменить конфиги на конфиги Quake Live?"
+                ))
+                .description(tr!(
+                    "Configs of the same name (qzconfig.cfg, autoexec.cfg and others) are replaced; their present text stays in the history on the Configs page. Missing configs and demos are added.",
+                    "Конфиги с теми же именами (qzconfig.cfg, autoexec.cfg и другие) будут заменены; их нынешний текст останется в истории на странице «Конфиги». Недостающие конфиги и демки будут добавлены."
+                ))
+                .confirm()
+                .show_cancel(true)
+                .ok_text(tr!("Replace", "Заменить"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .on_ok(move |_, _, cx| {
+                    app.update(cx, |app, cx| app.import_quake_live(true, cx)).ok();
+                    true
+                })
+        });
+    }
+
+    /// Starts `job` in the game's folder, unless another one is under way.
+    fn start_job(&mut self, job: Job, asked: bool, cx: &mut Context<Self>) {
         let Some(install) = self.install.clone().filter(|_| self.update.is_none()) else {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.update_failed = None;
         self.update = Some(UpdateTask {
-            version: None,
+            job: job.clone(),
             asked,
-            progress: Progress::Data { done: 0, total: 0 },
+            progress: match job {
+                Job::Install(_) => Progress::Preparing,
+                Job::Data => Progress::Data { done: 0, total: 0 },
+                Job::Import { .. } => Progress::Importing { done: 0, total: 0 },
+            },
             cancel: cancel.clone(),
         });
         self.work(move |tx| {
-            update::connect_data(&install, cancel, |p| {
+            update::start(&install, job, cancel, |p| {
                 let _ = tx.send_blocking(Msg::Update(p));
             });
         });
         cx.notify();
     }
 
+    /// Tells what was taken from Quake Live; that there was nothing, only
+    /// when the user `asked` for it.
+    fn tell_import(&mut self, imported: &Option<Imported>, asked: bool) {
+        match imported {
+            Some(i) if i.configs + i.demos > 0 => {
+                let (configs, demos) = (i.configs, i.demos);
+                self.notify_info(tr!(
+                    format!("Taken from Quake Live: configs: {configs}, demos: {demos}"),
+                    format!("Из Quake Live взято: конфигов — {configs}, демок — {demos}")
+                ));
+            }
+            Some(_) if asked => self.notify_info(tr!(
+                "Nothing new in Quake Live: its configs and demos are here already",
+                "В Quake Live нет ничего нового: её конфиги и демки здесь уже есть"
+            )),
+            None if asked => self.notify_error(tr!(
+                "No configs or demos of Quake Live were found in the Steam libraries",
+                "Конфиги и демки Quake Live не найдены в библиотеках Steam"
+            )),
+            _ => {}
+        }
+    }
     /// Tells what became of Quake Live's data; that it was not found, only
     /// when the user `asked`: the game's card shows it anyway.
     fn tell_data(&mut self, data: &Outcome, asked: bool) {
@@ -188,7 +246,7 @@ impl QzApp {
                 "Quake Live was not found in the Steam libraries: install it in Steam, or copy its pak00.pk3 into baseqz yourself",
                 "Quake Live не найдена в библиотеках Steam: установите её в Steam или сами скопируйте её pak00.pk3 в baseqz"
             )),
-            Outcome::Failed(e) => self.fail(None, e.clone()),
+            Outcome::Failed(e) => self.fail(Job::Data, e.clone()),
             Outcome::Cancelled => self.notify_info(tr!(
                 "Copying pak00.pk3 was cancelled",
                 "Копирование pak00.pk3 отменено"
@@ -199,7 +257,7 @@ impl QzApp {
 
     /// Shows why an installation failed on the Updates page, and in the
     /// corner of the window when another page is open.
-    fn fail(&mut self, version: Option<String>, failure: Failure) {
+    fn fail(&mut self, job: Job, failure: Failure) {
         if self.prefs.page != Page::Updates {
             let (what, cause) = (&failure.what, &failure.cause);
             self.notify_error(tr!(
@@ -207,13 +265,14 @@ impl QzApp {
                 format!("{what}: {cause}. Подробности — на странице «Обновления»")
             ));
         }
-        self.update_failed = Some((version, failure));
+        self.update_failed = Some((job, failure));
     }
 
     fn retry_update(&mut self, cx: &mut Context<Self>) {
-        match self.update_failed.clone() {
-            Some((Some(version), _)) => self.start_update(version, cx),
-            Some((None, _)) => self.connect_data(true, cx),
+        match self.update_failed.as_ref().map(|(job, _)| job.clone()) {
+            Some(Job::Install(version)) => self.start_update(version, cx),
+            Some(Job::Data) => self.connect_data(true, cx),
+            Some(Job::Import { replace }) => self.import_quake_live(replace, cx),
             None => {}
         }
     }
@@ -316,21 +375,41 @@ impl QzApp {
 
     pub fn take_progress(&mut self, progress: Progress, cx: &mut Context<Self>) {
         match &progress {
-            Progress::Done { version, data } => {
-                let asked = self.update.take().is_some_and(|t| t.asked);
-                if let Some(version) = version {
+            Progress::Done(finished) => {
+                let Some(task) = self.update.take() else {
+                    return;
+                };
+                if let Some(version) = &finished.version {
                     self.installed_version = Some(version.clone());
                     self.notify_info(tr!(
                         format!("Quake Zero {version} is installed"),
                         format!("Quake Zero {version} установлена")
                     ));
+                }
+                match &finished.imported {
+                    Some(Ok(imported)) => {
+                        // A new installation without anything to take is
+                        // nothing to tell.
+                        let asked = matches!(task.job, Job::Import { .. });
+                        self.tell_import(imported, asked);
+                    }
+                    Some(Err(e)) => {
+                        let replace = task.job == Job::Import { replace: true };
+                        self.fail(Job::Import { replace }, e.clone());
+                    }
+                    None => {}
+                }
+                if finished.version.is_some() || finished.imported.is_some() {
                     self.scan_files();
                 }
-                self.tell_data(data, asked);
+                if let Some(data) = &finished.data {
+                    self.tell_data(data, task.asked);
+                }
             }
             Progress::Failed(e) => {
-                let version = self.update.take().and_then(|t| t.version);
-                self.fail(version, e.clone());
+                if let Some(task) = self.update.take() {
+                    self.fail(task.job, e.clone());
+                }
             }
             Progress::Cancelled => {
                 self.update = None;
@@ -389,9 +468,13 @@ impl QzApp {
                 format!("Installing: file {done} of {total}"),
                 format!("Установка: файл {done} из {total}")
             ),
-            Progress::Data { total: 0, .. } => {
+            Progress::Data { total: 0, .. } | Progress::Importing { total: 0, .. } => {
                 tr!("Looking for Quake Live…", "Поиск Quake Live…").to_owned()
             }
+            Progress::Importing { done, total } => tr!(
+                format!("Configs and demos: {done} of {total}"),
+                format!("Конфиги и демки: {done} из {total}")
+            ),
             Progress::Data { done, total } => tr!(
                 format!(
                     "Copying pak00.pk3: {} of {}",
@@ -408,7 +491,10 @@ impl QzApp {
         };
         let can_cancel = matches!(
             task.progress,
-            Progress::Preparing | Progress::Downloading { .. } | Progress::Data { .. }
+            Progress::Preparing
+                | Progress::Downloading { .. }
+                | Progress::Data { .. }
+                | Progress::Importing { .. }
         );
         let fraction = task.progress.fraction();
         Some(
@@ -419,9 +505,16 @@ impl QzApp {
                         .justify_between()
                         .text_xs()
                         .text_color(palette.ink2)
-                        .child(match &task.version {
-                            Some(v) => tr!(format!("Installing {v}"), format!("Установка {v}")),
-                            None => tr!("Data of Quake Live", "Данные Quake Live").to_owned(),
+                        .child(match &task.job {
+                            Job::Install(v) => {
+                                tr!(format!("Installing {v}"), format!("Установка {v}"))
+                            }
+                            Job::Data => tr!("Data of Quake Live", "Данные Quake Live").to_owned(),
+                            Job::Import { .. } => tr!(
+                                "Configs and demos of Quake Live",
+                                "Конфиги и демки Quake Live"
+                            )
+                            .to_owned(),
                         })
                         .child(
                             fraction

@@ -21,7 +21,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::failure::Failure;
 use crate::game::Install;
 use crate::game_data;
+use crate::import::{self, Imported};
 use crate::releases::{self, ZIP_NAME};
+
+/// What is done in the game's folder.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Job {
+    /// Installing a version, with what a new installation needs.
+    Install(String),
+    /// Connecting Quake Live's data.
+    Data,
+    /// Taking Quake Live's configs and demos, in place of the configs there
+    /// or not.
+    Import { replace: bool },
+}
+
+/// What a job that did not fail as a whole has done.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Finished {
+    /// The version installed.
+    pub version: Option<String>,
+    pub data: Option<game_data::Outcome>,
+    /// None inside when there is nothing of Quake Live to take.
+    pub imported: Option<Result<Option<Imported>, Failure>>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
@@ -42,12 +65,12 @@ pub enum Progress {
         done: u64,
         total: u64,
     },
-    /// The version installed, if this was more than connecting the data,
-    /// and what became of the data.
-    Done {
-        version: Option<String>,
-        data: game_data::Outcome,
+    /// Taking the configs and demos of Quake Live (`import.rs`), in files.
+    Importing {
+        done: usize,
+        total: usize,
     },
+    Done(Finished),
     Failed(Failure),
     Cancelled,
 }
@@ -59,7 +82,11 @@ impl Progress {
             Progress::Downloading { done, total } | Progress::Data { done, total } if total > 0 => {
                 Some((done as f64 / total as f64) as f32)
             }
-            Progress::Installing { done, total } if total > 0 => Some(done as f32 / total as f32),
+            Progress::Installing { done, total } | Progress::Importing { done, total }
+                if total > 0 =>
+            {
+                Some(done as f32 / total as f32)
+            }
             _ => None,
         }
     }
@@ -78,17 +105,36 @@ impl From<Failure> for Stop {
     }
 }
 
+/// Does `job` in `install`; reports to `sink` and returns when finished.
+pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
+    match job {
+        Job::Install(version) => self::install(install, &version, cancel, sink),
+        Job::Data => sink(Progress::Done(Finished {
+            data: Some(data(install, &cancel, &sink)),
+            ..Finished::default()
+        })),
+        Job::Import { replace } => sink(Progress::Done(Finished {
+            imported: Some(import(install, replace, &cancel, &sink)),
+            ..Finished::default()
+        })),
+    }
+}
+
 /// Installs `version` into `install`; reports to `sink` and returns when
 /// finished. `cancel` stops it until the unpacking, which is quick and must
 /// not leave the game half replaced. Quake Live's data is connected at the
-/// end when it is missing, as in a new folder.
-pub fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
+/// end when it is missing, as in a new folder; a game without any config
+/// gets the player's configs and demos of Quake Live.
+fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
+    let new = crate::files::configs(&install.base()).is_empty();
     let result = run(install, version, &cancel, &sink);
     sink(match result {
-        Ok(()) => Progress::Done {
+        // The data last: cancelling its copying leaves the rest done.
+        Ok(()) => Progress::Done(Finished {
             version: Some(version.to_owned()),
-            data: data(install, &cancel, &sink),
-        },
+            imported: new.then(|| import(install, false, &cancel, &sink)),
+            data: Some(data(install, &cancel, &sink)),
+        }),
         Err(Stop::Cancelled) => Progress::Cancelled,
         Err(Stop::Failed(e)) => {
             log::warn!("update to {version}: {e}");
@@ -97,12 +143,15 @@ pub fn install(install: &Install, version: &str, cancel: Arc<AtomicBool>, sink: 
     });
 }
 
-/// Only connects Quake Live's data to `install`; reports as `install` does.
-pub fn connect_data(install: &Install, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
-    sink(Progress::Done {
-        version: None,
-        data: data(install, &cancel, &sink),
-    });
+fn import(
+    install: &Install,
+    replace: bool,
+    cancel: &AtomicBool,
+    sink: &dyn Fn(Progress),
+) -> Result<Option<Imported>, Failure> {
+    import::import(install, replace, cancel, &|done, total| {
+        sink(Progress::Importing { done, total })
+    })
 }
 
 fn data(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(Progress)) -> game_data::Outcome {
