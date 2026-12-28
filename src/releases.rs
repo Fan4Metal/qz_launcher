@@ -82,8 +82,13 @@ impl Release {
     /// Whether this launcher can install the version (it has a Quake Zero
     /// build for Windows: 4.0 and later).
     pub fn installable(&self) -> bool {
-        parse_version(self.version()).is_some_and(|v| v.major >= 4)
+        installable(self.version())
     }
+}
+
+/// See [`Release::installable`].
+pub fn installable(version: &str) -> bool {
+    parse_version(version).is_some_and(|v| v.major >= 4)
 }
 
 /// The English part of a body written Spanish first.

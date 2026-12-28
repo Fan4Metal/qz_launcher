@@ -113,6 +113,8 @@ The **Updates** page lists the releases of [foressssst/quakezero](https://github
 
 Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, whose signature (Ed25519) must be that of Quake Zero's authors, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
 
+If the game's files are damaged or missing, **Restore the installation…** in the **…** menu of the game's card (or **Restore…** in the notes of the installed version) downloads the same version again and puts its files back; it asks first, as files modified by hand are replaced too. When the game's program itself is gone, the card says so and offers the same. `pak00.pk3` is not part of the build and is not touched: if it is damaged, check the files of Quake Live in Steam, delete it in `baseqz` and connect it again.
+
 When a download or an installation fails, the page tells what could not be done, why and what to try, with the address, the file and the error code; **Copy** takes the whole message, **Try again** repeats the installation.
 
 <details><summary>Limits</summary>

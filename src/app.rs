@@ -1626,6 +1626,9 @@ impl QzApp {
         let dir = install.map(|i| i.dir.clone());
         let weak = cx.entity().downgrade();
         let missing_data = has_game && install.is_some_and(|i| !i.has_data());
+        let restorable = self.restorable().filter(|_| zero);
+        // Installed, but its program is gone (an antivirus takes it away).
+        let broken = restorable.clone().filter(|_| !has_game);
         let not_found = zero && install.is_none() && !self.finding;
         // The share copied, when Quake Live's data is being connected.
         let copying = self
@@ -1745,6 +1748,7 @@ impl QzApp {
                                 .dropdown_menu(move |menu, _, _| {
                                     let open = open.clone();
                                     let w = weak.clone();
+                                    let restore = weak.clone();
                                     menu.item(
                                         PopupMenuItem::new(tr!(
                                             "Open the game's folder",
@@ -1797,6 +1801,25 @@ impl QzApp {
                                                 }),
                                             )
                                     })
+                                    .when_some(
+                                        restorable.clone(),
+                                        |menu, version| {
+                                            menu.separator().item(
+                                                PopupMenuItem::new(tr!(
+                                                    "Restore the installation…",
+                                                    "Восстановить установку…"
+                                                ))
+                                                .on_click(move |_, window, cx| {
+                                                    QzApp::confirm_restore(
+                                                        restore.clone(),
+                                                        version.clone(),
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }),
+                                            )
+                                        },
+                                    )
                                 }),
                         )
                     }),
@@ -1820,6 +1843,23 @@ impl QzApp {
                     format!("Подключение pak00.pk3 из Quake Live…{share}")
                 ))
             }))
+            .when_some(broken, |d, version| {
+                d.child(div().text_xs().text_color(palette.warn).child(tr!(
+                    "The game's program is missing in bin: an antivirus may have removed it",
+                    "В bin нет программы игры: её мог удалить антивирус"
+                )))
+                .child(
+                    Button::new("restore-game")
+                        .small()
+                        .outline()
+                        .icon(IconName::Wrench)
+                        .label(tr!("Restore…", "Восстановить…"))
+                        .on_click(cx.listener(move |_, _, window, cx| {
+                            let app = cx.entity().downgrade();
+                            Self::confirm_restore(app, version.clone(), window, cx);
+                        })),
+                )
+            })
             .when(missing_data && copying.is_none(), |d| {
                 d.child(div().text_xs().text_color(palette.warn).child(tr!(
                     "pak00.pk3 of Quake Live is missing in baseqz",

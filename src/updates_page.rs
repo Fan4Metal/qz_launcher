@@ -143,6 +143,49 @@ impl QzApp {
         self.start_job(Job::Install { version, anyway }, true, cx);
     }
 
+    /// The installed version, when it can be installed over itself, which
+    /// brings damaged and missing files back.
+    pub fn restorable(&self) -> Option<String> {
+        self.installed_version
+            .clone()
+            .filter(|v| self.install.is_some() && self.update.is_none() && releases::installable(v))
+    }
+
+    /// Asks before `version`, the one installed, is installed again: a file
+    /// the user has changed by hand looks no different from a damaged one.
+    pub fn confirm_restore(
+        app: WeakEntity<Self>,
+        version: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (app, version) = (app.clone(), version.clone());
+            alert
+                .title(tr!(
+                    format!("Restore Quake Zero {version}?"),
+                    format!("Восстановить Quake Zero {version}?")
+                ))
+                .description(tr!(
+                    "The files of this version are downloaded again (about 34 MB) and replace those in the game's folder, also the ones changed by hand, such as a font in pak01.pk3. Configs, demos and pak00.pk3 stay as they are.",
+                    "Файлы этой версии будут скачаны заново (около 34 МБ) и заменят те, что в папке игры, в том числе изменённые вручную, например шрифт в pak01.pk3. Конфиги, демки и pak00.pk3 останутся как есть."
+                ))
+                .confirm()
+                .show_cancel(true)
+                .ok_text(tr!("Restore", "Восстановить"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .on_ok(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        // Where its progress, or its failure, is shown.
+                        app.set_page(Page::Updates, cx);
+                        app.start_update(version.clone(), cx);
+                    })
+                    .ok();
+                    true
+                })
+        });
+    }
+
     /// Whether the game runs, which is told: its files cannot be changed.
     fn game_runs(&mut self, cx: &mut Context<Self>) -> bool {
         let runs = self.install.as_ref().is_some_and(|i| i.running());
@@ -400,11 +443,18 @@ impl QzApp {
                     return;
                 };
                 if let Some(version) = &finished.version {
-                    self.installed_version = Some(version.clone());
-                    self.notify_info(tr!(
-                        format!("Quake Zero {version} is installed"),
-                        format!("Quake Zero {version} установлена")
-                    ));
+                    let before = self.installed_version.replace(version.clone());
+                    self.notify_info(if before.as_ref() == Some(version) {
+                        tr!(
+                            format!("Quake Zero {version} is restored"),
+                            format!("Quake Zero {version} восстановлена")
+                        )
+                    } else {
+                        tr!(
+                            format!("Quake Zero {version} is installed"),
+                            format!("Quake Zero {version} установлена")
+                        )
+                    });
                 }
                 match &finished.imported {
                     Some(Ok(imported)) => {
@@ -867,6 +917,7 @@ impl QzApp {
             .as_deref()
             .is_some_and(|v| releases::compare(release.version(), v).is_lt());
         let version = release.version().to_owned();
+        let restorable = self.restorable().filter(|_| installed);
         let page = release.page();
 
         let body: AnyElement = match notes {
@@ -957,6 +1008,20 @@ impl QzApp {
                                     })),
                             )
                         })
+                        .children(restorable.map(|version| {
+                            Button::new("restore-this")
+                                .outline()
+                                .icon(IconName::Wrench)
+                                .label(tr!("Restore…", "Восстановить…"))
+                                .tooltip(tr!(
+                                    "Installs this version again, when the game's files are damaged or missing",
+                                    "Ставит эту версию заново, если файлы игры повреждены или пропали"
+                                ))
+                                .on_click(cx.listener(move |_, _, window, cx| {
+                                    let app = cx.entity().downgrade();
+                                    Self::confirm_restore(app, version.clone(), window, cx);
+                                }))
+                        }))
                         .child(
                             Button::new("open-release")
                                 .ghost()
