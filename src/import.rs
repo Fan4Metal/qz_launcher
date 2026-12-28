@@ -9,8 +9,9 @@
 //!
 //! Nothing of Quake Live is changed, and nothing in `baseqz` is replaced
 //! unless asked for: then only configs, their present text kept in the
-//! history first. Configs are copied, as both games write them; a demo is a
-//! hard link on the same drive, so a large collection takes no more space.
+//! history first. All are copies, demos too: `record` with the name of a demo
+//! writes into the file that is there (`fopen` with "wb"), so through a hard
+//! link it would destroy Quake Live's own.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -215,9 +216,6 @@ fn take_one(item: &Item, store: Option<&Store>, replace: bool) -> Result<bool, F
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder).map_err(failure)?;
     }
-    if item.kind == Kind::Demo && std::fs::hard_link(from, to).is_ok() {
-        return Ok(true);
-    }
     // Beside its target first, so that a copy cut off is not taken for it.
     let mut fresh = to.as_os_str().to_owned();
     fresh.push(format!(".{}", crate::update::FRESH));
@@ -285,10 +283,13 @@ mod tests {
             ("hud", 1)
         );
         assert!(!install.base().join("server.cfg").exists());
-        // A config is a copy: a change here does not reach Quake Live.
-        std::fs::write(install.base().join("autoexec.cfg"), "changed").unwrap();
-        let theirs = sources(&live)[0].join("autoexec.cfg");
-        assert_eq!(std::fs::read_to_string(theirs).unwrap(), "exec mine");
+        // Copies: a config changed or a demo recorded over here does not
+        // reach Quake Live.
+        for (name, text) in [("autoexec.cfg", "exec mine"), ("demos/duel.dm_91", "demo")] {
+            std::fs::write(install.base().join(name), "changed").unwrap();
+            let theirs = sources(&live)[0].join(name);
+            assert_eq!(std::fs::read_to_string(theirs).unwrap(), text);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
