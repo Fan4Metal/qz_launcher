@@ -15,6 +15,7 @@ use crate::game::Install;
 pub const PAK: &str = "pak00.pk3";
 /// Quake Live's own copy, in a Steam library.
 const IN_LIBRARY: &str = r"steamapps\common\Quake Live\baseq3\pak00.pk3";
+const GAME_IN_LIBRARY: &str = r"steamapps\common\Quake Live";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -45,17 +46,35 @@ pub fn connect(install: &Install, cancel: &AtomicBool, sink: &dyn Fn(u64, u64)) 
     outcome
 }
 
+/// A path of Quake Live, to tell its drive: of its data, else of its folder
+/// (Steam may still be downloading it).
+pub fn quake_live() -> Option<PathBuf> {
+    find().or_else(|| {
+        folders()
+            .into_iter()
+            .map(|folder| folder.join(GAME_IN_LIBRARY))
+            .find(|dir| dir.is_dir())
+    })
+}
+
 /// Quake Live's `pak00.pk3` in the first Steam library that has it whole.
 fn find() -> Option<PathBuf> {
-    let steam = crate::steam::steam_dir()?;
+    folders()
+        .into_iter()
+        .map(|folder| folder.join(IN_LIBRARY))
+        .find(|pak| pak.is_file() && is_whole(pak))
+}
+
+/// The Steam libraries.
+fn folders() -> Vec<PathBuf> {
+    let Some(steam) = crate::steam::steam_dir() else {
+        return Vec::new();
+    };
     let list = std::fs::read(steam.join(r"steamapps\libraryfolders.vdf")).unwrap_or_default();
     let mut folders = libraries(&String::from_utf8_lossy(&list));
     // Steam's own folder is a library too, also when the list is unreadable.
     folders.push(steam);
     folders
-        .into_iter()
-        .map(|folder| folder.join(IN_LIBRARY))
-        .find(|pak| pak.is_file() && is_whole(pak))
 }
 
 /// The folders of `libraryfolders.vdf`: its `"path"  "D:\\SteamLibrary"`

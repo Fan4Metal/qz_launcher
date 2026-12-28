@@ -186,6 +186,50 @@ pub fn find(saved: &str) -> Option<Install> {
         .find_map(Install::at)
 }
 
+/// The folder to offer for a new installation: the empty one chosen before
+/// (`saved`), else a usual one on the drive of Quake Live (`quake_live`, a
+/// path in it), where its data is linked and not copied.
+pub fn new_dir(saved: &str, quake_live: Option<&Path>) -> Option<PathBuf> {
+    let saved = PathBuf::from(saved);
+    if saved.is_dir() && acceptable_dir(&saved) {
+        return Some(saved);
+    }
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    proposals(quake_live, local.as_deref())
+        .into_iter()
+        .find(|dir| !dir.exists() || acceptable_dir(dir))
+}
+
+/// Folders for a new installation, the best first, all of `candidates`. On
+/// the user's own drive the profile goes first: it needs no rights to the
+/// drive's root.
+fn proposals(quake_live: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    if let Some(drive) = quake_live.and_then(drive) {
+        for name in ["quakezero", "Quake Zero"] {
+            list.push(PathBuf::from(format!("{drive}:\\Games\\{name}")));
+        }
+    }
+    if let Some(local) = local {
+        let same = drive(local) == quake_live.and_then(drive);
+        let at = if same { 0 } else { list.len() };
+        list.insert(at, local.join("Programs").join("quakezero"));
+    }
+    list
+}
+
+/// The letter of the path's drive.
+fn drive(path: &Path) -> Option<char> {
+    use std::path::{Component, Prefix};
+    match path.components().next()? {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => Some(d.to_ascii_uppercase() as char),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The value of `key = "value"` (or a bare value) in a flat TOML file.
 pub fn toml_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|line| {
@@ -304,6 +348,40 @@ mod tests {
             b"name = \"\xCC\"\nversion = \"4.0.1\"\nfavorites = \"1.2.3.4:27960\"\n"
         );
         assert_eq!(install.official_favorites(), ["1.2.3.4:27960"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offers_a_folder_on_the_drive_of_quake_live() {
+        let local = Path::new(r"C:\Users\me\AppData\Local");
+        let profile = PathBuf::from(r"C:\Users\me\AppData\Local\Programs\quakezero");
+        let first = |quake_live: Option<&str>| {
+            proposals(quake_live.map(Path::new), Some(local))
+                .first()
+                .cloned()
+        };
+        assert_eq!(
+            first(Some(r"e:\SteamLibrary\steamapps\common\Quake Live")),
+            Some(PathBuf::from(r"E:\Games\quakezero"))
+        );
+        // On the profile's drive, and without Quake Live.
+        assert_eq!(
+            first(Some(r"c:\Program Files (x86)\Steam\steamapps")),
+            Some(profile.clone())
+        );
+        assert_eq!(first(None), Some(profile));
+        assert_eq!(drive(Path::new(r"\\server\share\Steam")), None);
+    }
+
+    #[test]
+    fn an_empty_folder_chosen_before_is_offered_again() {
+        let dir = std::env::temp_dir().join(format!("qz_launcher_new_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = dir.display().to_string();
+        assert_eq!(new_dir(&saved, None).as_ref(), Some(&dir));
+        std::fs::write(dir.join("theirs.txt"), b"x").unwrap();
+        assert_ne!(new_dir(&saved, None).as_ref(), Some(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

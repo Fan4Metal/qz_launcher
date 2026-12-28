@@ -46,8 +46,9 @@ use crate::{
 
 /// A result of background work.
 pub enum Msg {
-    /// The game's folder, looked for at start.
-    Found(Option<Install>),
+    /// The game's folder, looked for at start; without one, the folder to
+    /// offer for a new installation.
+    Found(Option<Install>, Option<PathBuf>),
     SoundPreviewError(String),
     /// A server of Steam's list (of the refresh `generation`), or its end.
     Steam(u64, steam::Event),
@@ -115,6 +116,8 @@ pub struct QzApp {
     pub installed_version: Option<String>,
     /// The game's folder is being looked for (the first start).
     pub finding: bool,
+    /// Where to install the game when none was found.
+    pub new_dir: Option<PathBuf>,
     pub tx: smol::channel::Sender<Msg>,
     pub icon: Arc<Image>,
     notices: Vec<Notification>,
@@ -397,6 +400,7 @@ impl QzApp {
             install,
             installed_version,
             finding,
+            new_dir: None,
             tx,
             icon: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
@@ -464,7 +468,12 @@ impl QzApp {
         if app.finding {
             let saved = app.prefs.game_dir.clone();
             app.work(move |tx| {
-                let _ = tx.send_blocking(Msg::Found(game::find(&saved)));
+                let install = game::find(&saved);
+                let new_dir = match install {
+                    Some(_) => None,
+                    None => game::new_dir(&saved, crate::game_data::quake_live().as_deref()),
+                };
+                let _ = tx.send_blocking(Msg::Found(install, new_dir));
             });
         } else {
             app.game_found(cx);
@@ -505,8 +514,9 @@ impl QzApp {
         let mut consoles_changed = false;
         for msg in batch {
             match msg {
-                Msg::Found(install) => {
+                Msg::Found(install, new_dir) => {
                     self.finding = false;
+                    self.new_dir = new_dir;
                     // A folder chosen while the drives were searched stays.
                     if let Some(install) = install
                         && self.install.is_none()
@@ -814,6 +824,84 @@ impl QzApp {
         true
     }
 
+    /// Takes a folder without the game: it is installed there from Updates,
+    /// which is shown.
+    fn set_new_dir(&mut self, dir: PathBuf) {
+        self.prefs.game_dir = dir.display().to_string();
+        self.prefs.page = Page::Updates;
+        self.prefs.save();
+        self.install = Some(Install { dir });
+        self.installed_version = None;
+        // The previous folder's demos and configs go.
+        self.scan_files();
+    }
+
+    fn tell_to_install(&mut self) {
+        self.notify_info(tr!(
+            "Install the game into this folder on the Updates page",
+            "Установите игру в эту папку на странице «Обновления»"
+        ));
+    }
+
+    /// Installs the newest version into the folder offered (`new_dir`).
+    fn install_new(&mut self, cx: &mut Context<Self>) {
+        if self.install.is_some() || self.game_dir_is_held(cx) {
+            return;
+        }
+        let Some(dir) = self.new_dir.clone() else {
+            return;
+        };
+        // Installed there meanwhile by the official launcher.
+        if let Some(install) = Install::at(&dir).filter(Install::has_game) {
+            self.set_install(install, cx);
+            return;
+        }
+        self.set_new_dir(dir);
+        match self.available_update().map(|r| r.version().to_owned()) {
+            Some(version) => self.start_update(version, cx),
+            // The releases are not here yet, or none is stable.
+            None => self.tell_to_install(),
+        }
+        cx.notify();
+    }
+
+    /// The button that installs the game into the folder offered, and that
+    /// folder; nothing when there is none to offer.
+    pub fn render_new_install(
+        &self,
+        id: &'static str,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let dir = self.new_dir.as_ref().filter(|_| self.install.is_none())?;
+        let dir = dir.display().to_string();
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1()
+                .child(
+                    Button::new(id)
+                        .primary()
+                        .icon(IconName::Download)
+                        .label(tr!("Install", "Установить"))
+                        .tooltip(tr!(
+                            format!("Install Quake Zero into {dir}"),
+                            format!("Установить Quake Zero в {dir}")
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| this.install_new(cx))),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_xs()
+                        .text_color(palette.ink3)
+                        .child(tr!(format!("into {dir}"), format!("в {dir}"))),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub fn choose_game_dir(&mut self, cx: &mut Context<Self>) {
         if self.game_dir_is_held(cx) {
             return;
@@ -837,18 +925,8 @@ impl QzApp {
                 if let Some(install) = Install::at(&dir) {
                     app.set_install(install, cx);
                 } else if game::acceptable_dir(&dir) {
-                    // An empty folder: the game is installed there from Updates.
-                    app.prefs.game_dir = dir.display().to_string();
-                    app.prefs.save();
-                    app.install = Some(Install { dir });
-                    app.installed_version = None;
-                    // The previous folder's demos and configs go.
-                    app.scan_files();
-                    app.prefs.page = Page::Updates;
-                    app.notify_info(tr!(
-                        "Install the game into this folder on the Updates page",
-                        "Установите игру в эту папку на странице «Обновления»"
-                    ));
+                    app.set_new_dir(dir);
+                    app.tell_to_install();
                 } else {
                     app.notify_error(tr!(
                         "This folder has no Quake Zero in it and is not empty: choose the game's folder or an empty one",
@@ -1481,6 +1559,7 @@ impl QzApp {
         let dir = install.map(|i| i.dir.clone());
         let weak = cx.entity().downgrade();
         let missing_data = has_game && install.is_some_and(|i| !i.has_data());
+        let not_found = zero && install.is_none() && !self.finding;
         // The share copied, when Quake Live's data is being connected.
         let copying = self
             .update
@@ -1504,20 +1583,13 @@ impl QzApp {
                     .child(tr!("Looking for the game…", "Ищем игру…"))
                     .into_any_element()
             } else if dir.is_none() {
-                v_flex()
-                    .gap_2()
-                    .child(div().text_xs().text_color(palette.ink2).child(tr!(
-                        "The game's folder was not found",
-                        "Папка игры не найдена"
-                    )))
-                    .child(
-                        Button::new("choose-dir")
-                            .small()
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(tr!("Choose a folder…", "Выбрать папку…"))
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
-                    )
+                div()
+                    .text_xs()
+                    .text_color(palette.ink2)
+                    .child(tr!(
+                        "not found on this computer",
+                        "не найдена на компьютере"
+                    ))
                     .into_any_element()
             } else {
                 let text = match &version {
@@ -1633,6 +1705,17 @@ impl QzApp {
                         )
                     }),
             )
+            .when(not_found, |d| {
+                d.children(self.render_new_install("install-new", palette, cx))
+                    .child(
+                        Button::new("choose-dir")
+                            .small()
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .label(tr!("Choose a folder…", "Выбрать папку…"))
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
+                    )
+            })
             .children(copying.map(|share| {
                 let share = share.map(|s| format!(" {:.0} %", s * 100.0));
                 let share = share.unwrap_or_default();

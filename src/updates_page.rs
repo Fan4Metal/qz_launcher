@@ -354,13 +354,18 @@ impl QzApp {
         let busy = self.update.is_some();
 
         let summary: AnyElement = match (&offered, has_install) {
-            (_, false) => div()
+            (_, false) if self.finding => div()
                 .text_sm()
                 .text_color(palette.ink2)
-                .child(tr!(
-                    "Choose the game's folder (the card under the pages) to install the game",
-                    "Выберите папку игры (карточка под страницами), чтобы установить игру"
-                ))
+                .child(tr!("Looking for the game…", "Ищем игру…"))
+                .into_any_element(),
+            (_, false) => v_flex()
+                .gap_2()
+                .child(div().text_sm().text_color(palette.ink2).child(tr!(
+                    "Quake Zero is not installed. Another folder for it is chosen on the card under the pages",
+                    "Quake Zero не установлена. Другую папку для неё выбирают на карточке под страницами"
+                )))
+                .children(self.render_new_install("install-new-updates", palette, cx))
                 .into_any_element(),
             (Some(v), true) => v_flex()
                 .gap_2()
