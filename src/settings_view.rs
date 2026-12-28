@@ -235,7 +235,7 @@ fn segmented(
     palette: &Palette,
     segments: Vec<Segment>,
     pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> AnyElement {
     let pick = std::rc::Rc::new(pick);
     h_flex()
         .flex_none()
@@ -269,10 +269,11 @@ fn segmented(
                 .child(s.label)
                 .on_click(move |_, window, cx| pick(i, window, cx))
         }))
+        .into_any_element()
 }
 
 /// A hint under a row's name.
-fn hint(palette: &Palette, text: impl Into<SharedString>) -> AnyElement {
+pub fn hint(palette: &Palette, text: impl Into<SharedString>) -> AnyElement {
     div()
         .text_xs()
         .text_color(palette.ink3)
@@ -282,7 +283,12 @@ fn hint(palette: &Palette, text: impl Into<SharedString>) -> AnyElement {
 
 /// A row of a card: the name with an optional hint under it on the left,
 /// the control on the right, centred vertically.
-fn row(palette: &Palette, title: &str, hint: Option<AnyElement>, control: impl IntoElement) -> Div {
+pub fn row(
+    palette: &Palette,
+    title: &str,
+    hint: Option<AnyElement>,
+    control: impl IntoElement,
+) -> Div {
     h_flex()
         .w_full()
         .py(sc(10.))
@@ -305,7 +311,7 @@ fn row(palette: &Palette, title: &str, hint: Option<AnyElement>, control: impl I
 
 /// A titled group of settings: the title over a card of rows, a line
 /// between the rows.
-fn section(palette: &Palette, title: &str, rows: Vec<Div>) -> Div {
+pub fn section(palette: &Palette, title: &str, rows: Vec<Div>) -> Div {
     v_flex()
         .pt(sc(16.))
         .gap(sc(6.))
@@ -339,6 +345,139 @@ fn note(palette: &Palette, text: &str) -> Div {
         .text_xs()
         .text_color(palette.ink3)
         .child(text.to_owned())
+}
+
+/// The language: a list, as more are to come.
+pub fn language_picker(app: &WeakEntity<QzApp>, chosen: LangChoice) -> impl IntoElement + use<> {
+    let app = app.clone();
+    Button::new("settings-language")
+        .outline()
+        .small()
+        .min_w(sc(200.))
+        .label(chosen.label())
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, _| {
+            LangChoice::ALL.iter().fold(menu, |menu, &choice| {
+                let app = app.clone();
+                menu.item(
+                    PopupMenuItem::new(choice.label())
+                        .checked(choice == chosen)
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, |app, cx| app.set_language(choice, cx)).ok();
+                        }),
+                )
+            })
+        })
+}
+
+/// Light, dark or as in Windows.
+pub fn mode_picker(app: &WeakEntity<QzApp>, palette: &Palette, chosen: ThemePref) -> AnyElement {
+    const THEMES: [ThemePref; 3] = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
+    segmented(
+        palette,
+        THEMES
+            .iter()
+            .map(|&pref| {
+                let (label, icon) = match pref {
+                    ThemePref::System => (tr!("Windows", "Как в Windows"), IconName::Monitor),
+                    ThemePref::Light => (tr!("Light", "Светлая"), IconName::Sun),
+                    ThemePref::Dark => (tr!("Dark", "Тёмная"), IconName::Moon),
+                };
+                Segment {
+                    id: SharedString::from(format!("theme-{}", pref.name())),
+                    label: label.to_owned(),
+                    icon: Some(icon),
+                    on: pref == chosen,
+                }
+            })
+            .collect(),
+        {
+            let app = app.clone();
+            move |i, window, cx| {
+                app.update(cx, |app, cx| app.set_theme(THEMES[i], window, cx))
+                    .ok();
+            }
+        },
+    )
+}
+
+/// The colour themes of `chosen`'s mode: a sample of each, in rows of
+/// `SCHEMES_IN_ROW`.
+pub fn schemes(app: &WeakEntity<QzApp>, palette: &Palette, title: &str, chosen: Scheme) -> Div {
+    const SCHEMES_IN_ROW: usize = 4;
+    let sample = |&scheme: &Scheme| {
+        let own = Palette::of(scheme);
+        let on = scheme == chosen;
+        let app = app.clone();
+        let bar = |width: f32, color: Hsla| div().w(sc(width)).h(sc(5.)).rounded_full().bg(color);
+        v_flex()
+            .id(SharedString::from(format!("scheme-{scheme:?}")))
+            .flex_1()
+            .min_w_0()
+            .gap(sc(8.))
+            .px(sc(10.))
+            .py(sc(9.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .bg(rgb(scheme.colors().ground))
+            // As wide either way, or the sample would move when chosen.
+            .border_2()
+            .border_color(if on { palette.accent } else { palette.stroke })
+            .when(!on, |d| d.hover(|d| d.border_color(palette.ink3)))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(own.ink)
+                            .child(scheme.label()),
+                    )
+                    .when(on, |d| {
+                        d.child(
+                            Icon::new(IconName::Check)
+                                .size(sc(12.))
+                                .text_color(own.accent),
+                        )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .gap(sc(4.))
+                    .child(bar(34., own.accent))
+                    .child(bar(22., own.ink2))
+                    .child(bar(12., own.ink3)),
+            )
+            .on_click(move |_, window, cx| {
+                app.update(cx, |app, cx| app.set_scheme(scheme, window, cx))
+                    .ok();
+            })
+    };
+    let rows = Scheme::of_mode(chosen.is_dark())
+        .chunks(SCHEMES_IN_ROW)
+        .map(|schemes| {
+            // Empty places keep a short row's samples as wide as the others.
+            let empty = SCHEMES_IN_ROW - schemes.len();
+            h_flex()
+                .w_full()
+                .gap(sc(8.))
+                .children(schemes.iter().map(sample))
+                .children((0..empty).map(|_| div().flex_1().min_w_0().px(sc(10.)).border_2()))
+        });
+    v_flex()
+        .w_full()
+        .py(sc(10.))
+        .gap(sc(8.))
+        .child(
+            div()
+                .text_sm()
+                .text_color(palette.ink)
+                .child(title.to_owned()),
+        )
+        .children(rows)
 }
 
 impl SettingsView {
@@ -461,111 +600,10 @@ impl SettingsView {
             )
     }
 
-    /// The colour themes of `chosen`'s mode: a sample of each, in rows of
-    /// `SCHEMES_IN_ROW`.
-    fn schemes(&self, palette: &Palette, title: &str, chosen: Scheme) -> Div {
-        const SCHEMES_IN_ROW: usize = 4;
-        let sample = |&scheme: &Scheme| {
-            let own = Palette::of(scheme);
-            let on = scheme == chosen;
-            let app = self.app.clone();
-            let bar =
-                |width: f32, color: Hsla| div().w(sc(width)).h(sc(5.)).rounded_full().bg(color);
-            v_flex()
-                .id(SharedString::from(format!("scheme-{scheme:?}")))
-                .flex_1()
-                .min_w_0()
-                .gap(sc(8.))
-                .px(sc(10.))
-                .py(sc(9.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .bg(rgb(scheme.colors().ground))
-                // As wide either way, or the sample would move when chosen.
-                .border_2()
-                .border_color(if on { palette.accent } else { palette.stroke })
-                .when(!on, |d| d.hover(|d| d.border_color(palette.ink3)))
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(own.ink)
-                                .child(scheme.label()),
-                        )
-                        .when(on, |d| {
-                            d.child(
-                                Icon::new(IconName::Check)
-                                    .size(sc(12.))
-                                    .text_color(own.accent),
-                            )
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .gap(sc(4.))
-                        .child(bar(34., own.accent))
-                        .child(bar(22., own.ink2))
-                        .child(bar(12., own.ink3)),
-                )
-                .on_click(move |_, window, cx| {
-                    app.update(cx, |app, cx| app.set_scheme(scheme, window, cx))
-                        .ok();
-                })
-        };
-        let rows = Scheme::of_mode(chosen.is_dark())
-            .chunks(SCHEMES_IN_ROW)
-            .map(|schemes| {
-                // Empty places keep a short row's samples as wide as the others.
-                let empty = SCHEMES_IN_ROW - schemes.len();
-                h_flex()
-                    .w_full()
-                    .gap(sc(8.))
-                    .children(schemes.iter().map(sample))
-                    .children((0..empty).map(|_| div().flex_1().min_w_0().px(sc(10.)).border_2()))
-            });
-        v_flex()
-            .w_full()
-            .py(sc(10.))
-            .gap(sc(8.))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(palette.ink)
-                    .child(title.to_owned()),
-            )
-            .children(rows)
-    }
-
     fn interface_page(&self, palette: &Palette, state: &QzApp, cx: &App) -> Vec<Div> {
         let (lang, theme_pref) = (state.prefs.lang(), state.prefs.theme());
 
-        // A list, as more languages are to come.
-        let languages = {
-            let app = self.app.clone();
-            Button::new("settings-language")
-                .outline()
-                .small()
-                .min_w(sc(200.))
-                .label(lang.label())
-                .dropdown_caret(true)
-                .dropdown_menu(move |menu, _, _| {
-                    LangChoice::ALL.iter().fold(menu, |menu, &choice| {
-                        let app = app.clone();
-                        menu.item(
-                            PopupMenuItem::new(choice.label())
-                                .checked(choice == lang)
-                                .on_click(move |_, _, cx| {
-                                    app.update(cx, |app, cx| app.set_language(choice, cx)).ok();
-                                }),
-                        )
-                    })
-                })
-        };
+        let languages = language_picker(&self.app, lang);
 
         let font_label = tr!("Font size", "Размер шрифта");
         let console_label = tr!("Console font size", "Размер шрифта консоли");
@@ -603,33 +641,7 @@ impl SettingsView {
                 })
         };
 
-        const THEMES: [ThemePref; 3] = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
-        let themes = segmented(
-            palette,
-            THEMES
-                .iter()
-                .map(|&pref| {
-                    let (label, icon) = match pref {
-                        ThemePref::System => (tr!("Windows", "Как в Windows"), IconName::Monitor),
-                        ThemePref::Light => (tr!("Light", "Светлая"), IconName::Sun),
-                        ThemePref::Dark => (tr!("Dark", "Тёмная"), IconName::Moon),
-                    };
-                    Segment {
-                        id: SharedString::from(format!("theme-{}", pref.name())),
-                        label: label.to_owned(),
-                        icon: Some(icon),
-                        on: pref == theme_pref,
-                    }
-                })
-                .collect(),
-            {
-                let app = self.app.clone();
-                move |i, window, cx| {
-                    app.update(cx, |app, cx| app.set_theme(THEMES[i], window, cx))
-                        .ok();
-                }
-            },
-        );
+        let themes = mode_picker(&self.app, palette, theme_pref);
 
         let app = self.app.clone();
         let scan_at_start = Switch::new("scan-at-start")
@@ -729,12 +741,14 @@ impl SettingsView {
                         )),
                         themes,
                     ),
-                    self.schemes(
+                    schemes(
+                        &self.app,
                         palette,
                         tr!("Dark theme", "Тёмная тема"),
                         state.prefs.look().dark,
                     ),
-                    self.schemes(
+                    schemes(
+                        &self.app,
                         palette,
                         tr!("Light theme", "Светлая тема"),
                         state.prefs.look().light,

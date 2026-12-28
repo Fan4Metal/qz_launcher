@@ -333,7 +333,7 @@ fn proposals(quake_live: Option<&Path>, local: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// The letter of the path's drive.
-fn drive(path: &Path) -> Option<char> {
+pub fn drive(path: &Path) -> Option<char> {
     use std::path::{Component, Prefix};
     match path.components().next()? {
         Component::Prefix(p) => match p.kind() {

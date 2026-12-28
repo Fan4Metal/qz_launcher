@@ -37,6 +37,7 @@ use crate::self_update;
 use crate::servers::{Filter, Mode, Server};
 use crate::settings::{GameClient, Page, Placement, Prefs, Renderer};
 use crate::settings_view::SettingsView;
+use crate::setup::Setup;
 use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::{Job, Progress};
@@ -78,6 +79,8 @@ pub enum Msg {
     /// The game started here has quit, its configs copied into the history;
     /// whether it was a demo with its own options (`QzApp::demo_games`).
     GameExited(bool),
+    /// Quake Live, looked for by the setup (`setup.rs`).
+    QuakeLive(Option<crate::setup::QuakeLive>),
     /// The running game could not be shown.
     NotShown(Shown),
     /// What became of a server handed to the running game.
@@ -126,6 +129,7 @@ pub struct QzApp {
     pub finding: bool,
     /// Where to install the game when none was found.
     pub new_dir: Option<PathBuf>,
+    pub setup: Setup,
     pub tx: smol::channel::Sender<Msg>,
     pub icon: Arc<Image>,
     notices: Vec<Notification>,
@@ -412,6 +416,7 @@ impl QzApp {
             installed_version,
             finding,
             new_dir: None,
+            setup: Setup::new(),
             tx,
             icon: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
@@ -490,6 +495,7 @@ impl QzApp {
             });
         } else {
             app.game_found(cx);
+            app.prepare_setup(cx);
         }
         if scans_servers_by_itself() {
             if app.prefs.scan_at_start {
@@ -538,10 +544,7 @@ impl QzApp {
                     {
                         self.set_install(install, cx);
                     }
-                    if self.install.is_none() {
-                        // The card offers to install the newest version.
-                        self.need_releases(cx);
-                    }
+                    self.prepare_setup(cx);
                 }
                 Msg::Steam(generation, event) => {
                     if generation == self.steam_generation {
@@ -654,6 +657,7 @@ impl QzApp {
                     self.demo_games -= usize::from(own_options);
                     self.scan_files();
                 }
+                Msg::QuakeLive(found) => self.take_quake_live(found),
                 Msg::NotShown(shown) => self.take_not_shown(shown, cx),
                 Msg::Joined(server, result) => self.take_joined(server, result, cx),
                 Msg::Recycled(result) => {
@@ -944,84 +948,17 @@ impl QzApp {
         true
     }
 
-    /// Takes a folder without the game: it is installed there from Updates,
-    /// which is shown.
-    fn set_new_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+    /// Takes a folder without the game: the setup, which is shown, installs
+    /// it there.
+    pub fn set_new_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.prefs.game_dir = dir.display().to_string();
-        self.prefs.page = Page::Updates;
         self.prefs.save();
         self.install = Some(Install { dir });
         self.installed_version = None;
         self.update_failed = None;
         // The previous folder's demos and configs go.
         self.scan_files();
-        self.need_releases(cx);
-    }
-
-    fn tell_to_install(&mut self) {
-        self.notify_info(tr!(
-            "Install the game into this folder on the Updates page",
-            "Установите игру в эту папку на странице «Обновления»"
-        ));
-    }
-
-    /// Installs the newest version into the folder offered (`new_dir`).
-    fn install_new(&mut self, cx: &mut Context<Self>) {
-        if self.install.is_some() || self.game_dir_is_held(cx) {
-            return;
-        }
-        let Some(dir) = self.new_dir.clone() else {
-            return;
-        };
-        // Installed there meanwhile by the official launcher.
-        if let Some(install) = Install::at(&dir).filter(Install::has_game) {
-            self.set_install(install, cx);
-            return;
-        }
-        self.set_new_dir(dir, cx);
-        match self.available_update().map(|r| r.version().to_owned()) {
-            Some(version) => self.start_update(version, cx),
-            // The releases are not here yet, or none is stable.
-            None => self.tell_to_install(),
-        }
-        cx.notify();
-    }
-
-    /// The button that installs the game into the folder offered, and that
-    /// folder; nothing when there is none to offer.
-    pub fn render_new_install(
-        &self,
-        id: &'static str,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let dir = self.new_dir.as_ref().filter(|_| self.install.is_none())?;
-        let dir = dir.display().to_string();
-        Some(
-            v_flex()
-                .w_full()
-                .gap_1()
-                .child(
-                    Button::new(id)
-                        .primary()
-                        .icon(IconName::Download)
-                        .label(tr!("Install", "Установить"))
-                        .tooltip(tr!(
-                            format!("Install Quake Zero into {dir}"),
-                            format!("Установить Quake Zero в {dir}")
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| this.install_new(cx))),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .truncate()
-                        .text_xs()
-                        .text_color(palette.ink3)
-                        .child(tr!(format!("into {dir}"), format!("в {dir}"))),
-                )
-                .into_any_element(),
-        )
+        self.open_setup(cx);
     }
 
     pub fn choose_game_dir(&mut self, cx: &mut Context<Self>) {
@@ -1048,7 +985,6 @@ impl QzApp {
                     app.set_install(install, cx);
                 } else if game::acceptable_dir(&dir) {
                     app.set_new_dir(dir, cx);
-                    app.tell_to_install();
                 } else {
                     app.notify_error(tr!(
                         "This folder has no Quake Zero in it and is not empty: choose the game's folder or an empty one",
@@ -1071,6 +1007,9 @@ impl QzApp {
     // The window.
 
     pub(crate) fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.shows_setup() {
+            self.leave_setup(cx);
+        }
         self.prefs.page = page;
         // The Servers navigation item and Ctrl+1 always lead to the list.
         if page == Page::Servers {
@@ -1087,6 +1026,11 @@ impl QzApp {
     }
 
     fn refresh_page(&mut self, cx: &mut Context<Self>) {
+        if self.shows_setup() {
+            self.refresh_releases(cx);
+            self.look_for_quake_live(cx);
+            return;
+        }
         match self.prefs.page {
             Page::Servers => self.refresh_tab(cx),
             Page::Updates => self.refresh_releases(cx),
@@ -1516,7 +1460,7 @@ impl QzApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let page = self.prefs.page;
-        let update_ready = self.available_update().is_some();
+        let update_ready = !self.lacks_game() && self.available_update().is_some();
         let items: Vec<AnyElement> = Page::ALL
             .iter()
             .map(|&p| {
@@ -1690,6 +1634,7 @@ impl QzApp {
                                     app.update(cx, |this, cx| {
                                         this.prefs.game_client = choice;
                                         this.prefs.save();
+                                        this.prepare_setup(cx);
                                         cx.notify();
                                     })
                                     .ok();
@@ -1701,14 +1646,23 @@ impl QzApp {
         let install = self.install.as_ref().filter(|_| zero);
         let has_game = install.is_some_and(Install::has_game);
         let version = self.installed_version.clone();
-        let update = self.available_update().map(|r| r.version().to_owned());
+        let update = self
+            .available_update()
+            .filter(|_| !self.lacks_game())
+            .map(|r| r.version().to_owned());
         let dir = install.map(|i| i.dir.clone());
         let weak = cx.entity().downgrade();
         let missing_data = has_game && install.is_some_and(|i| !i.has_data());
         let restorable = self.restorable().filter(|_| zero);
         // Installed, but its program is gone (an antivirus takes it away).
         let broken = restorable.clone().filter(|_| !has_game);
-        let not_found = zero && install.is_none() && !self.finding;
+        let lacking = zero && !self.finding && self.lacks_game();
+        // The share done of an installation begun in the setup.
+        let installing = self
+            .update
+            .as_ref()
+            .filter(|_| self.setup.installing)
+            .map(|t| t.progress.fraction());
         // The share copied, when Quake Live's data is being connected.
         let copying = self
             .update
@@ -1769,35 +1723,17 @@ impl QzApp {
         });
 
         let play_enabled = !zero || (has_game && self.update.is_none());
-        let play = h_flex()
-            .id("play")
-            .h(sc(46.))
-            .w_full()
-            .justify_center()
-            .gap_2()
-            .rounded(px(9.))
-            .text_color(if play_enabled {
-                palette.on_accent
-            } else {
-                gpui_kit::white()
-            })
-            .font_weight(FontWeight::BOLD)
-            .text_size(px(16.))
-            .when(play_enabled, |d| {
-                d.cursor_pointer()
-                    .bg(linear_gradient(
-                        100.,
-                        linear_color_stop(palette.accent, 0.),
-                        linear_color_stop(palette.accent2, 1.),
-                    ))
-                    .shadow_md()
-                    .hover(|d| d.opacity(0.92))
-                    .active(|d| d.opacity(0.8))
-                    .on_click(cx.listener(|this, _, _, cx| this.play(None, cx)))
-            })
-            .when(!play_enabled, |d| d.bg(palette.idle.opacity(0.35)))
-            .child(gpui_kit::component::Icon::new(IconName::Play).size(px(18.)))
-            .child(tr!("PLAY", "ИГРАТЬ"));
+        let play = big_button(
+            "play",
+            IconName::Play,
+            tr!("PLAY", "ИГРАТЬ"),
+            play_enabled,
+            palette,
+        )
+        .w_full()
+        .when(play_enabled, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| this.play(None, cx)))
+        });
 
         v_flex()
             .p_3()
@@ -1903,16 +1839,25 @@ impl QzApp {
                         )
                     }),
             )
-            .when(not_found, |d| {
-                d.children(self.render_new_install("install-new", palette, cx))
-                    .child(
-                        Button::new("choose-dir")
-                            .small()
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(tr!("Choose a folder…", "Выбрать папку…"))
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_game_dir(cx))),
-                    )
+            .when(lacking, |d| {
+                let label = match installing {
+                    Some(share) => {
+                        let share = share.map(|s| format!(" {:.0} %", s * 100.0));
+                        let share = share.unwrap_or_default();
+                        tr!(
+                            format!("Installing…{share}"),
+                            format!("Установка…{share}")
+                        )
+                    }
+                    None => tr!("Install…", "Установить…").to_owned(),
+                };
+                d.child(
+                    Button::new("open-setup")
+                        .primary()
+                        .icon(IconName::Download)
+                        .label(label)
+                        .on_click(cx.listener(|this, _, _, cx| this.open_setup(cx))),
+                )
             })
             .children(copying.map(|share| {
                 let share = share.map(|s| format!(" {:.0} %", s * 100.0));
@@ -2001,6 +1946,43 @@ fn placement(window: &Window) -> Placement {
     }
 }
 
+/// The button of the one thing the screen is for: Play, Install.
+pub fn big_button(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    enabled: bool,
+    palette: &Palette,
+) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .h(sc(46.))
+        .justify_center()
+        .gap_2()
+        .rounded(px(9.))
+        .text_color(if enabled {
+            palette.on_accent
+        } else {
+            gpui_kit::white()
+        })
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(16.))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .bg(linear_gradient(
+                    100.,
+                    linear_color_stop(palette.accent, 0.),
+                    linear_color_stop(palette.accent2, 1.),
+                ))
+                .shadow_md()
+                .hover(|d| d.opacity(0.92))
+                .active(|d| d.opacity(0.8))
+        })
+        .when(!enabled, |d| d.bg(palette.idle.opacity(0.35)))
+        .child(gpui_kit::component::Icon::new(icon).size(px(18.)))
+        .child(label)
+}
+
 impl Render for QzApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::get(cx);
@@ -2022,7 +2004,9 @@ impl Render for QzApp {
         }
         let font_family = cx.theme().font_family.clone();
 
+        let setup = self.shows_setup();
         let page: AnyElement = match self.prefs.page {
+            _ if setup => self.render_setup(&palette, cx).into_any_element(),
             Page::Servers => self.render_servers(&palette, window, cx).into_any_element(),
             Page::Updates => self.render_updates(&palette, cx).into_any_element(),
             Page::Demos => self.render_demos(&palette, cx).into_any_element(),
@@ -2042,7 +2026,7 @@ impl Render for QzApp {
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh_page(cx)))
-            .when(self.prefs.page == Page::Servers, |root| {
+            .when(self.prefs.page == Page::Servers && !setup, |root| {
                 root.capture_action(cx.listener(|this, _: &Search, window, cx| {
                     if window.has_active_dialog(cx) {
                         return;
@@ -2086,7 +2070,7 @@ impl Render for QzApp {
                     .pt_1()
                     .pb_3()
                     .gap_3()
-                    .child(self.render_nav(&palette, cx))
+                    .when(!setup, |d| d.child(self.render_nav(&palette, cx)))
                     .child(div().flex_1().min_w_0().h_full().child(page)),
             )
     }

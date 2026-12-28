@@ -33,6 +33,38 @@ pub struct Imported {
     pub kept: usize,
 }
 
+/// What Quake Live in `game` has to take.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Available {
+    pub configs: usize,
+    pub huds: usize,
+    pub demos: usize,
+    pub bytes: u64,
+}
+
+impl Available {
+    pub fn count(&self) -> usize {
+        self.configs + self.huds + self.demos
+    }
+}
+
+pub fn available(game: &Path) -> Available {
+    // The targets are not looked at.
+    let nowhere = Install {
+        dir: PathBuf::new(),
+    };
+    let mut found = Available::default();
+    for item in items(&sources(game), &nowhere) {
+        match item.kind {
+            Kind::Config => found.configs += 1,
+            Kind::Hud => found.huds += 1,
+            Kind::Demo => found.demos += 1,
+        }
+        found.bytes += std::fs::metadata(&item.from).map_or(0, |m| m.len());
+    }
+    found
+}
+
 /// Takes the configs and demos into `install`; none when Quake Live or a
 /// player's folder in it is not found. `sink` gets the files done and their
 /// total; `cancel` stops between two files. A file that cannot be taken does
@@ -270,6 +302,17 @@ mod tests {
     #[test]
     fn a_new_installation_gets_the_configs_and_demos() {
         let (dir, live, install) = games("new");
+        let there = Available {
+            configs: 3,
+            huds: 1,
+            demos: 1,
+            bytes: "bind w +forward".len() as u64
+                + "exec mine".len() as u64
+                + "by hand".len() as u64
+                + "hud".len() as u64
+                + "demo".len() as u64,
+        };
+        assert_eq!(available(&live), there);
         let imported = run(&live, &install, None, false);
         assert_eq!((imported.configs, imported.demos, imported.kept), (3, 1, 0));
         let read = |name: &str| std::fs::read_to_string(install.base().join(name)).unwrap();

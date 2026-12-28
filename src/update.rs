@@ -28,7 +28,12 @@ use crate::signature::{self, Fault};
 pub enum Job {
     /// Installing a version, with what a new installation needs; `anyway`
     /// when the user has been told that its signature does not match.
-    Install { version: String, anyway: bool },
+    /// `import`: a game without any config gets those of Quake Live.
+    Install {
+        version: String,
+        anyway: bool,
+        import: bool,
+    },
     /// Connecting Quake Live's data: the file chosen, else that of Steam.
     Data { chosen: Option<PathBuf> },
     /// Taking Quake Live's configs and demos, in place of the configs there
@@ -108,7 +113,11 @@ impl From<Failure> for Stop {
 /// Does `job` in `install`; reports to `sink` and returns when finished.
 pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn(Progress)) {
     match job {
-        Job::Install { version, anyway } => self::install(install, &version, anyway, cancel, sink),
+        Job::Install {
+            version,
+            anyway,
+            import,
+        } => self::install(install, &version, anyway, import, cancel, sink),
         Job::Data { chosen } => sink(Progress::Done(Finished {
             data: Some(data(install, chosen.as_deref(), &cancel, &sink)),
             ..Finished::default()
@@ -124,21 +133,23 @@ pub fn start(install: &Install, job: Job, cancel: Arc<AtomicBool>, sink: impl Fn
 /// finished. `cancel` stops it until the unpacking, which is quick and must
 /// not leave the game half replaced. Quake Live's data is connected at the
 /// end when it is missing, as in a new folder; a game without any config
-/// gets the player's configs and demos of Quake Live.
+/// gets the player's configs and demos of Quake Live, unless not wanted
+/// (`import`).
 fn install(
     install: &Install,
     version: &str,
     anyway: bool,
+    import: bool,
     cancel: Arc<AtomicBool>,
     sink: impl Fn(Progress),
 ) {
-    let new = crate::files::configs(&install.base()).is_empty();
+    let new = import && crate::files::configs(&install.base()).is_empty();
     let result = run(install, version, anyway, &cancel, &sink);
     sink(match result {
         // The data last: cancelling its copying leaves the rest done.
         Ok(()) => Progress::Done(Finished {
             version: Some(version.to_owned()),
-            imported: new.then(|| import(install, false, &cancel, &sink)),
+            imported: new.then(|| self::import(install, false, &cancel, &sink)),
             data: Some(data(install, None, &cancel, &sink)),
         }),
         Err(Stop::Cancelled) => Progress::Cancelled,

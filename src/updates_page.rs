@@ -149,7 +149,14 @@ impl QzApp {
         if self.game_runs(cx) {
             return;
         }
-        self.start_job(Job::Install { version, anyway }, true, cx);
+        // As chosen in the setup.
+        let import = self.setup.import;
+        let job = Job::Install {
+            version,
+            anyway,
+            import,
+        };
+        self.start_job(job, true, cx);
     }
 
     /// The installed version, when it can be installed over itself, which
@@ -281,6 +288,9 @@ impl QzApp {
         let Some(install) = self.install.clone().filter(|_| self.update.is_none()) else {
             return;
         };
+        if matches!(job, Job::Install { .. }) {
+            self.setup.installing = self.lacks_game();
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.update_failed = None;
         self.update = Some(UpdateTask {
@@ -350,10 +360,10 @@ impl QzApp {
         }
     }
 
-    /// Shows why an installation failed on the Updates page, and in the
-    /// corner of the window when another page is open.
+    /// Shows why an installation failed on the Updates page or in the setup,
+    /// and in the corner of the window when another page is open.
     fn fail(&mut self, job: Job, failure: Failure) {
-        if self.prefs.page != Page::Updates {
+        if self.prefs.page != Page::Updates && !self.shows_setup() {
             let (what, cause) = (&failure.what, &failure.cause);
             self.notify_error(tr!(
                 format!("{what}: {cause}. See the Updates page for the details"),
@@ -365,7 +375,9 @@ impl QzApp {
 
     fn retry_update(&mut self, cx: &mut Context<Self>) {
         match self.update_failed.as_ref().map(|(job, _)| job.clone()) {
-            Some(Job::Install { version, anyway }) => self.install_version(version, anyway, cx),
+            Some(Job::Install {
+                version, anyway, ..
+            }) => self.install_version(version, anyway, cx),
             Some(job @ Job::Data { .. }) => self.start_job(job, true, cx),
             Some(Job::Import { replace }) => self.import_quake_live(replace, cx),
             None => {}
@@ -373,7 +385,7 @@ impl QzApp {
     }
 
     /// The last failure: what, why, what to try, the technical details.
-    fn render_failure(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn render_failure(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (job, failure) = self.update_failed.as_ref()?;
         let report = failure.report();
         let distrusted = match job {
@@ -488,6 +500,7 @@ impl QzApp {
                 let Some(task) = self.update.take() else {
                     return;
                 };
+                self.setup.installing = false;
                 if let Some(version) = &finished.version {
                     let before = self.installed_version.replace(version.clone());
                     self.notify_info(if before.as_ref() == Some(version) {
@@ -523,13 +536,19 @@ impl QzApp {
                 }
             }
             Progress::Failed(e) => {
+                self.setup.installing = false;
                 if let Some(task) = self.update.take() {
                     self.fail(task.job, e.clone());
                 }
             }
             Progress::Cancelled => {
                 self.update = None;
-                self.notify_info(tr!("The update was cancelled", "Обновление отменено"));
+                let first = std::mem::take(&mut self.setup.installing);
+                self.notify_info(if first {
+                    tr!("The installation was cancelled", "Установка отменена")
+                } else {
+                    tr!("The update was cancelled", "Обновление отменено")
+                });
             }
             _ => {
                 if let Some(task) = &mut self.update {
@@ -563,7 +582,7 @@ impl QzApp {
     }
 
     /// The update task's progress: a bar and what is being done.
-    fn render_progress(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn render_progress(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let task = self.update.as_ref()?;
         let text = match &task.progress {
             Progress::Preparing => tr!("Preparing…", "Подготовка…").to_owned(),
@@ -675,24 +694,24 @@ impl QzApp {
     ) -> impl IntoElement + use<> {
         let installed = self.installed_version.clone();
         let offered = self.available_update().map(|r| r.version().to_owned());
-        let has_install = self.install.is_some();
+        let has_game = !self.lacks_game();
         let loading = self.releases_state == Load::Loading;
         let progress = self.render_progress(palette, cx);
         let busy = self.update.is_some();
 
-        let summary: AnyElement = match (&offered, has_install) {
+        let summary: AnyElement = match (&offered, has_game) {
             (_, false) if self.finding => div()
                 .text_sm()
                 .text_color(palette.ink2)
                 .child(tr!("Looking for the game…", "Ищем игру…"))
                 .into_any_element(),
-            (_, false) => v_flex()
-                .gap_2()
-                .child(div().text_sm().text_color(palette.ink2).child(tr!(
-                    "Quake Zero is not installed. Another folder for it is chosen on the card under the pages",
-                    "Quake Zero не установлена. Другую папку для неё выбирают на карточке под страницами"
-                )))
-                .children(self.render_new_install("install-new-updates", palette, cx))
+            (_, false) => div()
+                .text_sm()
+                .text_color(palette.ink2)
+                .child(tr!(
+                    "Quake Zero is not installed: the card under the pages opens its setup",
+                    "Quake Zero не установлена: её установку открывает карточка под страницами"
+                ))
                 .into_any_element(),
             (Some(v), true) => v_flex()
                 .gap_2()
