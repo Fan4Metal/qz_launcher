@@ -39,6 +39,7 @@ mod servers;
 mod servers_page;
 mod settings;
 mod settings_view;
+mod signature;
 mod steam;
 mod theme;
 mod update;

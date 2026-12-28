@@ -214,6 +214,11 @@ pub fn files_url(version: &str) -> String {
     format!("{R2}/v{version}/files.txt")
 }
 
+/// The Ed25519 signature of [`files_url`]'s list, in hex (`signature.rs`).
+pub fn signature_url(version: &str) -> String {
+    format!("{}.sig", files_url(version))
+}
+
 pub fn file_url(version: &str, name: &str) -> String {
     format!("{R2}/v{version}/{name}")
 }

@@ -25,6 +25,8 @@ regex = "1"
 smol = "2"
 # The client's archive; deflate only (miniz_oxide, pure Rust).
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# The signatures of the game's releases; Windows 10 has no Ed25519 of its own.
+ed25519-dalek = { version = "2.2", default-features = false }
 # Short announcer clips from the user's Quake Zero installation.
 symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis"] }
 

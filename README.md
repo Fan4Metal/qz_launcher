@@ -111,14 +111,14 @@ A lost connection is restored by itself. The server needs `zmq_rcon_enable 1`.
 
 The **Updates** page lists the releases of [foressssst/quakezero](https://github.com/foressssst/quakezero/releases) with their notes; the notes are shown in the interface language when the release has them. **Experimental versions** adds the previews to the updates offered. A newer version is marked on the game's card and on the page; any 4.x release can also be installed from its notes, also an older one. The installed version is read from the game's `launcher.toml` again at each refresh of the page (`F5`), so an update made meanwhile by the official launcher shows.
 
-Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
+Installing downloads the Windows build (about 34 MB) into the game's folder, checks its size and SHA-256 against the release's `files.txt`, whose signature (Ed25519) must be that of Quake Zero's authors, and unpacks it over the installation. The game must be closed. Files of the installation that the build contains are replaced, including any modified by hand (for example a patched font in `pak01.pk3`); configs, demos and other files are kept.
 
 When a download or an installation fails, the page tells what could not be done, why and what to try, with the address, the file and the error code; **Copy** takes the whole message, **Try again** repeats the installation.
 
 <details><summary>Limits</summary>
 
 - The releases before 4.0 have no build of this layout and are not installable from the launcher.
-- The signature of `files.txt` (Ed25519) is not checked: the checks are HTTPS and the SHA-256 of the file listed there.
+- A version that is not signed, or whose signature does not match, is not installed, and there is no way around it in the launcher. All the 4.x releases so far are signed.
 - When GitHub does not answer, the newest release is taken from the project's mirror; the older ones are then not listed.
 
 </details>

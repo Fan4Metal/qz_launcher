@@ -6,6 +6,8 @@ The everyday commands are in CLAUDE.md.
 
 ```
 cargo test fetches_the_list -- --ignored   # asks GitHub for the releases (network)
+cargo test the_releases_are_signed -- --ignored --nocapture  # checks the signatures of all the versions offered (network)
+cargo test installs_the_newest -- --ignored  # downloads and unpacks the newest version into a temporary folder (network, 34 MB)
 cargo test finds_quake_live -- --ignored --nocapture  # finds Quake Live's pak00.pk3 on this machine (changes nothing)
 $env:QZ_TEST_GAME='<copy of the game>'; cargo test the_real_game -- --ignored --nocapture  # starts it in a small window and hands it a server (a socket of the test); a copy, as the game writes its configs
 cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG sheet

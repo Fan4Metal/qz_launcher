@@ -1,10 +1,7 @@
-//! Installing a version of the game: the manifest (`files.txt`), the
-//! Windows build downloaded next to the game with its size and SHA-256
-//! checked, then unpacked over the installation.
-//!
-//! The manifest's Ed25519 signature (`files.txt.sig`) is not checked yet
-//! (the keys and the format are in `docs/dev/architecture.md`). The manifest comes over HTTPS from the
-//! project's bucket, and the archive must match its size and hash.
+//! Installing a version of the game: the manifest (`files.txt`) with its
+//! signature checked (`signature.rs`), the Windows build downloaded next to
+//! the game with the size and SHA-256 the manifest gives, then unpacked over
+//! the installation. A version without a valid signature is not installed.
 //!
 //! Files are replaced one by one: each is written beside its target as
 //! `.qznew`, then renamed over it. A target that cannot be replaced (a
@@ -22,7 +19,8 @@ use crate::failure::Failure;
 use crate::game::Install;
 use crate::game_data;
 use crate::import::{self, Imported};
-use crate::releases::{self, ZIP_NAME};
+use crate::releases::{self, FileEntry, ZIP_NAME};
+use crate::signature::{self, Fault};
 
 /// What is done in the game's folder.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,22 +166,7 @@ fn run(
 ) -> Result<(), Stop> {
     let cancelled = || cancel.load(Ordering::Relaxed);
     sink(Progress::Preparing);
-    let url = releases::files_url(version);
-    let manifest = crate::win::https_get(&url, 15_000, 1 << 20);
-    if cancelled() {
-        return Err(Stop::Cancelled);
-    }
-    let what = || {
-        crate::tr!(
-            format!("The list of files of version {version} was not received"),
-            format!("Не удалось получить список файлов версии {version}")
-        )
-    };
-    let (status, body) = manifest.map_err(|e| Failure::http(what(), &url, &e))?;
-    if status != 200 {
-        return Err(Failure::status(what(), &url, status).into());
-    }
-    let files = releases::parse_files(&String::from_utf8_lossy(&body));
+    let files = manifest(version, cancel)?;
     let Some(entry) = files.iter().find(|f| f.name == ZIP_NAME) else {
         let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
         return Err(Failure::new(
@@ -200,7 +183,7 @@ fn run(
             "Choose another version.",
             "Выберите другую версию."
         ))
-        .detail("url", &url)
+        .detail("url", releases::files_url(version))
         .detail("files", names.join(", "))
         .into());
     };
@@ -253,9 +236,100 @@ fn run(
     Ok(())
 }
 
+/// The files of `version`, as its authors signed them.
+fn manifest(version: &str, cancel: &AtomicBool) -> Result<Vec<FileEntry>, Stop> {
+    let get = |url: &str, limit| {
+        let answer = crate::win::https_get(url, 15_000, limit);
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
+        Ok(answer)
+    };
+    let url = releases::files_url(version);
+    let what = || {
+        crate::tr!(
+            format!("The list of files of version {version} was not received"),
+            format!("Не удалось получить список файлов версии {version}")
+        )
+    };
+    let (status, files) = get(&url, 1 << 20)?.map_err(|e| Failure::http(what(), &url, &e))?;
+    if status != 200 {
+        return Err(Failure::status(what(), &url, status).into());
+    }
+
+    let url = releases::signature_url(version);
+    let what = || {
+        crate::tr!(
+            format!("The signature of version {version} was not received"),
+            format!("Не удалось получить подпись версии {version}")
+        )
+    };
+    let (status, signature) = get(&url, 1 << 16)?.map_err(|e| Failure::http(what(), &url, &e))?;
+    match status {
+        200 => {}
+        404 => return Err(unsigned(version, &url).into()),
+        _ => return Err(Failure::status(what(), &url, status).into()),
+    }
+    signature::check(version, &files, &signature)
+        .map_err(|fault| distrusted(version, &url, fault, &files))?;
+    Ok(releases::parse_files(&String::from_utf8_lossy(&files)))
+}
+
+fn not_installed(version: &str) -> String {
+    crate::tr!(
+        format!("Version {version} was not installed"),
+        format!("Версия {version} не установлена")
+    )
+}
+
+/// A version whose signature the server does not have.
+fn unsigned(version: &str, url: &str) -> Failure {
+    Failure::new(
+        not_installed(version),
+        crate::tr!(
+            "its authors have not signed it, so it cannot be checked",
+            "авторы её не подписали, и проверить её нельзя"
+        ),
+    )
+    .hint(crate::tr!(
+        "It may still be being published: try later or choose another version.",
+        "Возможно, её ещё выкладывают: попробуйте позже или выберите другую версию."
+    ))
+    .detail("url", url)
+    .detail("error", "HTTP 404")
+}
+
+/// A version whose signature is not that of its files.
+fn distrusted(version: &str, url: &str, fault: Fault, files: &[u8]) -> Failure {
+    let (cause, error) = match fault {
+        Fault::Unreadable => (
+            crate::tr!(
+                "its signature cannot be read",
+                "её подпись не удаётся прочитать"
+            ),
+            "not an Ed25519 signature in hex",
+        ),
+        Fault::Wrong => (
+            crate::tr!(
+                "its signature does not match: these may not be its authors' files",
+                "подпись не совпадает: возможно, это файлы не её авторов"
+            ),
+            "the Ed25519 signature does not verify",
+        ),
+    };
+    Failure::new(not_installed(version), cause)
+        .hint(crate::tr!(
+            "The game is as it was. Try later; if it repeats, a proxy, a VPN or an antivirus may be changing the download, or the files on the server were replaced.",
+            "Игра осталась как была. Попробуйте позже; если ошибка повторится, загрузку могут менять прокси, VPN или антивирус либо файлы подменили на сервере."
+        ))
+        .detail("url", url)
+        .detail("error", error)
+        .detail("files.txt", format!("{} bytes", files.len()))
+}
+
 fn download(
     version: &str,
-    entry: &releases::FileEntry,
+    entry: &FileEntry,
     part: &Path,
     cancel: &AtomicBool,
     sink: &dyn Fn(Progress),
@@ -589,6 +663,64 @@ mod tests {
         assert!(report.contains("files done: 1 of 2"), "{report}");
         assert!(failure.hint.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_distrusted_version_is_told_with_its_signature() {
+        for failure in [
+            unsigned("4.2.0", "https://example.com/files.txt.sig"),
+            distrusted(
+                "4.2.0",
+                "https://example.com/files.txt.sig",
+                Fault::Wrong,
+                b"x",
+            ),
+        ] {
+            assert!(failure.what.contains("4.2.0"));
+            assert!(failure.hint.is_some());
+            let report = failure.report();
+            assert!(report.contains("files.txt.sig"), "{report}");
+        }
+    }
+
+    /// The signatures of all the versions offered:
+    /// `cargo test the_releases_are_signed -- --ignored --nocapture` (network).
+    #[test]
+    #[ignore]
+    fn the_releases_are_signed() {
+        let list = releases::fetch_list().unwrap();
+        let versions: Vec<&str> = list
+            .iter()
+            .filter(|r| r.installable())
+            .map(|r| r.version())
+            .collect();
+        assert!(!versions.is_empty());
+        for version in versions {
+            match manifest(version, &AtomicBool::new(false)) {
+                Ok(files) => println!("{version}: signed, {} files", files.len()),
+                Err(Stop::Failed(e)) => panic!("{version}: {}", e.report()),
+                Err(Stop::Cancelled) => unreachable!(),
+            }
+        }
+    }
+
+    /// Downloads and unpacks the newest version into a temporary folder:
+    /// `cargo test installs_the_newest -- --ignored` (network, 34 MB).
+    #[test]
+    #[ignore]
+    fn installs_the_newest_version() {
+        let list = releases::fetch_list().unwrap();
+        let newest = list.iter().find(|r| r.installable()).unwrap();
+        let install = Install {
+            dir: temp_dir("install"),
+        };
+        match run(&install, newest.version(), &AtomicBool::new(false), &|_| {}) {
+            Ok(()) => {}
+            Err(Stop::Failed(e)) => panic!("{}", e.report()),
+            Err(Stop::Cancelled) => unreachable!(),
+        }
+        assert!(install.base().join("pak01.pk3").is_file());
+        let _ = std::fs::remove_dir_all(&install.dir);
     }
 
     #[test]
