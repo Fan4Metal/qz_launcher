@@ -638,6 +638,22 @@ impl SettingsView {
                 app.update(cx, |app, cx| app.set_scan_at_start(*on, cx))
                     .ok();
             });
+        let (mine, recent) = (state.prefs.show_my_servers, state.prefs.show_recent_servers);
+        let app = self.app.clone();
+        let show_mine = Switch::new("show-my-servers")
+            .checked(mine)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_server_tabs(*on, recent, cx))
+                    .ok();
+            });
+        let app = self.app.clone();
+        let show_recent =
+            Switch::new("show-recent-servers")
+                .checked(recent)
+                .on_click(move |on, _, cx| {
+                    app.update(cx, |app, cx| app.set_server_tabs(mine, *on, cx))
+                        .ok();
+                });
 
         vec![
             section(
@@ -728,21 +744,47 @@ impl SettingsView {
             section(
                 palette,
                 tr!("Servers", "Серверы"),
-                vec![row(
-                    palette,
-                    tr!(
-                        "Load all servers at start",
-                        "Загружать все серверы при запуске"
-                    ),
-                    Some(hint(
+                vec![
+                    row(
                         palette,
                         tr!(
-                            "When off, only saved servers are queried until you refresh the All tab (F5)",
-                            "Если выключено, до обновления вкладки «Все» (F5) опрашиваются только сохранённые серверы"
+                            "Load all servers at start",
+                            "Загружать все серверы при запуске"
                         ),
-                    )),
-                    scan_at_start,
-                )],
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "When off, only saved servers are queried until you refresh the All tab (F5)",
+                                "Если выключено, до обновления вкладки «Все» (F5) опрашиваются только сохранённые серверы"
+                            ),
+                        )),
+                        scan_at_start,
+                    ),
+                    row(
+                        palette,
+                        tr!("My servers tab", "Вкладка «Мои серверы»"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "Hidden, the servers and their consoles stay available from the server's menu",
+                                "Если скрыта, серверы и их консоли остаются доступны из меню сервера"
+                            ),
+                        )),
+                        show_mine,
+                    ),
+                    row(
+                        palette,
+                        tr!("Recent servers tab", "Вкладка недавних серверов"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "The clock: the last 20 servers you connected to. Hidden, the list is still kept",
+                                "Вкладка с часами: последние 20 серверов, к которым вы подключались. Если скрыта, список всё равно ведётся"
+                            ),
+                        )),
+                        show_recent,
+                    ),
+                ],
             ),
         ]
     }

@@ -348,6 +348,10 @@ pub struct Prefs {
     pub server_watches: BTreeMap<SocketAddrV4, ServerWatch>,
     /// The servers connected to from the launcher, the last one first.
     pub recent_servers: Vec<SocketAddrV4>,
+    /// The tabs of the own and of the recent servers are shown. Hidden, their
+    /// servers are kept all the same.
+    pub show_my_servers: bool,
+    pub show_recent_servers: bool,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
     pub sort_reverse: bool,
@@ -416,6 +420,8 @@ impl Default for Prefs {
             server_folders_open: false,
             server_watches: BTreeMap::new(),
             recent_servers: Vec::new(),
+            show_my_servers: true,
+            show_recent_servers: true,
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -444,7 +450,8 @@ impl Prefs {
     pub fn active_server_tab(&self) -> ServerTab {
         match self.server_tab {
             ServerTab::Watched if self.server_watches.is_empty() => ServerTab::All,
-            ServerTab::Recent if self.recent_servers.is_empty() => ServerTab::All,
+            ServerTab::Recent if !self.has_recent_tab() => ServerTab::All,
+            ServerTab::Mine if !self.show_my_servers => ServerTab::All,
             ServerTab::Folder(i) if i >= self.server_folders.len() => ServerTab::All,
             tab => tab,
         }
@@ -463,6 +470,10 @@ impl Prefs {
             _ => {}
         }
         Some((self.sort, self.sort_reverse))
+    }
+
+    pub fn has_recent_tab(&self) -> bool {
+        self.show_recent_servers && !self.recent_servers.is_empty()
     }
 
     /// Puts `addr` first among the recent servers.
@@ -1014,6 +1025,21 @@ mod tests {
         }
         assert_eq!(prefs.recent_servers.len(), RECENT);
         assert_eq!(prefs.recent_servers[0], addr(100));
+    }
+
+    #[test]
+    fn a_hidden_tab_gives_way_to_all_and_comes_back_with_its_servers() {
+        let mut prefs = Prefs::parse("{}").unwrap();
+        prefs.note_recent("127.0.0.1:27960".parse().unwrap());
+        for tab in [ServerTab::Mine, ServerTab::Recent] {
+            prefs.server_tab = tab;
+            assert_eq!(prefs.active_server_tab(), tab, "shown by default");
+            (prefs.show_my_servers, prefs.show_recent_servers) = (false, false);
+            assert_eq!(prefs.active_server_tab(), ServerTab::All);
+            (prefs.show_my_servers, prefs.show_recent_servers) = (true, true);
+            assert_eq!(prefs.active_server_tab(), tab);
+        }
+        assert_eq!(prefs.recent_servers.len(), 1);
     }
 
     #[test]

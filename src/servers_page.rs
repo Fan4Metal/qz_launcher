@@ -744,7 +744,7 @@ impl QzApp {
                                 ServerTab::Favorites,
                                 cx,
                             ))
-                            .child(tab_button(
+                            .when(self.prefs.show_my_servers, |d| d.child(tab_button(
                                 "tab-mine",
                                 if compact {
                                     tr!(format!("Mine {mine}"), format!("Мои {mine}"))
@@ -753,8 +753,8 @@ impl QzApp {
                                 },
                                 ServerTab::Mine,
                                 cx,
-                            ))
-                            .when(recent > 0, |d| d.child(
+                            )))
+                            .when(self.prefs.has_recent_tab(), |d| d.child(
                                 tab_button("tab-recent", recent.to_string(), ServerTab::Recent, cx)
                                     .icon(IconName::Clock)
                                     .tooltip(tr!("Recent servers", "Недавние серверы")),

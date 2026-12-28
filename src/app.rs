@@ -1107,6 +1107,7 @@ impl QzApp {
         self.prefs.demo_renderer = defaults.demo_renderer;
         self.prefs.demo_args = defaults.demo_args;
         self.prefs.scan_at_start = defaults.scan_at_start;
+        self.set_server_tabs(defaults.show_my_servers, defaults.show_recent_servers, cx);
         self.prefs.watch_sound = defaults.watch_sound;
         self.prefs.watch_voice = defaults.watch_voice;
         self.set_watch_interval(defaults.watch_interval);
@@ -1162,6 +1163,16 @@ impl QzApp {
     pub fn set_scan_at_start(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.scan_at_start = on;
         self.prefs.save();
+        cx.notify();
+    }
+
+    /// Which of the tabs that can be hidden the Servers page shows.
+    pub fn set_server_tabs(&mut self, mine: bool, recent: bool, cx: &mut Context<Self>) {
+        self.prefs.show_my_servers = mine;
+        self.prefs.show_recent_servers = recent;
+        self.prefs.save();
+        // The tab shown may be the one hidden.
+        self.rebuild_servers();
         cx.notify();
     }
 
