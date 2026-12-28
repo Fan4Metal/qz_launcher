@@ -261,16 +261,41 @@ fn candidates() -> Vec<PathBuf> {
     list
 }
 
-/// The game's folder: the one in the settings, else the first found where
-/// it is usually installed.
+/// The folder of the official launcher, wherever it is: it registers itself
+/// at its start as the program that opens demos, and stays registered when
+/// the folder is deleted.
+fn official_dir() -> Option<PathBuf> {
+    const COMMAND: &str = r"Software\Classes\quakezero.demo\shell\open\command";
+    let command = windows_registry::CURRENT_USER
+        .open(COMMAND)
+        .and_then(|key| key.get_string(""))
+        .ok()?;
+    Some(command_exe(&command)?.parent()?.to_path_buf())
+}
+
+/// The program of a command line of the registry: `"<exe>" "%1"`.
+fn command_exe(command: &str) -> Option<PathBuf> {
+    let command = command.trim();
+    let exe = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"')?.0,
+        None => command.split(' ').next()?,
+    };
+    (!exe.is_empty()).then(|| PathBuf::from(exe))
+}
+
+/// The game's folder: the one in the settings, else that of the official
+/// launcher, else the first found where it is usually installed.
 pub fn find(saved: &str) -> Option<Install> {
     if !saved.is_empty()
         && let Some(install) = Install::at(saved)
     {
         return Some(install);
     }
-    candidates()
-        .into_iter()
+    first_with_game(official_dir().into_iter().chain(candidates()))
+}
+
+fn first_with_game(dirs: impl IntoIterator<Item = PathBuf>) -> Option<Install> {
+    dirs.into_iter()
         .filter(|d| d.join("bin").join(EXE).is_file())
         .find_map(Install::at)
 }
@@ -591,6 +616,28 @@ mod tests {
         assert_eq!(new_dir(&saved, None).as_ref(), Some(&dir));
         std::fs::write(dir.join("theirs.txt"), b"x").unwrap();
         assert_ne!(new_dir(&saved, None).as_ref(), Some(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_the_folder_of_the_official_launcher() {
+        let exe = |command| command_exe(command);
+        let theirs = PathBuf::from(r"D:\My Games\qz\quakezero-launcher.exe");
+        assert_eq!(
+            exe(r#""D:\My Games\qz\quakezero-launcher.exe" "%1""#),
+            Some(theirs)
+        );
+        assert_eq!(exe(r"D:\qz\l.exe %1"), Some(PathBuf::from(r"D:\qz\l.exe")));
+        assert_eq!(exe(""), None);
+        assert_eq!(exe(r#""D:\cut off"#), None);
+
+        // A folder deleted since is passed over.
+        let dir = std::env::temp_dir().join(format!("qz_launcher_official_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin").join(EXE), b"x").unwrap();
+        let found = first_with_game([dir.join("gone"), dir.clone()]);
+        assert_eq!(found.map(|i| i.dir), Some(dir.clone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

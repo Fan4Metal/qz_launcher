@@ -42,7 +42,7 @@ The installer offers the task "Check for launcher updates at start (once a day)"
 
 The program is not signed, so SmartScreen may warn about it at the first start ("More info" → "Run anyway").
 
-At the first start the launcher looks for the game where it is usually installed (`%LOCALAPPDATA%\Programs\quakezero`, `<drive>:\Games\quakezero` and similar). Another folder is chosen from the **…** menu of the game's card.
+At the first start the launcher looks for the game in the folder of the official launcher (which registers itself in Windows as the program for demos) and where it is usually installed (`%LOCALAPPDATA%\Programs\quakezero`, `<drive>:\Games\quakezero` and similar). Another folder is chosen from the **…** menu of the game's card.
 
 When the game is not found, the card offers to install it: **Install** puts the newest version into the folder shown under the button, on the drive of Quake Live (`<drive>:\Games\quakezero`, or `%LOCALAPPDATA%\Programs\quakezero` on the drive of the user profile and without Quake Live). For another place press **Choose a folder…**, pick an empty folder and press **Install** on the **Updates** page. Quake Zero also needs `pak00.pk3` of Quake Live, which its builds do not carry: when it is missing in `baseqz`, the launcher finds Quake Live in the Steam libraries and connects the file by itself, after an installation and at start. On the same drive it is a hard link, which takes no space; from another drive it is a copy of about 1 GB. If Quake Live is installed later, press **Connect from Steam** on the game's card; **Choose a file…** beside it takes `pak00.pk3` from any other place (a copy, a folder of another computer). The launcher checks that it is Quake Live's by what is in it, so its name does not matter.
 
