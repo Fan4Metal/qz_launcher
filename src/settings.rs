@@ -144,9 +144,14 @@ pub enum ServerTab {
     /// The player's own servers (`my_servers.rs`).
     Mine,
     Watched,
+    /// The servers played on from here, the last one first.
+    Recent,
     /// Index in the saved folder list, in creation order.
     Folder(usize),
 }
+
+/// How many servers [`Prefs::recent_servers`] keeps.
+const RECENT: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -341,6 +346,8 @@ pub struct Prefs {
     pub server_folders: Vec<ServerFolder>,
     pub server_folders_open: bool,
     pub server_watches: BTreeMap<SocketAddrV4, ServerWatch>,
+    /// The servers connected to from the launcher, the last one first.
+    pub recent_servers: Vec<SocketAddrV4>,
     /// The server list's sort column, and whether it is reversed.
     pub sort: crate::servers::SortKey,
     pub sort_reverse: bool,
@@ -408,6 +415,7 @@ impl Default for Prefs {
             server_folders: Vec::new(),
             server_folders_open: false,
             server_watches: BTreeMap::new(),
+            recent_servers: Vec::new(),
             sort: crate::servers::SortKey::Players,
             sort_reverse: false,
             game_configs_open: false,
@@ -436,23 +444,39 @@ impl Prefs {
     pub fn active_server_tab(&self) -> ServerTab {
         match self.server_tab {
             ServerTab::Watched if self.server_watches.is_empty() => ServerTab::All,
+            ServerTab::Recent if self.recent_servers.is_empty() => ServerTab::All,
             ServerTab::Folder(i) if i >= self.server_folders.len() => ServerTab::All,
             tab => tab,
         }
     }
 
+    /// The column the list is sorted by; `None` when it has an order of its
+    /// own: a folder's manual one, or that of the recent servers.
     pub fn server_sort(&self) -> Option<(SortKey, bool)> {
-        if let ServerTab::Folder(i) = self.active_server_tab() {
-            match self.server_folders[i].order {
+        match self.active_server_tab() {
+            ServerTab::Recent => return None,
+            ServerTab::Folder(i) => match self.server_folders[i].order {
                 FolderOrder::Manual => return None,
                 FolderOrder::Column(key, reverse) => return Some((key, reverse)),
                 FolderOrder::Inherit => {}
-            }
+            },
+            _ => {}
         }
         Some((self.sort, self.sort_reverse))
     }
 
+    /// Puts `addr` first among the recent servers.
+    pub fn note_recent(&mut self, addr: SocketAddrV4) {
+        self.recent_servers.retain(|&a| a != addr);
+        self.recent_servers.insert(0, addr);
+        self.recent_servers.truncate(RECENT);
+    }
+
+    /// Nothing on the recent servers, whose order is that of the visits.
     pub fn sort_servers_by(&mut self, key: SortKey) {
+        if self.active_server_tab() == ServerTab::Recent {
+            return;
+        }
         let reverse = self.server_sort() == Some((key, false));
         if let ServerTab::Folder(i) = self.active_server_tab() {
             self.server_folders[i].order = FolderOrder::Column(key, reverse);
@@ -610,6 +634,9 @@ impl Prefs {
                     }
                 }
                 folders.retain(reads::<ServerFolder>);
+            }
+            ("recent_servers", Value::Array(servers)) => {
+                servers.retain(reads::<SocketAddrV4>);
             }
             ("server_watches", Value::Object(watches)) => {
                 watches.retain(|addr, watch| {
@@ -959,6 +986,34 @@ mod tests {
         assert_eq!(restored.active_server_tab(), ServerTab::Watched);
         restored.server_watches.remove(&addr);
         assert_eq!(restored.active_server_tab(), ServerTab::All);
+    }
+
+    #[test]
+    fn recent_servers_keep_the_order_of_the_visits() {
+        let addr = |port: u16| SocketAddrV4::new([127, 0, 0, 1].into(), port);
+        let mut prefs = Prefs {
+            server_tab: ServerTab::Recent,
+            ..Prefs::default()
+        };
+        assert_eq!(prefs.active_server_tab(), ServerTab::All);
+        for port in [1, 2, 3, 1] {
+            prefs.note_recent(addr(port));
+        }
+        assert_eq!(prefs.recent_servers, [addr(1), addr(3), addr(2)]);
+        assert_eq!(prefs.active_server_tab(), ServerTab::Recent);
+        // A click on a column leaves them, and the other tabs' order.
+        prefs.sort_servers_by(SortKey::Name);
+        assert_eq!(prefs.server_sort(), None);
+        assert_eq!(prefs.sort, Prefs::default().sort);
+        let restored = Prefs::parse(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(restored, prefs);
+        let damaged = r#"{"recent_servers":["127.0.0.1:2","nowhere",5]}"#;
+        assert_eq!(Prefs::parse(damaged).unwrap().recent_servers, [addr(2)]);
+        for port in 1..=100 {
+            prefs.note_recent(addr(port));
+        }
+        assert_eq!(prefs.recent_servers.len(), RECENT);
+        assert_eq!(prefs.recent_servers[0], addr(100));
     }
 
     #[test]

@@ -92,6 +92,9 @@ impl QzApp {
                 let mine = self.console.mine.iter().map(|m| m.config.addr);
                 self.ask_directly(mine.collect());
             }
+            ServerTab::Recent => {
+                self.ask_directly(self.prefs.recent_servers.iter().copied().collect())
+            }
             ServerTab::Folder(i) => {
                 self.ask_directly(
                     self.prefs.server_folders[i]
@@ -130,6 +133,7 @@ impl QzApp {
             .copied()
             .chain(mine)
             .chain(self.prefs.folder_servers())
+            .chain(self.prefs.recent_servers.iter().copied())
             .collect()
     }
 
@@ -179,6 +183,7 @@ impl QzApp {
                             .iter()
                             .any(|f| f.servers.contains(&server.addr))
                         || self.prefs.server_watches.contains_key(&server.addr)
+                        || self.prefs.recent_servers.contains(&server.addr)
                         || self.my_server(server.addr).is_some());
                 match self.servers.iter_mut().find(|s| s.addr == server.addr) {
                     Some(known) if direct && known.ping.is_some() => {
@@ -240,15 +245,20 @@ impl QzApp {
             search: self.filter.search.clone(),
             ..Default::default()
         };
-        let rows: Vec<usize> = if let ServerTab::Folder(i) = tab {
+        // The lists with an order of their own.
+        let listed = match tab {
+            ServerTab::Folder(i) => Some(&self.prefs.server_folders[i].servers),
+            ServerTab::Recent => Some(&self.prefs.recent_servers),
+            _ => None,
+        };
+        let rows: Vec<usize> = if let Some(listed) = listed {
             let indices: HashMap<_, _> = self
                 .servers
                 .iter()
                 .enumerate()
                 .map(|(ix, s)| (s.addr, ix))
                 .collect();
-            self.prefs.server_folders[i]
-                .servers
+            listed
                 .iter()
                 .filter_map(|addr| indices.get(addr).copied())
                 .filter(|&ix| search.accepts(&self.servers[ix]))
@@ -266,7 +276,7 @@ impl QzApp {
                     ServerTab::Mine => {
                         mine.iter().any(|m| m.config.addr == s.addr) && search.accepts(s)
                     }
-                    ServerTab::Folder(_) => unreachable!(),
+                    ServerTab::Folder(_) | ServerTab::Recent => unreachable!(),
                 })
                 .map(|(i, _)| i)
                 .collect()
@@ -428,6 +438,26 @@ impl QzApp {
         cx.notify();
     }
 
+    /// Remembers a server the game is sent to.
+    pub fn note_recent(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
+        self.prefs.note_recent(addr);
+        self.recent_changed(cx);
+    }
+
+    /// Takes `addr` off the recent servers; all of them without it.
+    fn forget_recent(&mut self, addr: Option<SocketAddrV4>, cx: &mut Context<Self>) {
+        self.prefs
+            .recent_servers
+            .retain(|&a| addr.is_some_and(|addr| a != addr));
+        self.recent_changed(cx);
+    }
+
+    fn recent_changed(&mut self, cx: &mut Context<Self>) {
+        self.prefs.save();
+        self.rebuild_servers();
+        cx.notify();
+    }
+
     /// Shows the server's card and asks it for its players and its details,
     /// which its row in the list takes too.
     pub fn select_server(&mut self, addr: SocketAddrV4, cx: &mut Context<Self>) {
@@ -535,6 +565,7 @@ impl QzApp {
                 ServerTab::Favorites => self.favorites.contains(addr),
                 ServerTab::Watched => self.prefs.server_watches.contains_key(addr),
                 ServerTab::Mine => self.my_server(*addr).is_some(),
+                ServerTab::Recent => self.prefs.recent_servers.contains(addr),
                 ServerTab::Folder(i) => self.prefs.server_folders[i].servers.contains(addr),
             })
             .count()
@@ -548,6 +579,7 @@ impl QzApp {
         let all = self.servers.len();
         let favorites = self.favorites.len();
         let watched = self.prefs.server_watches.len();
+        let recent = self.prefs.recent_servers.len();
         let mine = self.console.mine.len();
         let compact = self.servers_compact;
         let tab = self.prefs.active_server_tab();
@@ -722,6 +754,11 @@ impl QzApp {
                                 ServerTab::Mine,
                                 cx,
                             ))
+                            .when(recent > 0, |d| d.child(
+                                tab_button("tab-recent", recent.to_string(), ServerTab::Recent, cx)
+                                    .icon(IconName::Clock)
+                                    .tooltip(tr!("Recent servers", "Недавние серверы")),
+                            ))
                             .when(watched > 0, |d| d.child(
                                 tab_button("tab-watched", watched.to_string(), ServerTab::Watched, cx)
                                     .icon(IconName::Bell)
@@ -820,6 +857,7 @@ impl QzApp {
                                             )
                                         }
                                         ServerTab::Folder(_) => tr!("Refresh this folder (F5)", "Обновить папку (F5)"),
+                                        ServerTab::Recent => tr!("Refresh the recent servers (F5)", "Обновить недавние серверы (F5)"),
                                         ServerTab::Watched => tr!("Refresh watched servers (F5)", "Обновить отслеживаемые серверы (F5)"),
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| this.refresh_tab(cx))),
@@ -881,6 +919,7 @@ impl QzApp {
                 let total = match tab {
                     ServerTab::Favorites => favorites,
                     ServerTab::Watched => watched,
+                    ServerTab::Recent => recent,
                     ServerTab::Folder(i) => self.prefs.server_folders[i].servers.len(),
                     _ => mine,
                 };
@@ -1109,6 +1148,8 @@ impl QzApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let sort = self.prefs.server_sort();
+        // The recent servers stay in the order of the visits.
+        let sortable = self.prefs.active_server_tab() != ServerTab::Recent;
         let compact = self.servers_compact;
         let country_width = if compact { sc(24.) } else { sc(64.) };
         let cell = |id: &'static str, label: &'static str, k: SortKey, cx: &mut Context<Self>| {
@@ -1117,12 +1158,14 @@ impl QzApp {
             h_flex()
                 .id(id)
                 .gap_1()
-                .cursor_pointer()
                 .text_color(if active { palette.ink } else { palette.ink3 })
-                .hover(|d| d.text_color(palette.ink))
                 .child(label)
                 .when(active, |d| d.child(if reverse { "↑" } else { "↓" }))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_sort(k, cx)))
+                .when(sortable, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.text_color(palette.ink))
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_sort(k, cx)))
+                })
         };
         h_flex()
             .h(sc(32.))
@@ -1230,6 +1273,7 @@ impl QzApp {
         let addr = server.addr;
         let favorite = self.favorites.contains(&addr);
         let mine = self.my_server(addr).is_some();
+        let recent = self.prefs.active_server_tab() == ServerTab::Recent;
         let client = self.prefs.game_client;
         let weak = cx.entity().downgrade();
         move |menu, window, cx| {
@@ -1260,11 +1304,14 @@ impl QzApp {
                 )
                 .when(client == GameClient::QuakeZero, |menu| {
                     menu.item(
-                        PopupMenuItem::new(tr!("Open in Steam", "Открыть в Steam"))
-                            .icon(IconName::ExternalLink)
-                            .on_click(move |_, _, _| {
-                                crate::win::shell_open(steam::launch_uri(Some(addr)))
-                            }),
+                        action(
+                            tr!("Open in Steam", "Открыть в Steam"),
+                            |app, addr, _, cx| {
+                                app.note_recent(addr, cx);
+                                crate::win::shell_open(steam::launch_uri(Some(addr)));
+                            },
+                        )
+                        .icon(IconName::ExternalLink),
                     )
                 })
                 .item(
@@ -1352,6 +1399,20 @@ impl QzApp {
                     )
                     .icon(IconName::KeyRound),
                 )
+                .when(recent, |menu| {
+                    menu.separator()
+                        .item(
+                            action(
+                                tr!("Remove from the recent", "Убрать из недавних"),
+                                |app, addr, _, cx| app.forget_recent(Some(addr), cx),
+                            )
+                            .icon(IconName::X),
+                        )
+                        .item(action(
+                            tr!("Clear the recent servers", "Очистить недавние"),
+                            |app, _, _, cx| app.forget_recent(None, cx),
+                        ))
+                })
         }
     }
 
@@ -1600,7 +1661,8 @@ impl QzApp {
                     "Нажмите правой кнопкой на сервер и выберите «Папки» или введите адрес в поле поиска и нажмите +."
                 ).into(),
             ),
-            (_, ServerTab::Folder(_) | ServerTab::Favorites) if self.asking_shown() > 0 => (
+            (_, ServerTab::Folder(_) | ServerTab::Favorites | ServerTab::Recent)
+                if self.asking_shown() > 0 => (
                 tr!("Loading servers…", "Загрузка серверов…"), String::new(),
             ),
             (_, ServerTab::Mine) if !no_match => (

@@ -50,7 +50,9 @@ A new installation, one without any config, also gets the player's configs, HUDs
 
 ## Servers
 
-Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers** and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
+Sign in to Steam to load the full server list. Valve's public master server no longer answers, and the launcher does not use any third-party list. About 800 servers usually arrive in 10–15 seconds, with rows appearing as servers respond. With **Settings** → **Interface** → **Load all servers at start** off, press `F5` on **All** to load the full list. The launcher queries servers in **Favourites**, **My servers**, the recent ones and custom folders directly, even without Steam. In each of these lists, `F5` refreshes only its servers.
+
+**Recent servers.** The tab with the clock lists the last 20 servers you connected to from the launcher, the latest first; it appears after the first one. The menu of a row there removes the server or clears the list.
 
 **Server alerts.** Click the bell on a server's card or right-click the server and choose **Watch server**. **Every join** reports new players. **At least 4 players**, for example, alerts when the count rises from below four to four or more. It alerts again only after the count drops below four and reaches the threshold again. Bots are excluded. The bell tab lists watched servers. Choose **Off** in the same menu to stop watching a server.
 

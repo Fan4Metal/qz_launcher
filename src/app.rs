@@ -741,6 +741,12 @@ impl QzApp {
 
     /// Play and both ways of joining a server use the client on the card.
     pub fn play(&mut self, server: Option<SocketAddrV4>, cx: &mut Context<Self>) {
+        let can_start = self.install.is_some() && self.update.is_none();
+        if let Some(addr) = server
+            && (can_start || self.prefs.game_client == GameClient::QuakeLive)
+        {
+            self.note_recent(addr, cx);
+        }
         match self.prefs.game_client {
             GameClient::QuakeLive => crate::win::shell_open(steam::launch_uri(server)),
             GameClient::QuakeZero => {
