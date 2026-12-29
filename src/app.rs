@@ -42,8 +42,8 @@ use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::{Job, Progress};
 use crate::{
-    About, ClearConsole, GoConfigs, GoDemos, GoServers, GoUpdates, OpenSettings, Refresh,
-    SaveConfig, ToggleComment,
+    About, ClearConsole, GoConfigs, GoDemos, GoMatches, GoServers, GoUpdates, OpenSettings,
+    Refresh, SaveConfig, ToggleComment,
 };
 
 /// A result of background work.
@@ -85,6 +85,10 @@ pub enum Msg {
     NotShown(Shown),
     /// What became of a server handed to the running game.
     Joined(SocketAddrV4, std::io::Result<Joined>),
+    /// The reports of matches (`matches.rs`), and what the chosen one holds.
+    Matches(Vec<crate::matches::Match>),
+    MatchDetails(String, Result<crate::matches::Details, String>),
+    MapPicture(String, Option<Vec<u8>>),
     /// The Steam accounts of this computer, for the choice in Settings.
     SteamAccounts(Vec<u64>),
     /// The player's rating, of the request with that number.
@@ -175,6 +179,8 @@ pub struct QzApp {
 
     /// The player's rating on QLStats.
     pub rating: crate::rating::Ratings,
+    /// The Matches page.
+    pub matches: crate::matches_page::Matches,
 
     // Updates.
     pub releases: Vec<Release>,
@@ -286,9 +292,13 @@ impl QzApp {
         subscriptions.push(cx.observe_window_activation(window, |this, window, _| {
             if window.is_window_active() && matches!(this.prefs.page, Page::Demos | Page::Configs) {
                 this.scan_files();
+            } else if window.is_window_active() && this.prefs.page == Page::Matches {
+                this.scan_matches();
             }
         }));
 
+        let (matches, search) = crate::matches_page::Matches::new(window, cx);
+        subscriptions.push(search);
         let (console, watch) = crate::console::Consoles::new(window, cx);
         subscriptions.push(watch);
 
@@ -454,6 +464,7 @@ impl QzApp {
             favorites,
             console,
             rating: Default::default(),
+            matches,
             releases,
             releases_state: Load::Idle,
             selected_release,
@@ -521,6 +532,7 @@ impl QzApp {
             app.check_launcher_update();
         }
         app.start_rating(cx);
+        app.scan_matches();
         app
     }
 
@@ -666,7 +678,11 @@ impl QzApp {
                     self.demo_games -= usize::from(own_options);
                     self.scan_files();
                     self.rating_after_game(cx);
+                    self.scan_matches();
                 }
+                Msg::Matches(list) => self.take_matches(list, cx),
+                Msg::MatchDetails(guid, details) => self.take_match_details(guid, details),
+                Msg::MapPicture(map, data) => self.take_map_picture(map, data, cx),
                 Msg::SteamAccounts(accounts) => self.rating.accounts = accounts,
                 Msg::Rating(request, answer) => self.take_rating(request, answer, cx),
                 Msg::QuakeLive(found) => self.take_quake_live(found),
@@ -1034,6 +1050,9 @@ impl QzApp {
         if page == Page::Updates {
             self.need_releases(cx);
         }
+        if page == Page::Matches {
+            self.scan_matches();
+        }
         cx.notify();
     }
 
@@ -1047,6 +1066,7 @@ impl QzApp {
             Page::Servers => self.refresh_tab(cx),
             Page::Updates => self.refresh_releases(cx),
             Page::Demos | Page::Configs => self.scan_files(),
+            Page::Matches => self.scan_matches(),
         }
         cx.notify();
     }
@@ -1483,6 +1503,7 @@ impl QzApp {
                     Page::Updates => (IconName::Download, tr!("Updates", "Обновления"), "Ctrl+2"),
                     Page::Demos => (IconName::Clapperboard, tr!("Demos", "Демки"), "Ctrl+3"),
                     Page::Configs => (IconName::FileCog, tr!("Configs", "Конфиги"), "Ctrl+4"),
+                    Page::Matches => (IconName::Swords, tr!("Matches", "Матчи"), "Ctrl+5"),
                 };
                 let badge: Option<String> = match p {
                     Page::Servers => {
@@ -1492,6 +1513,9 @@ impl QzApp {
                     Page::Demos => (!self.demos.is_empty()).then(|| self.demos.len().to_string()),
                     Page::Configs => {
                         (!self.configs.is_empty()).then(|| self.configs.len().to_string())
+                    }
+                    Page::Matches => {
+                        (!self.matches.list.is_empty()).then(|| self.matches.list.len().to_string())
                     }
                 };
                 let selected = p == page && !(p == Page::Servers && self.console.full);
@@ -2026,6 +2050,7 @@ impl Render for QzApp {
             Page::Updates => self.render_updates(&palette, cx).into_any_element(),
             Page::Demos => self.render_demos(&palette, cx).into_any_element(),
             Page::Configs => self.render_configs(&palette, window, cx).into_any_element(),
+            Page::Matches => self.render_matches(&palette, window, cx).into_any_element(),
         };
 
         v_flex()
@@ -2076,6 +2101,7 @@ impl Render for QzApp {
             .on_action(cx.listener(|this, _: &GoUpdates, _, cx| this.set_page(Page::Updates, cx)))
             .on_action(cx.listener(|this, _: &GoDemos, _, cx| this.set_page(Page::Demos, cx)))
             .on_action(cx.listener(|this, _: &GoConfigs, _, cx| this.set_page(Page::Configs, cx)))
+            .on_action(cx.listener(|this, _: &GoMatches, _, cx| this.set_page(Page::Matches, cx)))
             .child(self.render_title_bar(&palette, cx))
             .child(
                 h_flex()

@@ -344,7 +344,7 @@ impl QzApp {
 
     // Rendering.
 
-    fn empty_state(palette: &Palette, icon: IconName, title: &str, text: String) -> Div {
+    pub(crate) fn empty_state(palette: &Palette, icon: IconName, title: &str, text: String) -> Div {
         v_flex()
             .flex_1()
             .items_center()

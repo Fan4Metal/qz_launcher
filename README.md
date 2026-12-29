@@ -31,6 +31,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Choose a client** by clicking the game name above **Play**. Choose **Quake Zero** (Vulkan or OpenGL) or **Quake Live (Steam)**. The launcher remembers your choice for **Play**, **Connect** and double-clicking a server. When Quake Zero is already running, **Connect** takes it to the server without a restart, and **Play** shows its window. With Quake Zero selected, the icon beside a server's address lets you join through Steam once without changing the selection. Game updates, demos and configs belong to Quake Zero.
+- **Matches**: the reports of the matches you have played in Quake Zero, with the players, the weapons and the course of each match. See [Matches](#matches).
 - **Your rating** from [QLStats](https://qlstats.net) on a card above the game's, with its change and a chart; off by default. See [Rating](#rating).
 - **Settings** (`Ctrl+,`), in five categories: **Interface** (the language, the font size: 13–18, 15 by default, the whole window scales with it; the light or dark mode, or that of Windows, and the colour theme of each: Quake, Black, Midnight, Graphite, Dimmed, Plum, Forest, Espresso, Lagoon, Lavender, Sage and Coral for the dark one, Quake, Frost, Sepia, Mint, Wisteria, Peach, Linen and Sky for the light one, each with an accent colour of its own; loading all servers at start, showing the **My servers** and recent servers tabs), **Notifications** (server alert sounds and announcer voices), **Game** (its folder, the renderer, an extra command line; the demos' own options), **Rating** (your Elo from QLStats) and **Updates** (the update checks of the launcher and of the game, experimental versions of the game). **Reset** puts them back to their defaults, the game's folder aside.
 - **Updates of the launcher itself**: a check once a day (if enabled), and a button in the title bar that installs a newer version and starts it again. See [Network and privacy](#network-and-privacy).
@@ -140,6 +141,20 @@ The button with the arrow opens the config in a text editor, at the line of the 
 
 The help comes from the game's source code, the same text its console shows (in English); `tools/cvars.py` rebuilds `assets/cvars.txt` from it.
 
+## Matches
+
+Quake Zero saves a report when a match ends. The **Matches** page (`Ctrl+5`) lists them, the last one first, with the map, the mode, your place or result and your kills and deaths; the search takes a map, a mode or a server.
+
+The report of a match has:
+
+- the result over the map's picture, the server, the length and why the match ended;
+- your kills, deaths, damage, best streak and medals, whom you killed the most and who killed you the most;
+- the frags of you and of the three best others over the match;
+- the table of the players; click one to see their numbers and weapons in place of yours;
+- the weapons with their accuracy, kills and damage.
+
+The reports are read from `%LOCALAPPDATA%\quakezero\matches` and never changed or sent anywhere. Matches played in Quake Live (Steam) are not there.
+
 ## Rating
 
 Turn on **Settings** → **Rating** → **Show my rating** to see your Elo from [qlstats.net](https://qlstats.net) on a card above the game's. It is off by default, as your SteamID is sent to that site.
@@ -155,7 +170,7 @@ Turn on **Settings** → **Rating** → **Show my rating** to see your Elo from 
 | Key | Action |
 |---|---|
 | `Ctrl+1` | Open the server list and keep RCON connections active |
-| `Ctrl+2` … `Ctrl+4` | Updates, Demos, Configs |
+| `Ctrl+2` … `Ctrl+5` | Updates, Demos, Configs, Matches |
 | `F5` | Refresh the page |
 | `Ctrl+S` | Save the config or the log of the large RCON console |
 | `Ctrl+Space` | Suggestions in the config editor |

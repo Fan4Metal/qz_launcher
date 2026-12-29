@@ -82,10 +82,18 @@ pub enum Page {
     Updates,
     Demos,
     Configs,
+    Matches,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [Page::Servers, Page::Updates, Page::Demos, Page::Configs];
+    /// In the order of the navigation and of the keys `Ctrl+1`…
+    pub const ALL: [Page; 5] = [
+        Page::Servers,
+        Page::Updates,
+        Page::Demos,
+        Page::Configs,
+        Page::Matches,
+    ];
 }
 
 /// The categories of the Settings window.

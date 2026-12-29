@@ -28,6 +28,8 @@ mod history;
 mod icon;
 mod import;
 mod licenses;
+mod matches;
+mod matches_page;
 mod my_servers;
 mod player_menu;
 mod qlstats;
@@ -73,6 +75,7 @@ actions!(
         GoUpdates,
         GoDemos,
         GoConfigs,
+        GoMatches,
         SaveConfig,
         ToggleComment,
         ClearConsole,
@@ -128,6 +131,7 @@ fn launcher_keys() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-2", GoUpdates, Some(CONTEXT)),
         KeyBinding::new("ctrl-3", GoDemos, Some(CONTEXT)),
         KeyBinding::new("ctrl-4", GoConfigs, Some(CONTEXT)),
+        KeyBinding::new("ctrl-5", GoMatches, Some(CONTEXT)),
     ]
 }
 

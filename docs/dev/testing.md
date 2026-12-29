@@ -10,6 +10,8 @@ cargo test the_releases_are_signed -- --ignored --nocapture  # checks the signat
 cargo test installs_the_newest -- --ignored  # downloads and unpacks the newest version into a temporary folder (network, 34 MB)
 cargo test finds_quake_live -- --ignored --nocapture  # finds Quake Live's pak00.pk3 on this machine (changes nothing)
 $env:QZ_TEST_GAME='<copy of the game>'; cargo test the_real_game -- --ignored --nocapture  # starts it in a small window and hands it a server (a socket of the test); a copy, as the game writes its configs
+cargo test reads_the_real_reports -- --ignored --nocapture  # reads the match reports of this machine (changes nothing)
+cargo test asks_qlstats -- --ignored  # asks qlstats.net about an account that does not exist (network)
 cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG sheet
 target\debug\qz_launcher.exe --servers [favorites]   # Steam's list on the console (Steam running)
 python tools/geoip.py                                 # rebuilds assets/geoip.bin from DB-IP (now and then)
