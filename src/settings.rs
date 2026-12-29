@@ -356,6 +356,8 @@ pub struct Prefs {
     pub scan_at_start: bool,
     pub watch_sound: crate::alert_sound::Sound,
     pub watch_voice: crate::alert_sound::Voice,
+    /// Of the announcer, in percent; the Windows sound follows Windows.
+    pub watch_volume: u8,
     pub watch_interval: WatchInterval,
     /// Nicknames without colours (`friends.rs`).
     pub friends: Vec<String>,
@@ -445,6 +447,7 @@ impl Default for Prefs {
             scan_at_start: true,
             watch_sound: Default::default(),
             watch_voice: Default::default(),
+            watch_volume: crate::alert_sound::FULL_VOLUME,
             watch_interval: WatchInterval::default(),
             friends: Vec::new(),
             server_tab: ServerTab::All,
@@ -672,6 +675,8 @@ impl Prefs {
         prefs.console_font_size = prefs
             .console_font_size
             .clamp(*CONSOLE_FONT_SIZES.start(), *CONSOLE_FONT_SIZES.end());
+        let volumes = crate::alert_sound::VOLUMES;
+        prefs.watch_volume = prefs.watch_volume.clamp(*volumes.start(), *volumes.end());
         Some(prefs)
     }
 
@@ -1025,8 +1030,14 @@ mod tests {
         let mut prefs = Prefs::parse("{}").unwrap();
         assert_eq!(prefs.watch_sound, Sound::Fight);
         assert_eq!(prefs.watch_voice, Voice::Standard);
+        assert_eq!(prefs.watch_volume, 100);
+        for (volume, expected) in [(0, 5), (35, 35), (200, 100)] {
+            let json = format!(r#"{{"watch_volume":{volume}}}"#);
+            assert_eq!(Prefs::parse(&json).unwrap().watch_volume, expected);
+        }
         prefs.settings_page = SettingsPage::Notifications;
         prefs.watch_voice = Voice::Classic;
+        prefs.watch_volume = 40;
         for sound in Sound::ALL {
             prefs.watch_sound = sound;
             let saved = serde_json::to_string(&prefs).unwrap();

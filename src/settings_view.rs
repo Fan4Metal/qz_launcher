@@ -17,7 +17,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, WindowExt, h_
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::alert_sound::{Sound, Voice};
+use crate::alert_sound::{FULL_VOLUME, Sound, VOLUMES, Voice};
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
 use crate::qlstats::{ChangeSpan, RatedMode, RatingInterval, RatingList};
@@ -84,6 +84,7 @@ pub struct SettingsView {
     app: WeakEntity<QzApp>,
     font_size: Entity<SliderState>,
     console_size: Entity<SliderState>,
+    volume: Entity<SliderState>,
     args: Entity<InputState>,
     demo_args: Entity<InputState>,
     steam_id: Entity<InputState>,
@@ -125,6 +126,26 @@ impl SettingsView {
                 this.app
                     .update(cx, |app, cx| {
                         app.set_console_font_size(value.end() as u32, cx)
+                    })
+                    .ok();
+            }
+            cx.notify();
+        });
+        let volume = cx.new(|_| {
+            SliderState::new()
+                .min(f32::from(*VOLUMES.start()))
+                .max(f32::from(*VOLUMES.end()))
+                .step(5.)
+                .default_value(f32::from(prefs.watch_volume))
+        });
+        // Heard at once on release, as there is no other way to judge it.
+        let loudness = cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| {
+            if let SliderEvent::Release(value) = event {
+                this.app
+                    .update(cx, |app, _| {
+                        app.prefs.watch_volume = value.end().round() as u8;
+                        app.prefs.save();
+                        app.play_watch_sound(true);
                     })
                     .ok();
             }
@@ -180,11 +201,12 @@ impl SettingsView {
             app,
             font_size,
             console_size,
+            volume,
             args,
             demo_args,
             steam_id,
             focus: cx.focus_handle().tab_stop(true),
-            _subscriptions: [font, console, game, demo, rating]
+            _subscriptions: [font, console, loudness, game, demo, rating]
                 .into_iter()
                 .chain(observe)
                 .collect(),
@@ -201,6 +223,9 @@ impl SettingsView {
         });
         self.console_size.update(cx, |slider, cx| {
             slider.set_value(theme::DEFAULT_CONSOLE_SIZE as f32, window, cx);
+        });
+        self.volume.update(cx, |slider, cx| {
+            slider.set_value(f32::from(FULL_VOLUME), window, cx);
         });
         for input in [&self.args, &self.demo_args, &self.steam_id] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -227,25 +252,53 @@ fn size_slider(
         .gap_2()
         .text_color(palette.ink2)
         .child(div().text_size(sc(12.)).child("A"))
-        .child(
-            div()
-                .mx_2()
-                .w(sc(132.))
-                .child(Slider::new(state).horizontal().accessibility_label(label)),
-        )
+        .child(slider(state, label))
         .child(div().text_size(sc(18.)).child("A"))
-        .child(
-            h_flex()
-                .w(sc(32.))
-                .h(sc(24.))
-                .justify_center()
-                .rounded(px(6.))
-                .bg(palette.layer_strong)
-                .text_color(palette.ink)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .child((state.read(cx).value().end() as u32).to_string()),
-        )
+        .child(slider_value(state, 32., "", palette, cx))
+}
+
+fn volume_slider(
+    state: &Entity<SliderState>,
+    label: &'static str,
+    palette: &Palette,
+    cx: &App,
+) -> Div {
+    let icon = |name| Icon::new(name).size(sc(16.));
+    h_flex()
+        .gap_2()
+        .text_color(palette.ink2)
+        .child(icon(IconName::Volume1))
+        .child(slider(state, label))
+        .child(icon(IconName::Volume2))
+        .child(slider_value(state, 48., "%", palette, cx))
+}
+
+fn slider(state: &Entity<SliderState>, label: &'static str) -> Div {
+    div()
+        .mx_2()
+        .w(sc(132.))
+        .child(Slider::new(state).horizontal().accessibility_label(label))
+}
+
+/// The number beside a slider, live during a drag.
+fn slider_value(
+    state: &Entity<SliderState>,
+    width: f32,
+    unit: &str,
+    palette: &Palette,
+    cx: &App,
+) -> Div {
+    let value = state.read(cx).value().end().round() as u32;
+    h_flex()
+        .w(sc(width))
+        .h(sc(24.))
+        .justify_center()
+        .rounded(px(6.))
+        .bg(palette.layer_strong)
+        .text_color(palette.ink)
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .child(format!("{value}{unit}"))
 }
 
 /// One option of a segmented control.
@@ -830,7 +883,7 @@ impl SettingsView {
         ]
     }
 
-    fn notification_page(&self, palette: &Palette, state: &QzApp) -> Vec<Div> {
+    fn notification_page(&self, palette: &Palette, state: &QzApp, cx: &App) -> Vec<Div> {
         let sound = state.prefs.watch_sound;
         let voice = state.prefs.watch_voice;
         let app = self.app.clone();
@@ -902,6 +955,19 @@ impl SettingsView {
                     Voice::label,
                     |app, v, _| app.prefs.watch_voice = v,
                 ),
+            ));
+            let label = tr!("Announcer volume", "Громкость анонсера");
+            rows.push(row(
+                palette,
+                label,
+                Some(hint(
+                    palette,
+                    tr!(
+                        "The Windows sound follows the volume of Windows.",
+                        "Громкость системного звука задаётся в Windows."
+                    ),
+                )),
+                volume_slider(&self.volume, label, palette, cx),
             ));
         }
         rows.push(row(
@@ -1615,7 +1681,7 @@ impl Render for SettingsView {
         let page = state.prefs.settings_page;
         let sections = match page {
             SettingsPage::Interface => self.interface_page(&palette, state, cx),
-            SettingsPage::Notifications => self.notification_page(&palette, state),
+            SettingsPage::Notifications => self.notification_page(&palette, state, cx),
             SettingsPage::Game => self.game_page(&palette, state),
             SettingsPage::Rating => self.rating_page(&palette, state, cx),
             SettingsPage::Updates => self.updates_page(&palette, state),

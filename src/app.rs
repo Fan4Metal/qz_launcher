@@ -1149,6 +1149,7 @@ impl QzApp {
         self.set_server_tabs(defaults.show_my_servers, defaults.show_recent_servers, cx);
         self.prefs.watch_sound = defaults.watch_sound;
         self.prefs.watch_voice = defaults.watch_voice;
+        self.prefs.watch_volume = defaults.watch_volume;
         self.set_watch_interval(defaults.watch_interval);
         self.prefs.editor = defaults.editor;
         self.prefs.hidden_editors = defaults.hidden_editors;

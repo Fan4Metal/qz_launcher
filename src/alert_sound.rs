@@ -107,6 +107,28 @@ impl Voice {
     }
 }
 
+/// The announcer's volume in percent. Silence is a sound of its own.
+pub const VOLUMES: std::ops::RangeInclusive<u8> = 5..=100;
+pub const FULL_VOLUME: u8 = 100;
+
+/// Bytes before the samples in what `decode` returns.
+const HEADER: usize = 44;
+
+/// PlaySoundW has no volume, so the samples themselves are made quieter. The
+/// square of the percentage: loudness is heard by ratio, and a linear scale
+/// would change next to nothing over its upper half.
+fn set_volume(wave: &mut [u8], percent: u8) {
+    if percent >= FULL_VOLUME {
+        return;
+    }
+    let full = i32::from(FULL_VOLUME).pow(2);
+    let gain = i32::from(percent).pow(2);
+    for sample in wave[HEADER..].as_chunks_mut::<2>().0 {
+        let quieter = i32::from(i16::from_le_bytes(*sample)) * gain / full;
+        *sample = (quieter as i16).to_le_bytes();
+    }
+}
+
 /// A PCM WAVE in memory for PlaySoundW. Keep the samples bounded even if
 /// the local PK3 has been modified.
 fn decode(data: Vec<u8>) -> Result<Vec<u8>> {
@@ -145,7 +167,7 @@ fn decode(data: Vec<u8>) -> Result<Vec<u8>> {
             decoded.copy_to_vec_interleaved(&mut samples);
             wave.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
             ensure!(
-                wave.len() <= 44 + bytes_per_second as usize * 10,
+                wave.len() <= HEADER + bytes_per_second as usize * 10,
                 "clip too long"
             );
         }
@@ -163,6 +185,7 @@ pub(crate) struct Player(OnceCell<Sender<Request>>);
 struct Request {
     sound: Sound,
     voice: Voice,
+    volume: u8,
     base: Option<PathBuf>,
     preview: bool,
 }
@@ -189,6 +212,7 @@ impl QzApp {
             Request {
                 sound,
                 voice: self.prefs.watch_voice,
+                volume: self.prefs.watch_volume,
                 base: self.install.as_ref().map(|install| install.base()),
                 preview,
             },
@@ -250,6 +274,7 @@ fn play_requests(requests: Receiver<Request>, tx: &Sender<Msg>) {
     while let Ok(Request {
         sound,
         voice,
+        volume,
         base,
         preview,
     }) = requests.recv_blocking()
@@ -269,7 +294,10 @@ fn play_requests(requests: Receiver<Request>, tx: &Sender<Msg>) {
         if !requests.is_empty() || requests.is_closed() {
             continue;
         }
-        playing = wave.and_then(|data| Playing::start(Some(data)));
+        playing = wave.and_then(|mut data| {
+            set_volume(&mut data, volume);
+            Playing::start(Some(data))
+        });
         let fallback = clip.is_some() && playing.is_none();
         if playing.is_none() {
             playing = Playing::start(None);
@@ -302,6 +330,7 @@ mod tests {
         let request = |sound| Request {
             sound,
             voice: Voice::Standard,
+            volume: FULL_VOLUME,
             base: None,
             preview: true,
         };
@@ -335,6 +364,29 @@ mod tests {
         let elapsed = start.elapsed();
         println!("Three starts and stops took {elapsed:?}, one clip lasts {length:?}");
         assert!(elapsed < length);
+    }
+
+    #[test]
+    fn volume_scales_the_samples_and_leaves_the_header() {
+        let samples = [i16::MIN, -1000, 0, 1000, i16::MAX];
+        let mut wave = vec![0xab; HEADER];
+        wave.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        let at = |percent| {
+            let mut wave = wave.clone();
+            set_volume(&mut wave, percent);
+            assert_eq!(wave[..HEADER], [0xab; HEADER]);
+            let (samples, rest) = wave[HEADER..].as_chunks::<2>();
+            assert!(rest.is_empty());
+            samples
+                .iter()
+                .map(|s| i16::from_le_bytes(*s))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(at(100), samples);
+        assert_eq!(at(50), [-8192, -250, 0, 250, 8191]);
+        assert_eq!(at(0), [0; 5]);
+        // Even the lowest setting is heard.
+        assert!(at(*VOLUMES.start())[4] > 0);
     }
 
     #[test]
