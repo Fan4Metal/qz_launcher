@@ -919,12 +919,52 @@ impl SettingsView {
                 |app, interval, _| app.set_watch_interval(interval),
             ),
         ));
+        let names = state.prefs.friends.iter().enumerate().map(|(i, name)| {
+            let app = self.app.clone();
+            let friend = name.clone();
+            h_flex()
+                .flex_none()
+                .pl_2()
+                .pr_0p5()
+                .gap_1()
+                .rounded_full()
+                .bg(palette.hover)
+                .text_sm()
+                .text_color(palette.ink)
+                .child(name.clone())
+                .child(
+                    Button::new(("remove-friend", i))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::X)
+                        .tooltip(tr!("Remove from friends", "Убрать из знакомых"))
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, |app, cx| app.toggle_friend(&friend, cx))
+                                .ok();
+                        }),
+                )
+        });
+        let friends = v_flex()
+            .w_full()
+            .py_3()
+            .gap_2()
+            .child(hint(
+                palette,
+                tr!(
+                    "You are told when one of them joins a watched server, whatever its rule. Click the star beside a player in a server's card or in a match report. Players are known by the nickname.",
+                    "Лаунчер сообщит, когда кто-то из них зайдёт на отслеживаемый сервер, при любом его правиле. Нажмите на звёздочку рядом с игроком в карточке сервера или в отчёте о матче. Игрок узнаётся по нику."
+                ),
+            ))
+            .when(!state.prefs.friends.is_empty(), |d| {
+                d.child(h_flex().w_full().flex_wrap().gap_1p5().children(names))
+            });
         vec![
             section(
                 palette,
                 tr!("Watched servers", "Отслеживаемые серверы"),
                 rows,
             ),
+            section(palette, tr!("Friends", "Знакомые"), vec![friends]),
             h_flex().pt(sc(14.)).child(test),
             note(
                 palette,

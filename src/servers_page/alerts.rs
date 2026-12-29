@@ -17,6 +17,7 @@ impl WatchRule {
     pub(super) fn label(self) -> String {
         match self {
             Self::EachJoin => tr!("Every join", "Каждый вход").into(),
+            Self::Friends => tr!("Friends only", "Только знакомые").into(),
             Self::AtLeast(n) => {
                 let n = n.get();
                 tr!(
@@ -65,6 +66,7 @@ pub(super) fn watch_menu(
             .max_h(sc(330.))
             .item(choice(None))
             .item(choice(Some(WatchRule::EachJoin)))
+            .item(choice(Some(WatchRule::Friends)))
             .separator()
             .label(tr!("When the count reaches", "При достижении порога"));
         let selected = match current {
@@ -107,9 +109,40 @@ impl Occupancy {
         Self { humans, names, at }
     }
 
-    fn alert(&self, before: &Self, rule: WatchRule) -> Option<String> {
+    /// Who is here and was not before; none unless both lists are whole.
+    fn joined(&self, before: &Self) -> Option<Vec<&str>> {
+        let (Some(old), Some(new)) = (&before.names, &self.names) else {
+            return None;
+        };
+        // Count identical nicknames separately and ignore order and colour.
+        let mut remaining = old.iter().collect::<Vec<_>>();
+        let mut joined = Vec::new();
+        for player in new {
+            if let Some(i) = remaining.iter().position(|old| old.0 == player.0) {
+                remaining.swap_remove(i);
+            } else {
+                joined.push(player);
+            }
+        }
+        // A new name whose time goes on from that of a name now gone is
+        // the same player renamed. A server that gives no times, or has
+        // started them anew, leaves it a join.
+        let passed = self.at.duration_since(before.at).as_secs_f32();
+        joined.retain(|(_, time)| {
+            let renamed = remaining.iter().position(|(_, old)| {
+                *time > TIME_SLACK && (time - (old + passed)).abs() <= TIME_SLACK
+            });
+            if let Some(i) = renamed {
+                remaining.swap_remove(i);
+            }
+            renamed.is_none()
+        });
+        Some(joined.into_iter().map(|(name, _)| name.as_str()).collect())
+    }
+
+    fn total(&self) -> String {
         let count = self.humans;
-        let total = tr!(
+        tr!(
             format!(
                 "{count} {} online",
                 if count == 1 { "player" } else { "players" }
@@ -118,43 +151,25 @@ impl Occupancy {
                 "На сервере {count} {}",
                 crate::i18n::ru_plural(count as u64, "игрок", "игрока", "игроков")
             )
-        );
-        if let WatchRule::AtLeast(n) = rule {
-            let n = u32::from(n.get());
-            return (before.humans < n && count >= n).then_some(total);
-        }
-        if let (Some(old), Some(new)) = (&before.names, &self.names) {
-            // Count identical nicknames separately and ignore order and colour.
-            let mut remaining = old.iter().collect::<Vec<_>>();
-            let mut joined = Vec::new();
-            for player in new {
-                if let Some(i) = remaining.iter().position(|old| old.0 == player.0) {
-                    remaining.swap_remove(i);
-                } else {
-                    joined.push(player);
-                }
+        )
+    }
+
+    /// What to tell by `rule`.
+    fn alert(&self, before: &Self, rule: WatchRule) -> Option<String> {
+        let (count, total) = (self.humans, self.total());
+        match rule {
+            WatchRule::Friends => return None,
+            WatchRule::AtLeast(n) => {
+                let n = u32::from(n.get());
+                return (before.humans < n && count >= n).then_some(total);
             }
-            // A new name whose time goes on from that of a name now gone is
-            // the same player renamed. A server that gives no times, or has
-            // started them anew, leaves it a join.
-            let passed = self.at.duration_since(before.at).as_secs_f32();
-            joined.retain(|(_, time)| {
-                let renamed = remaining.iter().position(|(_, old)| {
-                    *time > TIME_SLACK && (time - (old + passed)).abs() <= TIME_SLACK
-                });
-                if let Some(i) = renamed {
-                    remaining.swap_remove(i);
-                }
-                renamed.is_none()
-            });
+            WatchRule::EachJoin => {}
+        }
+        if let Some(joined) = self.joined(before) {
             if joined.is_empty() {
                 return None;
             }
-            let names = joined
-                .iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let names = joined.join(", ");
             let verb = if joined.len() == 1 {
                 "Зашёл"
             } else {
@@ -182,10 +197,67 @@ struct Tracker {
     // Some servers report fewer bots than their player lists contain.
     // On these, losing the list must not look like a sudden influx of humans.
     needs_roster: bool,
+    // The names seen here last, for the friends. Apart from `previous`, which
+    // knows no names while somebody is still connecting without one.
+    here: Option<Vec<String>>,
 }
 
 impl Tracker {
-    fn observe(&mut self, sample: &mut Sample, rule: WatchRule) -> Option<String> {
+    /// The friends who are here and were not before; nobody the first time.
+    fn friends_joined(&mut self, sample: &Sample, friends: &[String]) -> Vec<String> {
+        let Some(list) = &sample.players else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = list
+            .iter()
+            .filter(|p| !p.is_bot())
+            .map(|p| servers::strip_colors(&p.name).trim().to_owned())
+            .collect();
+        let whole = names.len() >= sample.info.players.saturating_sub(sample.info.bots) as usize
+            && names.iter().all(|n| !n.is_empty());
+        names.retain(|n| !n.is_empty());
+        let joined = match &self.here {
+            Some(before) => names
+                .iter()
+                .filter(|n| !before.contains(n) && crate::friends::is_friend(friends, n))
+                .cloned()
+                .collect(),
+            None => Vec::new(),
+        };
+        match &mut self.here {
+            // Who is missing from a part of the list may be here all the same.
+            Some(here) if !whole => here.extend(names),
+            here => *here = Some(names),
+        }
+        joined
+    }
+
+    /// What to tell of the server by `rule`; a friend who joined, by any.
+    fn observe(
+        &mut self,
+        sample: &mut Sample,
+        rule: WatchRule,
+        friends: &[String],
+    ) -> Option<String> {
+        let known = self.friends_joined(sample, friends);
+        let alert = self.observe_all(sample, rule);
+        if known.is_empty() {
+            return alert;
+        }
+        let names = known.join(", ");
+        let (en, ru) = if known.len() == 1 {
+            ("Friend joined", "Знакомый на сервере")
+        } else {
+            ("Friends joined", "Знакомые на сервере")
+        };
+        let mut text = tr!(format!("{en}: {names}"), format!("{ru}: {names}"));
+        if let Some(now) = &self.previous {
+            text = format!("{text} · {}", now.total());
+        }
+        Some(text)
+    }
+
+    fn observe_all(&mut self, sample: &mut Sample, rule: WatchRule) -> Option<String> {
         let listed = sample.players.as_deref();
         if self.needs_roster && listed.map_or(0, <[Player]>::len) < sample.info.players as usize {
             // The row takes these numbers: no more humans than last known.
@@ -367,7 +439,8 @@ fn watch_task(
                     let mut joined = false;
                     match result {
                         Ok(mut sample) => {
-                            let alert = tracker.observe(&mut sample, watch.rule);
+                            let alert =
+                                tracker.observe(&mut sample, watch.rule, &app.prefs.friends);
                             server.apply_info(&sample.info, sample.ping);
                             if let Some(players) = sample.players {
                                 app.players.insert(addr, Ok(players));
@@ -453,7 +526,7 @@ mod tests {
                 player.time = *time;
             }
             sample.at = start + std::time::Duration::from_secs(after);
-            tracker.observe(&mut sample, WatchRule::EachJoin)
+            tracker.observe(&mut sample, WatchRule::EachJoin, &[])
         };
         assert!(poll(0, &[("Sam", 100.), ("Lee", 40.)]).is_none());
         assert!(poll(15, &[("Sam2", 115.5), ("Lee", 55.)]).is_none());
@@ -493,7 +566,8 @@ mod tests {
     #[test]
     fn joins_ignore_first_poll_departures_order_colours_and_bots() {
         let mut tracker = Tracker::default();
-        let mut poll = |names: &[&str]| tracker.observe(&mut sample(names), WatchRule::EachJoin);
+        let mut poll =
+            |names: &[&str]| tracker.observe(&mut sample(names), WatchRule::EachJoin, &[]);
         assert!(poll(&["^1Sam", "Lee"]).is_none());
         assert!(poll(&["Lee", "^3Sam", "(Bot) Crash"]).is_none());
         assert!(poll(&["Lee"]).is_none());
@@ -503,12 +577,44 @@ mod tests {
     }
 
     #[test]
+    fn a_friend_is_told_of_by_any_rule() {
+        let friends = ["Kim".to_owned()];
+        for rule in [
+            WatchRule::Friends,
+            WatchRule::AtLeast(9.try_into().unwrap()),
+            WatchRule::EachJoin,
+        ] {
+            let mut tracker = Tracker::default();
+            let mut poll = |names: &[&str]| tracker.observe(&mut sample(names), rule, &friends);
+            // Here already when the watching begins.
+            assert!(poll(&["Kim", "Lee"]).is_none());
+            assert!(poll(&["Lee"]).is_none());
+            // Somebody still without a name; then it is the friend's.
+            let _ = poll(&["Lee", ""]);
+            assert!(poll(&["Lee", "^2kim"]).unwrap().contains("kim"));
+            // A part of the list says nothing of the others.
+            let mut part = sample(&["Lee"]);
+            part.info.players = 2;
+            assert!(tracker.observe(&mut part, rule, &friends).is_none());
+            let again = tracker.observe(&mut sample(&["Lee", "kim"]), rule, &friends);
+            assert!(again.is_none_or(|text| !text.contains("riend") && !text.contains("наком")));
+        }
+        // Others are not told of by the rule of the friends.
+        let mut tracker = Tracker::default();
+        let mut poll =
+            |names: &[&str]| tracker.observe(&mut sample(names), WatchRule::Friends, &friends);
+        assert!(poll(&[]).is_none());
+        assert!(poll(&["Sam", "(Bot) Kim"]).is_none());
+    }
+
+    #[test]
     fn threshold_only_fires_on_an_upward_crossing() {
         let mut tracker = Tracker::default();
         let mut poll = |names: &[&str]| {
             tracker.observe(
                 &mut sample(names),
                 WatchRule::AtLeast(2.try_into().unwrap()),
+                &[],
             )
         };
         assert!(poll(&["a", "b"]).is_none());
@@ -526,20 +632,20 @@ mod tests {
         let rule = WatchRule::EachJoin;
         let mut partial = sample(&["a"]);
         partial.players = None;
-        assert!(tracker.observe(&mut partial, rule).is_none());
+        assert!(tracker.observe(&mut partial, rule, &[]).is_none());
         partial.info.players = 2;
-        assert!(tracker.observe(&mut partial, rule).is_some());
+        assert!(tracker.observe(&mut partial, rule, &[]).is_some());
         assert!(
             tracker
-                .observe(&mut sample(&["a", "(Bot) Crash"]), rule)
+                .observe(&mut sample(&["a", "(Bot) Crash"]), rule, &[])
                 .is_none()
         );
-        assert!(tracker.observe(&mut partial, rule).is_none());
+        assert!(tracker.observe(&mut partial, rule, &[]).is_none());
         // Nor may its row show the known bot as a player.
         assert_eq!((partial.info.players, partial.info.bots), (2, 1));
         assert!(
             tracker
-                .observe(&mut sample(&["a", "Lee"]), rule)
+                .observe(&mut sample(&["a", "Lee"]), rule, &[])
                 .unwrap()
                 .contains("Lee")
         );

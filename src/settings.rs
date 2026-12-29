@@ -169,6 +169,8 @@ const RECENT: usize = 20;
 pub enum WatchRule {
     EachJoin,
     AtLeast(std::num::NonZeroU8),
+    /// Only those of `Prefs::friends`; the other rules tell of them too.
+    Friends,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +357,8 @@ pub struct Prefs {
     pub watch_sound: crate::alert_sound::Sound,
     pub watch_voice: crate::alert_sound::Voice,
     pub watch_interval: WatchInterval,
+    /// Nicknames without colours (`friends.rs`).
+    pub friends: Vec<String>,
     /// The active server list, including a custom folder.
     pub server_tab: ServerTab,
     pub server_folders: Vec<ServerFolder>,
@@ -442,6 +446,7 @@ impl Default for Prefs {
             watch_sound: Default::default(),
             watch_voice: Default::default(),
             watch_interval: WatchInterval::default(),
+            friends: Vec::new(),
             server_tab: ServerTab::All,
             server_folders: Vec::new(),
             server_folders_open: false,

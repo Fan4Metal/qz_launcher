@@ -484,12 +484,12 @@ fn render_weeks(stats: &Stats, wide: bool, palette: &Palette) -> Option<Div> {
                     .text_color(palette.ink3)
                     .child(tr!(
                         format!(
-                            "From the week of {} to that of {}; the number is of the last week, the arrow the change from the one before",
+                            "From the week of {} to that of {}; the number is of the last week with enough to count, the arrow the change from the one before",
                             from(first),
                             from(last)
                         ),
                         format!(
-                            "С недели {} по неделю {}; число — за последнюю неделю, стрелка — изменение к предыдущей",
+                            "С недели {} по неделю {}; число — за последнюю неделю, где данных хватило, стрелка — изменение к предыдущей",
                             from(first),
                             from(last)
                         )

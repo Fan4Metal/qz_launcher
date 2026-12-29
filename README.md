@@ -64,6 +64,8 @@ The launcher remembers your choices and checks watched servers every 15 seconds 
 
 **Settings → Notifications** lets you choose a Quake Zero announcer voice and line, the Windows sound or silence. Click **Listen** to hear the selected sound or **Test notification** to also see the Windows banner. The default is **Fight!** in the standard voice. Clips are read from your installed game. If a clip is unavailable, the launcher plays the Windows sound. Automatic sounds are suppressed during full-screen games and presentations when Windows reports them.
 
+**Friends.** Point at a player in a server's card and click the star, or click the one beside a player's name in a match report. When a friend joins a watched server you are told so, whatever the rule of that server; with **Friends only** nothing else is reported. Friends are known by their nickname (colours and case aside), as servers do not tell the account; they are listed in **Settings → Notifications**.
+
 **Server folders.** Right-click a server and choose **Folders → New folder…** to create a folder containing that server. Once you have a folder, an arrow appears next to **Servers** in the sidebar. Click the arrow to expand or collapse the list. Click a folder to open it or use **⋯** beside it to rename or delete it.
 
 To add a server to one or more folders, right-click the server and check the folders in the **Folders** menu. Uncheck a folder to remove the server from it. You can also add a server to the open folder by typing its address in the search box and clicking **+** beside the box.

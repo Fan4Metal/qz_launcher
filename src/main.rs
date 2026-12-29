@@ -21,6 +21,7 @@ mod failure;
 mod files;
 mod files_pages;
 mod flags;
+mod friends;
 mod game;
 mod game_data;
 mod geo;

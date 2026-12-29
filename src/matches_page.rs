@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar};
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
@@ -490,7 +491,9 @@ impl QzApp {
             .children(duel.map(|pair| self.render_duel(players, pair, chosen, wide, palette, cx)))
             .children(player.and_then(|p| {
                 let own = my_id == Some(p.id.as_str());
-                render_player(m, p, own, duel.is_some(), read, palette)
+                let star = (!own && !matches!(p.id.as_str(), "" | "0"))
+                    .then(|| self.friend_button("friend", &p.name, palette, cx));
+                render_player(m, p, own, duel.is_some(), star, read, palette)
             }))
             .children(
                 player
@@ -1547,6 +1550,7 @@ fn render_player(
     p: &Player,
     own: bool,
     duel: bool,
+    star: Option<Button>,
     details: Option<&Details>,
     palette: &Palette,
 ) -> Option<Div> {
@@ -1613,7 +1617,22 @@ fn render_player(
     } else {
         tiles(m, p, details, palette)
     };
-    let shown = block(palette, title)
+    let title = h_flex()
+        .gap_1()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(palette.ink)
+                .child(title),
+        )
+        .children(star);
+    let shown = v_flex()
+        .w_full()
+        .gap_2()
+        .child(title)
         .when(!numbers.is_empty(), |d| {
             d.child(
                 h_flex().w_full().flex_wrap().gap_2().children(

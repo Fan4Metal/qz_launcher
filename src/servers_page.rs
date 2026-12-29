@@ -1883,8 +1883,20 @@ impl QzApp {
                         // to be found by.
                         let menu = (mine && !p.name.is_empty())
                             .then(|| self.player_menu(addr, &p.name, mode, cx));
+                        // The star of a friend; of the others under the pointer.
+                        let friend = crate::friends::is_friend(&self.prefs.friends, &p.name);
+                        let group = SharedString::from(format!("player-{i}"));
+                        let star = (!p.name.is_empty() && !p.is_bot()).then(|| {
+                            div()
+                                .flex_none()
+                                .when(!friend, |d| {
+                                    d.invisible().group_hover(group.clone(), |d| d.visible())
+                                })
+                                .child(self.friend_button(("friend", i), &p.name, palette, cx))
+                        });
                         let row = h_flex()
                             .id(("player", i))
+                            .group(group)
                             .h(sc(24.))
                             .gap_2()
                             .text_sm()
@@ -1900,6 +1912,7 @@ impl QzApp {
                                         quake_text(&p.name, palette)
                                     }),
                             )
+                            .children(star)
                             .child(
                                 div()
                                     .w(sc(40.))
