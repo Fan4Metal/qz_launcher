@@ -149,9 +149,17 @@ The report of a match has:
 
 - the result over the map's picture, the server, the length and why the match ended;
 - your kills, deaths, damage, best streak and medals, whom you killed the most and who killed you the most;
+- the items: how many of the Mega Healths, armors and power-ups of the match you took, and how long after an item returned you took it, on average;
 - the frags of you and of the three best others over the match;
 - the table of the players; click one to see their numbers and weapons in place of yours;
 - the weapons with their accuracy, kills and damage.
+
+What is shown depends on the mode:
+
+- **Duel**: the two players side by side: damage, items, accuracy by weapon;
+- **Team Deathmatch**: the items of every player in the table;
+- **Capture the Flag** and its kin: captures, defends and assists; **Freeze Tag**: teammates thawed; **Clan Arena**: the damage first; **Race**: the best times;
+- in all team modes: the players by teams, the winning one first, the teams compared by frags, damage and items, and the frags of the teams over the match.
 
 The reports are read from `%LOCALAPPDATA%\quakezero\matches` and never changed or sent anywhere. Matches played in Quake Live (Steam) are not there.
 

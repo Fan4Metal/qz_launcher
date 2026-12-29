@@ -103,6 +103,80 @@ impl WeaponStats {
     }
 }
 
+/// What is fought for on a map: the great items and the power-ups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    MegaHealth,
+    RedArmor,
+    YellowArmor,
+    GreenArmor,
+    Quad,
+    BattleSuit,
+    Haste,
+    Invisibility,
+    Regeneration,
+}
+
+impl Item {
+    pub const ALL: [(Self, &'static str); 9] = [
+        (Self::MegaHealth, "MEGA_HEALTH"),
+        (Self::RedArmor, "RED_ARMOR"),
+        (Self::YellowArmor, "YELLOW_ARMOR"),
+        (Self::GreenArmor, "GREEN_ARMOR"),
+        (Self::Quad, "QUAD"),
+        (Self::BattleSuit, "BATTLESUIT"),
+        (Self::Haste, "HASTE"),
+        (Self::Invisibility, "INVIS"),
+        (Self::Regeneration, "REGEN"),
+    ];
+
+    /// As the players write it, for a column.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::MegaHealth => "MH",
+            Self::RedArmor => "RA",
+            Self::YellowArmor => "YA",
+            Self::GreenArmor => "GA",
+            Self::Quad => "Quad",
+            Self::BattleSuit => "BS",
+            Self::Haste => "Haste",
+            Self::Invisibility => "Invis",
+            Self::Regeneration => "Regen",
+        }
+    }
+
+    /// In English in both languages, as in the game.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MegaHealth => "Mega Health",
+            Self::RedArmor => "Red Armor",
+            Self::YellowArmor => "Yellow Armor",
+            Self::GreenArmor => "Green Armor",
+            Self::Quad => "Quad Damage",
+            Self::BattleSuit => "Battle Suit",
+            Self::Haste => "Haste",
+            Self::Invisibility => "Invisibility",
+            Self::Regeneration => "Regeneration",
+        }
+    }
+}
+
+/// How often an item was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemStats {
+    pub item: Item,
+    pub times: u32,
+    /// Milliseconds between its return and the taking, on average; none where
+    /// the game does not tell: it does for the mega health and the armors, and
+    /// writes 0 when only those lying there from the start were taken.
+    pub delay: Option<u32>,
+}
+
+/// The medals that are the score of a mode with flags.
+pub const CAPTURES: &str = "Capture";
+pub const DEFENDS: &str = "Defend";
+pub const ASSISTS: &str = "Assist";
+
 /// The medals, by their names in the report and in the game.
 const MEDALS: [(&str, &str); 16] = [
     ("EXCELLENT", "Excellent"),
@@ -118,9 +192,9 @@ const MEDALS: [(&str, &str); 16] = [
     ("QUADGOD", "Quad God"),
     ("HEADSHOT", "Headshot"),
     ("FIRSTFRAG", "First Frag"),
-    ("CAPTURES", "Capture"),
-    ("DEFENDS", "Defend"),
-    ("ASSISTS", "Assist"),
+    ("CAPTURES", CAPTURES),
+    ("DEFENDS", DEFENDS),
+    ("ASSISTS", ASSISTS),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -128,10 +202,11 @@ pub struct Player {
     pub id: String,
     /// With Quake's colour codes.
     pub name: String,
-    /// 1 red, 2 blue, 0 without teams.
+    /// 1 red, 2 blue, 0 without teams and for a spectator.
     pub team: u8,
     /// 1 for the first; `None` for who left before the end.
     pub rank: Option<u32>,
+    /// In a race the best time in milliseconds, see `race_time`.
     pub score: i32,
     pub kills: u32,
     pub deaths: u32,
@@ -140,6 +215,12 @@ pub struct Player {
     pub streak: u32,
     pub medals: Vec<(&'static str, u32)>,
     pub weapons: Vec<WeaponStats>,
+    /// Those taken at least once.
+    pub items: Vec<ItemStats>,
+    /// Flags taken from their stands.
+    pub flags: u32,
+    /// Teammates thawed in Freeze Tag; counted from the events.
+    pub thaws: u32,
 }
 
 impl Player {
@@ -157,11 +238,20 @@ impl Player {
                 dealt: of("DG"),
             }
         });
+        let items = Item::ALL.iter().map(|&(item, key)| ItemStats {
+            item,
+            times: count(&["PICKUPS", key]),
+            delay: Some(count(&["ITEM_TIMING", key])).filter(|&ms| ms > 0),
+        });
         let quit = number(&["QUIT"]) != 0;
         Self {
             id: text(value, "STEAM_ID"),
             name: text(value, "NAME"),
-            team: number(&["TEAM"]).clamp(0, 2) as u8,
+            team: match number(&["TEAM"]) {
+                1 => 1,
+                2 => 2,
+                _ => 0,
+            },
             rank: u32::try_from(number(&["RANK"]))
                 .ok()
                 .filter(|&rank| rank > 0 && !quit),
@@ -179,7 +269,61 @@ impl Player {
             weapons: weapons
                 .filter(|w| w.shots + w.kills + w.dealt > 0)
                 .collect(),
+            items: items.filter(|i| i.times > 0).collect(),
+            flags: ["RED", "BLUE", "NEUTRAL"]
+                .iter()
+                .map(|flag| count(&[&format!("{flag}_FLAG_PICKUPS")]))
+                .sum(),
+            thaws: 0,
         }
+    }
+
+    /// What several did together: a team, or all of the match. Only what adds
+    /// up is filled in: no name, place, streak or weapons.
+    pub fn sum<'a>(players: impl Iterator<Item = &'a Player>) -> Self {
+        let mut all = Self::default();
+        for p in players {
+            all.kills += p.kills;
+            all.deaths += p.deaths;
+            all.dealt += p.dealt;
+            all.taken += p.taken;
+            all.flags += p.flags;
+            all.thaws += p.thaws;
+            for &(name, times) in &p.medals {
+                match all.medals.iter_mut().find(|m| m.0 == name) {
+                    Some(medal) => medal.1 += times,
+                    None => all.medals.push((name, times)),
+                }
+            }
+            for one in &p.items {
+                let Some(sum) = all.items.iter_mut().find(|i| i.item == one.item) else {
+                    all.items.push(*one);
+                    continue;
+                };
+                // The average of the averages, by how many each stands for.
+                let waited = |i: &ItemStats| u64::from(i.delay.unwrap_or(0)) * u64::from(i.times);
+                let times = sum.times + one.times;
+                let delay = (waited(sum) + waited(one)) / u64::from(times.max(1));
+                sum.delay = u32::try_from(delay).ok().filter(|&ms| ms > 0);
+                sum.times = times;
+            }
+        }
+        all
+    }
+
+    pub fn medal(&self, name: &str) -> u32 {
+        self.medals.iter().find(|m| m.0 == name).map_or(0, |m| m.1)
+    }
+
+    pub fn item(&self, item: Item) -> Option<&ItemStats> {
+        self.items.iter().find(|i| i.item == item)
+    }
+
+    /// The best time of a race in milliseconds; none for who did not finish.
+    pub fn race_time(&self) -> Option<u32> {
+        u32::try_from(self.score)
+            .ok()
+            .filter(|&ms| ms > 0 && self.score != i32::MAX)
     }
 
     /// Kills for a death, as the game counts it.
@@ -280,8 +424,27 @@ struct Kill {
     at: u32,
     killer: String,
     victim: String,
+    /// By one's own hand, or by the map.
+    own: bool,
     /// Of one's own team.
     friendly: bool,
+    /// Those of the two at that moment: a player may change it.
+    killer_team: u8,
+    victim_team: u8,
+}
+
+impl Kill {
+    /// Whose frags it changes (the player, the team) and by how much: a death
+    /// by one's own hand or by the map takes one off, as does a teammate killed.
+    fn gain(&self) -> (&str, u8, i32) {
+        if self.own {
+            (&self.victim, self.victim_team, -1)
+        } else if self.friendly {
+            (&self.killer, self.killer_team, -1)
+        } else {
+            (&self.killer, self.killer_team, 1)
+        }
+    }
 }
 
 /// Who killed whom the most.
@@ -307,41 +470,61 @@ impl Details {
             .map(Player::read)
             .collect();
         players.sort_by_key(|p| (p.rank.unwrap_or(u32::MAX), std::cmp::Reverse(p.score)));
-        let kills = list(events, "PLYR_EVENTS")
+        let events = list(events, "PLYR_EVENTS");
+        // In Freeze Tag a teammate thawed is told in the same way as a kill.
+        let thaw = |e: &Value| e["MOD"].as_str() == Some("THAW");
+        for event in events.iter().filter(|e| thaw(e)) {
+            let id = text(&event["KILLER"], "ID");
+            // Every bot has the id 0.
+            if !matches!(id.as_str(), "" | "0")
+                && let Some(p) = players.iter_mut().find(|p| p.id == id)
+            {
+                p.thaws += 1;
+            }
+        }
+        let kills = events
             .iter()
-            // In Freeze Tag a teammate thawed is told in the same way.
-            .filter(|e| e["VICTIM"].is_object() && e["MOD"].as_str() != Some("THAW"))
+            .filter(|e| e["VICTIM"].is_object() && !thaw(e))
             .map(|e| {
-                let team = number(e, &["VICTIM", "TEAM"]);
+                let (killer, victim) = (&e["KILLER"], &e["VICTIM"]);
+                let team = |who: &Value| u8::try_from(number(who, &["TEAM"])).unwrap_or(0);
+                let same = |key| text(killer, key) == text(victim, key);
                 Kill {
                     at: count(e, &["TIME"]),
-                    killer: text(&e["KILLER"], "ID"),
-                    victim: text(&e["VICTIM"], "ID"),
-                    friendly: team != 0 && number(e, &["KILLER", "TEAM"]) == team,
+                    killer: text(killer, "ID"),
+                    victim: text(victim, "ID"),
+                    // Bots differ only by the name.
+                    own: !killer.is_object() || (same("ID") && same("NAME")),
+                    friendly: team(victim) != 0 && team(killer) == team(victim),
+                    killer_team: team(killer),
+                    victim_team: team(victim),
                 }
             })
             .collect();
         Self { players, kills }
     }
 
-    /// The frags of the player `id` as they came: `(second, frags so far)`.
-    /// A death by one's own hand or by the map takes one off, as does a
-    /// teammate killed.
-    pub fn progress(&self, id: &str) -> Vec<(u32, i32)> {
+    fn line(&self, whose: impl Fn(&str, u8) -> bool) -> Vec<(u32, i32)> {
         let mut frags = 0;
         let mut line = vec![(0, 0)];
         for kill in &self.kills {
-            let own = kill.victim == id && (kill.killer.is_empty() || kill.killer == id);
-            if own || (kill.killer == id && kill.friendly) {
-                frags -= 1;
-            } else if kill.killer == id {
-                frags += 1;
-            } else {
-                continue;
+            let (id, team, gain) = kill.gain();
+            if whose(id, team) {
+                frags += gain;
+                line.push((kill.at, frags));
             }
-            line.push((kill.at, frags));
         }
         line
+    }
+
+    /// The frags of the player `id` as they came: `(second, frags so far)`.
+    pub fn progress(&self, id: &str) -> Vec<(u32, i32)> {
+        self.line(|who, _| who == id)
+    }
+
+    /// The same of a team, 1 or 2; in Team Deathmatch that is its score.
+    pub fn team_progress(&self, team: u8) -> Vec<(u32, i32)> {
+        self.line(|_, of| of == team)
     }
 
     /// Whom the player `id` killed the most, and who killed them the most.
@@ -545,6 +728,64 @@ mod tests {
         let d = Details::new(&json!({"PLYR_STATS": [player("b", 1, 0)]}), &events);
         assert_eq!(d.progress("a"), [(0, 0), (1, 1), (1, 0)]);
         assert_eq!(d.rivals("a").0.map(|r| r.times), Some(1));
+    }
+
+    #[test]
+    fn reads_the_items_and_adds_them_up() {
+        let with = |id, team, mega: u32, delay: u32, captures: u32| {
+            let mut p = player(id, 1, 0);
+            p["TEAM"] = team;
+            p["PICKUPS"] = json!({"MEGA_HEALTH": mega, "RED_ARMOR": 1, "QUAD": 0, "AMMO": 7});
+            p["ITEM_TIMING"] = json!({"MEGA_HEALTH": delay, "RED_ARMOR": 0});
+            p["MEDALS"]["CAPTURES"] = captures.into();
+            p["RED_FLAG_PICKUPS"] = captures.into();
+            Player::read(&p)
+        };
+        let (a, b) = (
+            with("a", 1.into(), 3, 2000, 0),
+            with("b", 2.into(), 1, 6000, 2),
+        );
+        assert_eq!((a.team, with("c", 3.into(), 0, 0, 0).team), (1, 0));
+        assert_eq!(a.items.len(), 2);
+        // Only the one lying there from the start: no delay to tell of.
+        assert_eq!(a.item(Item::RedArmor).unwrap().delay, None);
+        assert_eq!(a.item(Item::Quad), None);
+        let all = Player::sum([&a, &b].into_iter());
+        let mega = all.item(Item::MegaHealth).unwrap();
+        assert_eq!((mega.times, mega.delay), (4, Some(3000)));
+        assert_eq!((all.kills, all.dealt, all.flags), (12, 1800, 2));
+        assert_eq!((all.medal(CAPTURES), all.medal("Excellent")), (2, 4));
+        assert_eq!(all.medal(ASSISTS), 0);
+    }
+
+    #[test]
+    fn a_race_is_read_by_its_time() {
+        let time = |score| Player::read(&player("a", 1, score)).race_time();
+        assert_eq!(time(62_345), Some(62_345));
+        assert_eq!([time(-1), time(0), time(i32::MAX)], [None; 3]);
+    }
+
+    #[test]
+    fn follows_the_teams_and_counts_the_thawed() {
+        let event = |at: u32, how: &str, killer: (&str, u8), victim: (&str, u8)| {
+            json!({"TIME": at, "MOD": how,
+                   "KILLER": {"ID": "0", "NAME": killer.0, "TEAM": killer.1},
+                   "VICTIM": {"ID": "0", "NAME": victim.0, "TEAM": victim.1}})
+        };
+        let mut thaw = event(4, "THAW", ("a", 1), ("c", 1));
+        thaw["KILLER"]["ID"] = "a".into();
+        let events = json!({"PLYR_EVENTS": [
+            event(1, "ROCKET", ("bot", 1), ("other bot", 2)),
+            event(2, "ROCKET", ("bot", 1), ("bot", 1)),
+            event(3, "ROCKET", ("other bot", 2), ("bot", 1)),
+            thaw,
+            {"TIME": 5, "MOD": "LAVA", "KILLER": null,
+             "VICTIM": {"ID": "a", "NAME": "a", "TEAM": 2}},
+        ]});
+        let d = Details::new(&json!({"PLYR_STATS": [player("a", 1, 0)]}), &events);
+        assert_eq!(d.team_progress(1), [(0, 0), (1, 1), (2, 0)]);
+        assert_eq!(d.team_progress(2), [(0, 0), (3, 1), (5, 0)]);
+        assert_eq!(d.players[0].thaws, 1);
     }
 
     #[test]
