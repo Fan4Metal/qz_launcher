@@ -1942,11 +1942,58 @@ impl QzApp {
         };
         let name = server.plain_name();
         let has_name = !name.trim().is_empty();
+        // The map's picture, its place kept until it is read; none for a map
+        // the game has no picture of. Lower for an own server: its console
+        // needs the room.
+        let map = server.map.to_lowercase();
+        self.want_map_picture(&map);
+        let picture = self.map_picture.of(&map);
+        let pictured = self.install.is_some() && !map.is_empty() && !matches!(picture, Some(None));
+        let banner = pictured.then(|| {
+            let shade = linear_gradient(
+                0.,
+                linear_color_stop(gpui_kit::black().opacity(0.8), 0.),
+                linear_color_stop(gpui_kit::black().opacity(0.), 0.7),
+            );
+            let picture = picture.flatten().map(|image| {
+                img(image)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t(px(9.))
+            });
+            div()
+                .relative()
+                .flex_none()
+                .w_full()
+                .h(sc(if mine { 84. } else { 128. }))
+                .rounded_t(px(9.))
+                .overflow_hidden()
+                .bg(rgb(0x24201e))
+                .children(picture)
+                .child(div().absolute().inset_0().rounded_t(px(9.)).bg(shade))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .px_4()
+                        .py_2()
+                        .truncate()
+                        .text_size(sc(17.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(gpui_kit::white())
+                        .child(server.map.clone()),
+                )
+        });
         let details = v_flex()
             .id("server-card")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .children(banner)
             .child(
                 v_flex()
                     .p_4()
@@ -2035,10 +2082,13 @@ impl QzApp {
                     .child(
                         h_flex()
                             .gap_5()
-                            .child(fact(
-                                tr!("Map", "Карта"),
-                                server.map.clone().into_any_element(),
-                            ))
+                            // The picture has its name on it.
+                            .when(!pictured, |d| {
+                                d.child(fact(
+                                    tr!("Map", "Карта"),
+                                    server.map.clone().into_any_element(),
+                                ))
+                            })
                             .child(fact(
                                 tr!("Players", "Игроки"),
                                 format!("{} / {}", server.humans(), server.max_players)

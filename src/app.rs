@@ -183,6 +183,8 @@ pub struct QzApp {
     pub rating: crate::rating::Ratings,
     /// The Matches page.
     pub matches: crate::matches_page::Matches,
+    /// Of the match or the server shown.
+    pub map_picture: crate::matches_page::MapPicture,
 
     // Updates.
     pub releases: Vec<Release>,
@@ -467,6 +469,7 @@ impl QzApp {
             console,
             rating: Default::default(),
             matches,
+            map_picture: Default::default(),
             releases,
             releases_state: Load::Idle,
             selected_release,

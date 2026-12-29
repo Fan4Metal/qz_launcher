@@ -45,9 +45,6 @@ pub struct Matches {
     /// The player whose numbers are shown, by the place in the table; one's
     /// own without a choice.
     player: Option<usize>,
-    /// The picture of the map shown, if the game has one. Only the last one
-    /// is kept: unpacked it takes 8 MB.
-    picture: Option<(String, Option<Arc<Image>>)>,
     /// The summary (`match_stats_page.rs`) is shown in place of a match.
     pub summary: bool,
     /// All the maps of the summary, not only the most played.
@@ -56,6 +53,24 @@ pub struct Matches {
     pub met: HashMap<String, Vec<Encounter>>,
     /// It is being read.
     pub meeting: bool,
+}
+
+/// The picture of the map shown, in a report or in a server's card. Only the
+/// last one is kept: unpacked it takes 8 MB.
+#[derive(Default)]
+pub struct MapPicture {
+    /// The map it is wanted of.
+    map: String,
+    /// The last one read, none where the game has no picture.
+    image: Option<(String, Option<Arc<Image>>)>,
+}
+
+impl MapPicture {
+    /// None until it is read, `Some(None)` for a map without a picture.
+    pub fn of(&self, map: &str) -> Option<Option<Arc<Image>>> {
+        let (_, image) = self.image.as_ref().filter(|(of, _)| of == map)?;
+        Some(image.clone())
+    }
 }
 
 impl Matches {
@@ -76,7 +91,6 @@ impl Matches {
             selected: None,
             details: None,
             player: None,
-            picture: None,
             summary: false,
             all_maps: false,
             met: HashMap::new(),
@@ -156,15 +170,24 @@ impl QzApp {
                 let _ = tx.send_blocking(Msg::MatchDetails(guid, details));
             });
         }
-        if self.matches.picture.as_ref().map(|(m, _)| m) != Some(&map)
-            && let Some(install) = &self.install
-        {
-            let base = install.base();
-            self.work(move |tx| {
-                let data = matches::picture(&base, &map);
-                let _ = tx.send_blocking(Msg::MapPicture(map, data));
-            });
+        self.want_map_picture(&map);
+    }
+
+    /// Reads the picture of `map` for the page shown, unless it is there or
+    /// being read.
+    pub fn want_map_picture(&mut self, map: &str) {
+        let Some(install) = &self.install else {
+            return;
+        };
+        if self.map_picture.map == map {
+            return;
         }
+        self.map_picture.map = map.to_owned();
+        let (base, map) = (install.base(), map.to_owned());
+        self.work(move |tx| {
+            let data = matches::picture(&base, &map);
+            let _ = tx.send_blocking(Msg::MapPicture(map, data));
+        });
     }
 
     pub fn take_match_details(&mut self, guid: String, details: Result<Details, String>) {
@@ -178,11 +201,12 @@ impl QzApp {
     }
 
     pub fn take_map_picture(&mut self, map: String, data: Option<Vec<u8>>, cx: &mut App) {
-        if self.matches.shown().is_none_or(|m| m.map != map) {
+        // Another one is wanted meanwhile.
+        if self.map_picture.map != map {
             return;
         }
         let image = data.map(|data| Arc::new(Image::from_bytes(ImageFormat::Jpeg, data)));
-        let old = self.matches.picture.replace((map, image));
+        let old = self.map_picture.image.replace((map, image));
         if let Some((_, Some(old))) = old {
             old.remove_asset(cx);
         }
@@ -514,12 +538,7 @@ impl QzApp {
     /// The map's picture with the result over it; the text is white in the
     /// light theme too, as it lies on a shade.
     fn render_banner(&self, m: &Match) -> Div {
-        let picture = self
-            .matches
-            .picture
-            .as_ref()
-            .filter(|(map, _)| *map == m.map)
-            .and_then(|(_, image)| image.clone());
+        let picture = self.map_picture.of(&m.map).flatten();
         let white = gpui_kit::white();
         let when = crate::files::local_time(
             std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(m.at),
