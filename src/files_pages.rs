@@ -1230,6 +1230,10 @@ impl QzApp {
                 .child(
                     Editor::new(&self.config_editor)
                         .bordered(false)
+                        // The help and the completion are laid out beside the
+                        // text: a gap before them narrows it, and long lines
+                        // wrap anew while they are shown.
+                        .gap_0()
                         .size_full()
                         .readonly(!editing),
                 )
