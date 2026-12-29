@@ -89,6 +89,8 @@ pub enum Msg {
     Matches(Vec<crate::matches::Match>),
     MatchDetails(String, Result<crate::matches::Details, String>),
     MapPicture(String, Option<Vec<u8>>),
+    /// Whom the player met in the matches, by their GUIDs.
+    Encounters(Vec<(String, Vec<crate::matches::Encounter>)>),
     /// The Steam accounts of this computer, for the choice in Settings.
     SteamAccounts(Vec<u64>),
     /// The player's rating, of the request with that number.
@@ -683,6 +685,7 @@ impl QzApp {
                 Msg::Matches(list) => self.take_matches(list, cx),
                 Msg::MatchDetails(guid, details) => self.take_match_details(guid, details),
                 Msg::MapPicture(map, data) => self.take_map_picture(map, data, cx),
+                Msg::Encounters(met) => self.take_encounters(met),
                 Msg::SteamAccounts(accounts) => self.rating.accounts = accounts,
                 Msg::Rating(request, answer) => self.take_rating(request, answer, cx),
                 Msg::QuakeLive(found) => self.take_quake_live(found),

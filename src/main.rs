@@ -28,6 +28,8 @@ mod history;
 mod icon;
 mod import;
 mod licenses;
+mod match_stats;
+mod match_stats_page;
 mod matches;
 mod matches_page;
 mod my_servers;

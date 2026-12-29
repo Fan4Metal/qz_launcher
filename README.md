@@ -161,6 +161,8 @@ What is shown depends on the mode:
 - **Capture the Flag** and its kin: captures, defends and assists; **Freeze Tag**: teammates thawed; **Clan Arena**: the damage first; **Race**: the best times;
 - in all team modes: the players by teams, the winning one first, the teams compared by frags, damage and items, and the frags of the teams over the match.
 
+**Summary**, above the list, puts all the matches together: wins, K/D and damage a minute, how they and the accuracy with the Lightning Gun, the Railgun and the Rocket Launcher go from week to week, your records (a click opens the match), the players you killed the most and those who killed you the most, and the numbers by modes and maps. With a search, only the matches found are counted; a click on a map or a mode searches for it.
+
 The reports are read from `%LOCALAPPDATA%\quakezero\matches` and never changed or sent anywhere. Matches played in Quake Live (Steam) are not there.
 
 ## Rating

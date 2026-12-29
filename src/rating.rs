@@ -763,7 +763,7 @@ fn time_line(points: &[Seen], end: u64) -> Vec<(f32, f32)> {
 
 /// A line through `points` (0–1 both ways, from the bottom left), a fading
 /// wash under it and a dot at its end.
-fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
+pub(crate) fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {

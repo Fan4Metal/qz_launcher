@@ -5,6 +5,7 @@
 //! What matters differs by the mode: `columns` and `tiles` choose the numbers,
 //! a duel compares its two players, a team mode its teams (`render_versus`).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -16,8 +17,8 @@ use gpui_kit::*;
 
 use crate::app::{Msg, QzApp};
 use crate::matches::{
-    self, ASSISTS, CAPTURES, DEFENDS, Details, Item, ItemStats, Match, Outcome, Player, Rival,
-    Weapon, WeaponStats,
+    self, ASSISTS, CAPTURES, DEFENDS, Details, Encounter, Item, ItemStats, Match, Outcome, Player,
+    Rival, Weapon, WeaponStats,
 };
 use crate::servers::{Mode, strip_colors};
 use crate::servers_page::quake_text;
@@ -47,6 +48,14 @@ pub struct Matches {
     /// The picture of the map shown, if the game has one. Only the last one
     /// is kept: unpacked it takes 8 MB.
     picture: Option<(String, Option<Arc<Image>>)>,
+    /// The summary (`match_stats_page.rs`) is shown in place of a match.
+    pub summary: bool,
+    /// All the maps of the summary, not only the most played.
+    pub all_maps: bool,
+    /// Whom the player met, by the GUID of the match; read for the summary.
+    pub met: HashMap<String, Vec<Encounter>>,
+    /// It is being read.
+    pub meeting: bool,
 }
 
 impl Matches {
@@ -68,6 +77,10 @@ impl Matches {
             details: None,
             player: None,
             picture: None,
+            summary: false,
+            all_maps: false,
+            met: HashMap::new(),
+            meeting: false,
         };
         (matches, changed)
     }
@@ -95,17 +108,31 @@ impl QzApp {
         if newest != last(&self.matches.list) || self.matches.shown().is_none() {
             self.matches.selected = newest;
             self.matches.player = None;
+            self.matches.summary = false;
         }
         self.matches.list = Arc::new(list);
+        self.load_encounters();
         self.load_match(cx);
     }
 
-    fn select_match(&mut self, guid: String, cx: &mut Context<Self>) {
+    pub fn select_match(&mut self, guid: String, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.matches.summary) {
+            cx.notify();
+        }
         if self.matches.selected.as_ref() != Some(&guid) {
             self.matches.selected = Some(guid);
             self.matches.player = None;
             self.load_match(cx);
         }
+    }
+
+    /// Puts `text` into the list's search.
+    pub fn search_matches(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.to_owned();
+        self.matches.search.update(cx, |search, cx| {
+            search.set_value(text, window, cx);
+        });
+        cx.notify();
     }
 
     /// Reads what the page needs of the chosen match and does not have yet.
@@ -195,6 +222,13 @@ impl QzApp {
                 .into_any_element();
         }
         let report = match self.matches.shown() {
+            _ if self.matches.summary => {
+                let search = self.matches.search.read(cx).value().trim().to_owned();
+                let words = search.to_lowercase();
+                let list = self.matches.list.clone();
+                let shown: Vec<&Match> = list.iter().filter(|m| m.matches(&words)).collect();
+                self.render_match_stats(&shown, &search, wide, palette, cx)
+            }
             Some(shown) => self.render_report(shown, wide, room, palette, cx),
             None => div().into_any_element(),
         };
@@ -256,6 +290,35 @@ impl QzApp {
                 ),
             )
             .child(
+                h_flex()
+                    .id("match-summary")
+                    .flex_none()
+                    .mx_1p5()
+                    .mb_1()
+                    .h(sc(38.))
+                    .px_2()
+                    .gap_2()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.ink)
+                    .map(|d| {
+                        if self.matches.summary {
+                            d.bg(palette.layer_strong)
+                        } else {
+                            d.hover(|d| d.bg(palette.hover))
+                        }
+                    })
+                    .child(
+                        Icon::new(IconName::ChartColumn)
+                            .size(px(16.))
+                            .text_color(palette.accent),
+                    )
+                    .child(tr!("Summary", "Сводка"))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_match_stats(cx))),
+            )
+            .child(
                 div()
                     .relative()
                     .flex_1()
@@ -297,7 +360,7 @@ impl QzApp {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.matches.selected.as_ref() == Some(&m.guid);
+        let selected = !self.matches.summary && self.matches.selected.as_ref() == Some(&m.guid);
         let guid = m.guid.clone();
         let color = outcome_color(m, palette);
         let when = crate::files::local_time(
@@ -977,17 +1040,12 @@ fn team_head(m: &Match, team: u8, palette: &Palette) -> Div {
         .children(score.map(|score| div().flex_none().child(score.to_string())))
 }
 
-/// Whether a match is won or lost by all of a side, not a race for places.
-fn has_sides(m: &Match) -> bool {
-    m.teams.is_some() || m.mode == Mode::Duel
-}
-
 /// Among many who play for themselves a lower place is not a defeat: the
 /// second and the third are marked, the rest left plain.
 fn outcome_color(m: &Match, palette: &Palette) -> Hsla {
     match (m.outcome, m.me.as_ref().and_then(|me| me.rank)) {
         (Outcome::Win, _) => palette.good,
-        (Outcome::Loss, _) if has_sides(m) => palette.bad,
+        (Outcome::Loss, _) if m.has_sides() => palette.bad,
         (Outcome::Loss, Some(2 | 3)) => palette.warn,
         _ => palette.idle,
     }
@@ -997,7 +1055,7 @@ fn outcome_color(m: &Match, palette: &Palette) -> Hsla {
 fn banner_color(m: &Match) -> Hsla {
     let color = match (m.outcome, m.me.as_ref().and_then(|me| me.rank)) {
         (Outcome::Win, _) => 0x1f8f4e,
-        (Outcome::Loss, _) if has_sides(m) => 0xb8322c,
+        (Outcome::Loss, _) if m.has_sides() => 0xb8322c,
         (Outcome::Loss, Some(2 | 3)) => 0xa16207,
         _ => 0x6b6560,
     };
@@ -1009,7 +1067,7 @@ fn result(m: &Match) -> String {
     let place = m.me.as_ref().and_then(|me| me.rank);
     match (m.outcome, place) {
         (Outcome::Quit, _) => tr!("Left", "Выход").into(),
-        (_, Some(place)) if !has_sides(m) => tr!(
+        (_, Some(place)) if !m.has_sides() => tr!(
             format!("{} place", ordinal(place)),
             format!("{place}-е место")
         ),
@@ -1065,7 +1123,7 @@ fn waited(item: Option<&ItemStats>) -> String {
     )
 }
 
-fn pill(text: String, color: Hsla) -> Div {
+pub(crate) fn pill(text: String, color: Hsla) -> Div {
     div()
         .flex_none()
         .px_2()
@@ -1077,7 +1135,7 @@ fn pill(text: String, color: Hsla) -> Div {
         .child(text)
 }
 
-fn block(palette: &Palette, title: String) -> Div {
+pub(crate) fn block(palette: &Palette, title: String) -> Div {
     v_flex().w_full().gap_2().child(
         div()
             .truncate()
@@ -1088,7 +1146,7 @@ fn block(palette: &Palette, title: String) -> Div {
     )
 }
 
-fn row_of(palette: &Palette, height: f32) -> Div {
+pub(crate) fn row_of(palette: &Palette, height: f32) -> Div {
     h_flex()
         .w_full()
         .h(sc(height))
@@ -1098,11 +1156,11 @@ fn row_of(palette: &Palette, height: f32) -> Div {
         .border_color(palette.stroke)
 }
 
-fn cell(width: f32, text: impl Into<SharedString>) -> Div {
+pub(crate) fn cell(width: f32, text: impl Into<SharedString>) -> Div {
     div().flex_none().w(sc(width)).child(text.into())
 }
 
-fn number(width: f32, value: impl ToString) -> Div {
+pub(crate) fn number(width: f32, value: impl ToString) -> Div {
     cell(width, value.to_string()).text_right()
 }
 
@@ -1763,7 +1821,7 @@ fn course_chart(lines: Vec<(Hsla, Vec<(f32, f32)>)>, grid: Hsla) -> Canvas<()> {
 }
 
 /// The colour of a weapon in the game, readable on the theme's ground.
-fn weapon_color(weapon: Weapon, palette: &Palette) -> Hsla {
+pub(crate) fn weapon_color(weapon: Weapon, palette: &Palette) -> Hsla {
     let (light, dark) = match weapon {
         Weapon::Gauntlet => (0x1a7fd1, 0x6cb8ff),
         Weapon::MachineGun => (0xa16207, 0xf5e04a),

@@ -208,6 +208,8 @@ pub struct Player {
     pub rank: Option<u32>,
     /// In a race the best time in milliseconds, see `race_time`.
     pub score: i32,
+    /// Seconds in the match.
+    pub played: u32,
     pub kills: u32,
     pub deaths: u32,
     pub dealt: u32,
@@ -256,6 +258,7 @@ impl Player {
                 .ok()
                 .filter(|&rank| rank > 0 && !quit),
             score: number(&["SCORE"]) as i32,
+            played: count(&["PLAY_TIME"]),
             kills: count(&["KILLS"]),
             deaths: count(&["DEATHS"]),
             dealt: count(&["DAMAGE", "DEALT"]),
@@ -384,6 +387,11 @@ impl Match {
         })
     }
 
+    /// Whether it is won or lost by all of a side, not a race for places.
+    pub fn has_sides(&self) -> bool {
+        self.teams.is_some() || self.mode == Mode::Duel
+    }
+
     /// Whether all the words of `search` (lower case) are in its map, mode or server.
     pub fn matches(&self, search: &str) -> bool {
         let text = format!(
@@ -452,6 +460,16 @@ impl Kill {
 pub struct Rival {
     pub name: String,
     pub times: u32,
+}
+
+/// The kills between a player and another one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Encounter {
+    pub id: String,
+    pub name: String,
+    /// How often the player killed the other one, and was killed by them.
+    pub killed: u32,
+    pub killed_by: u32,
 }
 
 /// The rest of a report, read when it is opened.
@@ -527,29 +545,44 @@ impl Details {
         self.line(|_, of| of == team)
     }
 
+    /// Whom the player `id` met, in the order of the table. Teammates are left
+    /// out, and the bots, which all have the id 0.
+    pub fn encounters(&self, id: &str) -> Vec<Encounter> {
+        let mut times: HashMap<&str, (u32, u32)> = HashMap::new();
+        for kill in self.kills.iter().filter(|k| !k.friendly && !k.own) {
+            if kill.killer == id {
+                times.entry(&kill.victim).or_default().0 += 1;
+            } else if kill.victim == id {
+                times.entry(&kill.killer).or_default().1 += 1;
+            }
+        }
+        self.players
+            .iter()
+            .filter(|p| p.id != id && !matches!(p.id.as_str(), "" | "0"))
+            .filter_map(|p| {
+                let &(killed, killed_by) = times.get(p.id.as_str())?;
+                Some(Encounter {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    killed,
+                    killed_by,
+                })
+            })
+            .collect()
+    }
+
     /// Whom the player `id` killed the most, and who killed them the most.
     pub fn rivals(&self, id: &str) -> (Option<Rival>, Option<Rival>) {
-        let others = |pick: fn(&Kill) -> (&str, &str)| {
-            let mut times: HashMap<&str, u32> = HashMap::new();
-            for kill in self.kills.iter().filter(|k| !k.friendly) {
-                let (one, other) = pick(kill);
-                // Every bot has the id 0.
-                if one == id && other != id && !matches!(other, "" | "0") {
-                    *times.entry(other).or_default() += 1;
-                }
-            }
+        let met = self.encounters(id);
+        let most = |of: fn(&Encounter) -> u32| {
             // Of equals the one higher in the table.
-            let of = |p: &Player| times.get(p.id.as_str()).copied().unwrap_or(0);
-            let most = self.players.iter().rev().max_by_key(|p| of(p))?;
-            (of(most) > 0).then(|| Rival {
-                name: most.name.clone(),
-                times: of(most),
+            let one = met.iter().rev().max_by_key(|e| of(e))?;
+            (of(one) > 0).then(|| Rival {
+                name: one.name.clone(),
+                times: of(one),
             })
         };
-        (
-            others(|k| (&k.killer, &k.victim)),
-            others(|k| (&k.victim, &k.killer)),
-        )
+        (most(|e| e.killed), most(|e| e.killed_by))
     }
 }
 
@@ -611,6 +644,20 @@ pub fn details(dir: &Path, guid: &str) -> Result<Details, String> {
         Value::Null
     });
     Ok(Details::new(&players, &events))
+}
+
+/// Whom the player met in the match `m`; nobody when it cannot be read.
+pub fn encounters(dir: &Path, m: &Match) -> Vec<Encounter> {
+    let Some(me) = &m.me else {
+        return Vec::new();
+    };
+    match details(dir, &m.guid) {
+        Ok(details) => details.encounters(&me.id),
+        Err(e) => {
+            log::warn!("match report: {e}");
+            Vec::new()
+        }
+    }
 }
 
 /// The picture of a map (JPEG) from Quake Live's data in `base`.
@@ -716,6 +763,12 @@ mod tests {
         assert_eq!(victim.map(|r| (r.name, r.times)), Some(("^1b".into(), 2)));
         assert_eq!(killer.map(|r| r.times), Some(1));
         assert_eq!(d.rivals("nobody"), (None, None));
+        let met: Vec<_> = d.encounters("a").into_iter().collect();
+        let met: Vec<_> = met
+            .iter()
+            .map(|e| (&e.id[..], e.killed, e.killed_by))
+            .collect();
+        assert_eq!(met, [("b", 2, 1), ("gone", 1, 0)]);
     }
 
     #[test]
