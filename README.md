@@ -19,7 +19,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 ![QZ Launcher: the server list with a server's card and its players](images/screenshot.png)
 
-*Screenshot of version 0.1.0.*
+*Screenshot of version 0.5.0.*
 
 ## Features
 
