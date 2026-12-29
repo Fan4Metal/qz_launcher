@@ -1145,7 +1145,7 @@ impl SettingsView {
         if prefs.elo_history {
             rows.push(row(
                 palette,
-                tr!("Show the change over", "Показывать изменение за"),
+                tr!("Change shown", "Какое изменение показывать"),
                 None,
                 self.choice(
                     "elo-change",
@@ -1169,7 +1169,6 @@ impl SettingsView {
             .outline()
             .small()
             .icon(IconName::Users)
-            .dropdown_caret(true)
             .tooltip(tr!(
                 "Accounts of Steam on this computer",
                 "Аккаунты Steam на этом компьютере"

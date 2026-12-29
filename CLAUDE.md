@@ -43,7 +43,7 @@ In the Bash tool `cargo` may not be on PATH: `export PATH="$HOME/.cargo/bin:$PAT
 - Every user-visible string goes through `tr!("English", "Русский")`; logs and technical errors stay English.
 - GPUI keeps nothing between runs by itself (no memory as in egui): a choice the user expects back (page, tab, sort, filters, theme, font, window) is a field of `Prefs` with a default, set and saved where it changes.
 - HTTPS goes through `win.rs` (WinHTTP): the user's TLS is intercepted by an antivirus, so rustls-based clients fail.
-- Steam's `loginusers.vdf` is not to be read: account stealers do that, and the antivirus seems to have stopped a build that did (`qlstats::accounts` takes the SteamID from elsewhere).
+- Steam's `loginusers.vdf` is not to be read: account stealers do that, and the user's antivirus killed a build that did (`qlstats::accounts` takes the SteamID from elsewhere).
 - The passwords in `my_servers.json` are in the clear: they never go into `settings.json` or the log.
 - Connecting to a real server is the user's to do: test with the fake servers of the tests, or a local one.
 - Version from `Cargo.toml`; a `-dev` version gets `git describe` appended by `build.rs`.
