@@ -262,8 +262,10 @@ impl QzApp {
         .detach();
 
         let server_search = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(tr!("Name, map or address", "Название, карта или адрес"))
+            InputState::new(window, cx).placeholder(tr!(
+                "Name, map, address or connect",
+                "Название, карта, адрес или connect"
+            ))
         });
         let demo_search = cx
             .new(|cx| InputState::new(window, cx).placeholder(tr!("Search demos", "Поиск демок")));
@@ -276,6 +278,8 @@ impl QzApp {
                         this.filter.search = input.read(cx).value().to_string();
                         this.rebuild_servers();
                         cx.notify();
+                    } else if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.connect_from_search(cx);
                     }
                 },
             ),

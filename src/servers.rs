@@ -302,6 +302,30 @@ pub fn parse_addr(text: &str) -> Option<SocketAddrV4> {
         .map(|ip| SocketAddrV4::new(ip, 27960))
 }
 
+/// What is asked for in `text`: a `connect` command, as the game and other
+/// programs give it, a `steam://connect` link, or the text itself.
+fn asked_for(text: &str) -> &str {
+    let text = text.trim();
+    let bare = text.trim_start_matches(['/', '\\']);
+    let after = |start: &str| {
+        let head = bare.get(..start.len())?;
+        head.eq_ignore_ascii_case(start)
+            .then(|| bare[start.len()..].trim_start())
+    };
+    let Some(rest) = after("steam://connect/").or_else(|| after("connect ")) else {
+        return text;
+    };
+    // A password or another command after the address.
+    let end = rest.find([';', '/', ' ']).unwrap_or(rest.len());
+    rest[..end].trim_matches('"')
+}
+
+/// The address typed or pasted into the search: `ip:port` or a `connect`
+/// command with it.
+pub fn typed_addr(text: &str) -> Option<SocketAddrV4> {
+    parse_addr(asked_for(text))
+}
+
 /// The columns the list sorts by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -389,7 +413,7 @@ impl Filter {
         {
             return false;
         }
-        let search = self.search.trim().to_lowercase();
+        let search = asked_for(&self.search).to_lowercase();
         if search.is_empty() {
             return true;
         }
@@ -510,6 +534,19 @@ mod tests {
         assert_eq!(parse_addr(" 1.2.3.4 ").unwrap().port(), 27960);
         assert!(parse_addr("example.com:27960").is_none());
         assert!(parse_addr("").is_none());
+        for text in [
+            "1.2.3.4:27961",
+            " connect 1.2.3.4:27961 ",
+            "/connect 1.2.3.4:27961",
+            "\\CONNECT  \"1.2.3.4:27961\"; password x",
+            "steam://connect/1.2.3.4:27961/x",
+        ] {
+            assert_eq!(typed_addr(text), parse_addr("1.2.3.4:27961"), "{text}");
+        }
+        assert_eq!(typed_addr("connect 1.2.3.4").unwrap().port(), 27960);
+        for text in ["connect", "connected 1.2.3.4", "connect me", "жжжжжжжжж"] {
+            assert_eq!(typed_addr(text), None, "{text}");
+        }
     }
 
     #[test]

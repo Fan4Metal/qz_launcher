@@ -56,6 +56,8 @@ Sign in to Steam to load the full server list. Valve's public master server no l
 
 **Recent servers.** The tab with the clock lists the last 20 servers you connected to from the launcher, the latest first; it appears after the first one. The menu of a row there removes the server or clears the list. This tab and **My servers** can be hidden in **Settings** → **Interface**; their servers are kept.
 
+**Connecting to an address.** Paste `1.2.3.4:27960`, a `connect 1.2.3.4:27960` command or a `steam://connect/…` link into the search box and press `Enter`, or click ▶ in it. A password in the command is not passed on.
+
 **Server alerts.** Click the bell on a server's card or right-click the server and choose **Watch server**. **Every join** reports new players. **At least 4 players**, for example, alerts when the count rises from below four to four or more. It alerts again only after the count drops below four and reaches the threshold again. Bots are excluded. The bell tab lists watched servers. Choose **Off** in the same menu to stop watching a server.
 
 The launcher remembers your choices and checks watched servers every 15 seconds by default while running. In **Settings → Notifications → Check interval**, choose 15 or 30 seconds, or 1, 2, 5 or 10 minutes for all watched servers. The first reply establishes the baseline. If a server withholds player names, only increases in the count are detectable. Short visits between checks can be missed. Alerts appear in Windows even when the launcher is in the foreground. Click an alert to open the server's card.

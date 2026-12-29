@@ -495,9 +495,23 @@ impl QzApp {
         }
     }
 
+    /// Connects to the address in the search box, if there is one.
+    pub fn connect_from_search(&mut self, cx: &mut Context<Self>) {
+        let Some(addr) = servers::typed_addr(&self.filter.search) else {
+            return;
+        };
+        if self.filter.search.to_lowercase().contains("password") {
+            self.notify_info(tr!(
+                "The password is not passed on: enter it in the game's console",
+                "Пароль не передаётся: введите его в консоли игры"
+            ));
+        }
+        self.play(Some(addr), cx);
+    }
+
     fn add_server_from_search(&mut self, cx: &mut Context<Self>) {
         let text = self.filter.search.clone();
-        match servers::parse_addr(&text) {
+        match servers::typed_addr(&text) {
             Some(addr) => {
                 if let ServerTab::Folder(i) = self.prefs.active_server_tab() {
                     self.prefs.server_folders[i].add(addr);
@@ -577,6 +591,7 @@ impl QzApp {
         let all = self.servers.len();
         let favorites = self.favorites.len();
         let watched = self.prefs.server_watches.len();
+        let typed = servers::typed_addr(&self.filter.search);
         let recent = self.prefs.recent_servers.len();
         let mine = self.console.mine.len();
         let compact = self.servers_compact;
@@ -779,7 +794,22 @@ impl QzApp {
                                                 .size(px(14.))
                                                 .text_color(palette.ink3),
                                         )
-                                        .cleanable(true),
+                                        .cleanable(true)
+                                        .when_some(typed, |d, addr| {
+                                            d.suffix(
+                                                Button::new("connect-typed")
+                                                    .primary()
+                                                    .xsmall()
+                                                    .icon(IconName::Play)
+                                                    .tooltip(tr!(
+                                                        format!("Connect to {addr} (Enter)"),
+                                                        format!("Подключиться к {addr} (Enter)")
+                                                    ))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.connect_from_search(cx)
+                                                    })),
+                                            )
+                                        }),
                                 ),
                             )
                             .when(tab != ServerTab::Watched, |d| d.child(if tab == ServerTab::Mine {
