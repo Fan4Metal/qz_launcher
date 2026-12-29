@@ -89,13 +89,16 @@ pub fn import(
     Ok(Some(imported))
 }
 
-/// The folders to take from: the player's, then the game's own.
-fn sources(game: &Path) -> Vec<PathBuf> {
-    let newest = |base: &Path| {
-        let (configs, demos) = (files::configs(base), files::demos(&base.join("demos")));
-        configs.iter().chain(&demos).map(|e| e.modified).max()
-    };
-    let player = std::fs::read_dir(game)
+/// When the newest config or demo in `base` was written; `None` without any.
+fn newest(base: &Path) -> Option<std::time::SystemTime> {
+    let (configs, demos) = (files::configs(base), files::demos(&base.join("demos")));
+    configs.iter().chain(&demos).map(|e| e.modified).max()
+}
+
+/// The folders of the players in `game`, each named by its SteamID64, the
+/// one that played last first.
+pub fn players(game: &Path) -> Vec<PathBuf> {
+    let mut players: Vec<_> = std::fs::read_dir(game)
         .into_iter()
         .flatten()
         .flatten()
@@ -103,15 +106,20 @@ fn sources(game: &Path) -> Vec<PathBuf> {
             let name = e.file_name().to_string_lossy().into_owned();
             name.len() == 17 && name.chars().all(|c| c.is_ascii_digit())
         })
-        .map(|e| e.path().join("baseq3"))
-        .filter_map(|base| newest(&base).map(|time| (time, base)))
-        .max();
-    let own = Some(game.join("baseq3")).filter(|base| newest(base).is_some());
-    player
-        .map(|(_, base)| base)
+        .filter_map(|e| Some((newest(&e.path().join("baseq3"))?, e.path())))
+        .collect();
+    players.sort();
+    players.into_iter().rev().map(|(_, dir)| dir).collect()
+}
+
+/// The folders to take from: the player's, then the game's own.
+fn sources(game: &Path) -> Vec<PathBuf> {
+    let player = players(game)
         .into_iter()
-        .chain(own)
-        .collect()
+        .next()
+        .map(|dir| dir.join("baseq3"));
+    let own = Some(game.join("baseq3")).filter(|base| newest(base).is_some());
+    player.into_iter().chain(own).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -370,6 +378,9 @@ mod tests {
         let sources = sources(&live);
         assert_eq!(sources.len(), 2);
         assert!(sources[0].starts_with(live.join("76561190000000001")));
+        let players = players(&live);
+        assert_eq!(players.len(), 2);
+        assert!(players[1].ends_with("76561190000000002"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

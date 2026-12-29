@@ -1,0 +1,849 @@
+//! The player's rating on QLStats (`qlstats.rs`): the card over the game's,
+//! with the number, its change and a small chart, the window with all modes
+//! that a click on it opens, and when the site is asked. All of it is there
+//! only with `Prefs::elo` on.
+
+use std::time::{Duration, SystemTime};
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::app::{Msg, QzApp, scans_servers_by_itself};
+use crate::i18n::count;
+use crate::qlstats::{self, Point as Seen, Problem, RatedMode, RatingInterval, RatingList};
+use crate::qlstats::{Record, Store};
+use crate::self_update::now;
+use crate::settings::{Prefs, SettingsPage};
+use crate::theme::{Palette, sc};
+
+/// The changes the small charts show.
+const SPARK_POINTS: usize = 30;
+/// A chart spans at least this much, or a change of 1 would look like a leap.
+const MIN_RANGE: i32 = 20;
+/// A game that quits sooner after the last request asks for nothing.
+const AFTER_GAME: u64 = 120;
+
+/// What a request brought.
+pub struct Answer {
+    /// The account asked about; `None` when Steam has none.
+    account: Option<u64>,
+    list: RatingList,
+    result: Result<qlstats::Ratings, Problem>,
+}
+
+#[derive(Default)]
+pub struct Ratings {
+    /// `None` until the rating is turned on.
+    store: Option<Store>,
+    /// The Steam accounts of this computer, listed when Settings are opened.
+    pub accounts: Vec<u64>,
+    loading: bool,
+    /// The number of the last request: an answer to an earlier one, for
+    /// another account or list, is out of date.
+    request: u64,
+    /// Unix seconds of the last request, answered or not.
+    asked: u64,
+    problem: Option<Problem>,
+    /// The next request; dropped, it does not come.
+    timer: Option<Task<()>>,
+}
+
+pub fn mode_label(mode: Option<RatedMode>) -> &'static str {
+    match mode {
+        None => tr!("The most played", "Где больше игр"),
+        Some(mode) => mode.mode().label(),
+    }
+}
+
+impl QzApp {
+    /// The account whose rating is shown: the one set, else the one found.
+    fn rating_account(&self) -> Option<u64> {
+        qlstats::steam_id(&self.prefs.elo_account)
+            .or_else(|| self.rating.store.as_ref().and_then(|s| s.account))
+    }
+
+    fn rating_record(&self) -> Option<&Record> {
+        let store = self.rating.store.as_ref()?;
+        store.record(self.rating_account()?, self.prefs.elo_list)
+    }
+
+    /// At start: the last answer shows at once, the site is asked when due.
+    pub fn start_rating(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.elo {
+            self.rating.store = Some(Store::load());
+            self.schedule_rating(cx);
+        }
+    }
+
+    /// How long until the site is to be asked by itself.
+    fn rating_wait(&self) -> Option<Duration> {
+        let checked = self.rating_record().map_or(0, |r| r.checked);
+        let asked = self.rating.asked.max(checked);
+        self.prefs.elo_interval.wait(asked, now())
+    }
+
+    fn schedule_rating(&mut self, cx: &mut Context<Self>) {
+        self.rating.timer = None;
+        if !self.prefs.elo || self.rating.loading || !scans_servers_by_itself() {
+            return;
+        }
+        self.rating.timer = self.rating_wait().map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |this, cx| this.check_rating(cx)).ok();
+            })
+        });
+    }
+
+    pub fn check_rating(&mut self, cx: &mut Context<Self>) {
+        if !self.prefs.elo {
+            return;
+        }
+        self.rating.request += 1;
+        self.rating.loading = true;
+        self.rating.asked = now();
+        let request = self.rating.request;
+        let chosen = qlstats::steam_id(&self.prefs.elo_account);
+        let list = self.prefs.elo_list;
+        self.work(move |tx| {
+            let account = chosen.or_else(|| qlstats::accounts().first().copied());
+            let result = account
+                .ok_or(Problem::NoAccount)
+                .and_then(|id| qlstats::fetch(id, list));
+            let answer = Answer {
+                account,
+                list,
+                result,
+            };
+            let _ = tx.send_blocking(Msg::Rating(request, answer));
+        });
+        cx.notify();
+    }
+
+    pub fn take_rating(&mut self, request: u64, answer: Answer, cx: &mut Context<Self>) {
+        if request != self.rating.request || !self.prefs.elo {
+            return;
+        }
+        self.rating.loading = false;
+        let keep_history = self.prefs.elo_history;
+        let chosen = qlstats::steam_id(&self.prefs.elo_account).is_some();
+        if let (Some(store), Some(account)) = (&mut self.rating.store, answer.account) {
+            let found = (!chosen).then_some(account);
+            let mut changed = found.is_some() && store.account != found;
+            store.account = found.or(store.account);
+            if let Ok(ratings) = &answer.result {
+                store.take(account, answer.list, ratings.clone(), now(), keep_history);
+                changed = true;
+            }
+            if changed {
+                store.save();
+            }
+        }
+        self.rating.problem = answer.result.err();
+        if let Some(problem) = &self.rating.problem {
+            log::warn!("qlstats: {problem:?}");
+        }
+        self.schedule_rating(cx);
+    }
+
+    /// The game started here has quit: its matches may have changed the rating.
+    pub fn rating_after_game(&mut self, cx: &mut Context<Self>) {
+        if self.prefs.elo
+            && self.prefs.elo_interval != RatingInterval::Manual
+            && scans_servers_by_itself()
+            && now().saturating_sub(self.rating.asked) >= AFTER_GAME
+        {
+            self.check_rating(cx);
+        }
+    }
+
+    pub fn list_steam_accounts(&self) {
+        self.work(|tx| {
+            let _ = tx.send_blocking(Msg::SteamAccounts(qlstats::accounts()));
+        });
+    }
+
+    // Its settings.
+
+    pub fn set_rating_shown(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.elo = on;
+        self.prefs.save();
+        if on {
+            if self.rating.store.is_none() {
+                self.rating.store = Some(Store::load());
+            }
+            self.rating_source_changed(cx);
+        } else {
+            self.rating.timer = None;
+            self.rating.loading = false;
+        }
+        cx.notify();
+    }
+
+    /// Another account or list is shown: asked for now unless its last
+    /// answer is recent.
+    fn rating_source_changed(&mut self, cx: &mut Context<Self>) {
+        self.rating.problem = None;
+        self.rating.asked = 0;
+        // An answer under way is for what was shown before.
+        self.rating.request += 1;
+        self.rating.loading = false;
+        if !self.prefs.elo {
+            return;
+        }
+        if self.rating_record().is_none() || self.rating_wait() == Some(Duration::ZERO) {
+            self.check_rating(cx);
+        } else {
+            self.schedule_rating(cx);
+        }
+    }
+
+    pub fn set_rating_account(&mut self, account: Option<u64>, cx: &mut Context<Self>) {
+        let account = account.map(|id| id.to_string()).unwrap_or_default();
+        if self.prefs.elo_account != account {
+            self.prefs.elo_account = account;
+            self.prefs.save();
+            self.rating_source_changed(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn set_rating_list(&mut self, list: RatingList, cx: &mut Context<Self>) {
+        if self.prefs.elo_list != list {
+            self.prefs.elo_list = list;
+            self.prefs.save();
+            self.rating_source_changed(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn set_rating_interval(&mut self, interval: RatingInterval, cx: &mut Context<Self>) {
+        self.prefs.elo_interval = interval;
+        self.schedule_rating(cx);
+    }
+
+    pub fn set_rating_history(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.elo_history = on;
+        self.prefs.save();
+        // The rating known already is where the history begins.
+        if on
+            && let Some(account) = self.rating_account()
+            && let Some(record) = self.rating_record().cloned()
+            && let Some(store) = &mut self.rating.store
+        {
+            let list = self.prefs.elo_list;
+            store.take(account, list, record.now, record.checked, true);
+            store.save();
+        }
+        cx.notify();
+    }
+
+    /// Settings → Reset; the history kept so far stays.
+    pub fn reset_rating(&mut self, cx: &mut Context<Self>) {
+        let defaults = Prefs::default();
+        self.prefs.elo_account = defaults.elo_account;
+        self.prefs.elo_mode = defaults.elo_mode;
+        self.prefs.elo_list = defaults.elo_list;
+        self.prefs.elo_interval = defaults.elo_interval;
+        self.prefs.elo_history = defaults.elo_history;
+        self.prefs.elo_change = defaults.elo_change;
+        self.set_rating_shown(defaults.elo, cx);
+    }
+
+    fn open_rating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let app = cx.entity();
+        let view = cx.new(|cx| RatingView {
+            app: weak,
+            mode: None,
+            _observe: cx.observe(&app, |_, _, cx| cx.notify()),
+        });
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title(tr!("My rating", "Мой рейтинг"))
+                .width(sc(560.))
+                .child(view.clone())
+        });
+    }
+
+    fn refresh_rating_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(IconName::RefreshCw)
+            .loading(self.rating.loading)
+            .tooltip(tr!("Ask QLStats now", "Запросить QLStats сейчас"))
+            .on_click(cx.listener(|this, _, _, cx| this.check_rating(cx)))
+    }
+
+    /// The card over the game's; none unless turned on.
+    pub fn render_rating_card(
+        &mut self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.prefs.elo {
+            return None;
+        }
+        let chosen = self.prefs.elo_mode;
+        let record = self.rating_record();
+        let mode = record.and_then(|r| r.shown_mode(chosen)).or(chosen);
+
+        let app = cx.entity().downgrade();
+        let title = mode.map_or("QLStats", |m| m.mode().label());
+        let modes = Button::new("rating-mode")
+            .ghost()
+            .small()
+            .compact()
+            .font_weight(FontWeight::SEMIBOLD)
+            .label(title)
+            .dropdown_caret(true)
+            .tooltip(tr!("The mode shown", "Какой режим показывать"))
+            .dropdown_menu(move |menu, _, _| {
+                std::iter::once(None)
+                    .chain(RatedMode::ALL.map(Some))
+                    .fold(menu, |menu, choice| {
+                        let app = app.clone();
+                        menu.item(
+                            PopupMenuItem::new(mode_label(choice))
+                                .checked(choice == chosen)
+                                .on_click(move |_, _, cx| {
+                                    app.update(cx, |this, cx| {
+                                        this.prefs.elo_mode = choice;
+                                        this.prefs.save();
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }),
+                        )
+                    })
+            });
+
+        let body = match (record, mode) {
+            (Some(record), Some(mode)) => self.rating_body(record, mode, palette, cx),
+            _ => self.no_rating(record.is_some(), palette, cx),
+        };
+        Some(
+            v_flex()
+                .flex_none()
+                .p_3()
+                .gap_1()
+                .rounded(px(10.))
+                .bg(palette.layer)
+                .border_1()
+                .border_color(palette.stroke)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(modes)
+                        .child(self.refresh_rating_button("rating-refresh", cx)),
+                )
+                .child(body)
+                .into_any_element(),
+        )
+    }
+
+    fn rating_body(
+        &self,
+        record: &Record,
+        mode: RatedMode,
+        palette: &Palette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let history = self.prefs.elo_history;
+        let span = self.prefs.elo_change;
+        let change = history.then(|| record.change(mode, span, now())).flatten();
+        let rating = record.now.get(&mode);
+        let caption = match (rating, change) {
+            (None, _) => tr!("no games in this mode", "нет игр в этом режиме").to_owned(),
+            (Some(_), Some(0)) => tr!(
+                format!("no change {}", span.caption()),
+                format!("без изменений {}", span.caption())
+            ),
+            (Some(_), Some(_)) => span.caption().to_owned(),
+            (Some(rating), None) => games(rating.games),
+        };
+        let mut tip = match rating {
+            Some(rating) => format!("{} · {}", mode.mode().label(), games(rating.games)),
+            None => mode.mode().label().to_owned(),
+        };
+        tip.push_str(&format!("\nQLStats, {}", moment(record.checked)));
+        // The numbers stay when the site fails; why they are old is told here.
+        if let Some(problem) = &self.rating.problem {
+            tip.push_str(&format!("\n{}", problem.text()));
+        }
+        let color = palette.mode(mode.mode());
+        let spark = Some(record.points(mode)).filter(|p| history && p.len() > 1);
+        h_flex()
+            .id("rating-open")
+            .px_1p5()
+            .py_1()
+            .gap_2()
+            .justify_between()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|d| d.bg(palette.hover))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.open_rating(window, cx)))
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(sc(26.))
+                                    .line_height(sc(30.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(if rating.is_some() {
+                                        palette.ink
+                                    } else {
+                                        palette.ink3
+                                    })
+                                    .child(rating.map_or("—".into(), |r| r.elo.to_string())),
+                            )
+                            .children(change_pill(change, palette)),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(palette.ink3)
+                            .child(caption),
+                    ),
+            )
+            .children(spark.map(|points| {
+                chart(spark_line(points), color)
+                    .flex_none()
+                    .w(sc(58.))
+                    .h(sc(32.))
+            }))
+            .into_any_element()
+    }
+
+    /// In place of the number while there is none.
+    fn no_rating(&self, answered: bool, palette: &Palette, cx: &Context<Self>) -> AnyElement {
+        let problem = self.rating.problem.as_ref();
+        let text = if self.rating.loading {
+            tr!("Asking QLStats…", "Запрашиваем QLStats…")
+        } else if let Some(problem) = problem {
+            problem.text()
+        } else if answered {
+            tr!("No rated games yet", "Рейтинговых игр пока нет")
+        } else {
+            tr!("Not asked yet", "Ещё не запрашивали")
+        };
+        let needs_account = !self.rating.loading && problem == Some(&Problem::NoAccount);
+        v_flex()
+            .px_1p5()
+            .gap_1p5()
+            .items_start()
+            .child(div().text_xs().text_color(palette.ink2).child(text))
+            .when(needs_account, |d| {
+                d.child(
+                    Button::new("rating-account")
+                        .small()
+                        .outline()
+                        .label(tr!("Enter a SteamID…", "Указать SteamID…"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_settings_page(SettingsPage::Rating, cx);
+                            this.open_settings(window, cx);
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+/// The window with all the modes and the chart of one.
+struct RatingView {
+    app: WeakEntity<QzApp>,
+    /// The mode picked here; the card's until then.
+    mode: Option<RatedMode>,
+    _observe: Subscription,
+}
+
+impl Render for RatingView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = Palette::get(cx);
+        let Some(app) = self.app.upgrade() else {
+            return div();
+        };
+        let state = app.read(cx);
+        let (Some(account), Some(record)) = (state.rating_account(), state.rating_record()) else {
+            return div();
+        };
+        let history = state.prefs.elo_history;
+        let span = state.prefs.elo_change;
+        let shown = self.mode.or(record.shown_mode(state.prefs.elo_mode));
+        let status = match &state.rating.problem {
+            Some(problem) => format!("{} · {}", problem.text(), moment(record.checked)),
+            None => tr!(
+                format!("Updated {}", moment(record.checked)),
+                format!("Обновлено {}", moment(record.checked))
+            ),
+        };
+
+        let mut rows: Vec<_> = record.now.iter().collect();
+        rows.sort_by_key(|(_, r)| std::cmp::Reverse(r.games));
+        let rows = rows.into_iter().map(|(&mode, rating)| {
+            let selected = Some(mode) == shown;
+            let color = palette.mode(mode.mode());
+            let change = history.then(|| record.change(mode, span, now())).flatten();
+            let points = record.points(mode);
+            h_flex()
+                .id(SharedString::from(format!("rating-{mode:?}")))
+                .h(sc(40.))
+                .px_3()
+                .gap_3()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .when(selected, |d| d.bg(palette.layer_strong))
+                .hover(|d| d.bg(palette.hover))
+                .child(div().flex_none().size(px(8.)).rounded_full().bg(color))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(palette.ink)
+                                .child(mode.mode().label()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(palette.ink3)
+                                .child(games(rating.games)),
+                        ),
+                )
+                .when(history, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .w(sc(90.))
+                            .h(sc(22.))
+                            .when(points.len() > 1, |d| {
+                                d.child(chart(spark_line(points), color).size_full())
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .w(sc(64.))
+                            .justify_end()
+                            .children(change_pill(change, &palette)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .w(sc(56.))
+                        .text_right()
+                        .text_size(sc(17.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink)
+                        .child(rating.elo.to_string()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.mode = Some(mode);
+                    cx.notify();
+                }))
+        });
+        let rows: Vec<_> = rows.collect();
+
+        let big = shown.filter(|_| history).map(|mode| {
+            let points = record.points(mode);
+            render_history(points, mode, &palette)
+        });
+        let ask = self.app.clone();
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink)
+                                    .child(format!("SteamID {account}")),
+                            )
+                            .child(div().text_xs().text_color(palette.ink3).child(status)),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_2()
+                            .child(
+                                Button::new("rating-profile")
+                                    .small()
+                                    .outline()
+                                    .icon(IconName::ExternalLink)
+                                    .label(tr!("Profile", "Профиль"))
+                                    .tooltip(tr!(
+                                        "Opens your page on qlstats.net; the site asks to sign in through Steam",
+                                        "Открывает вашу страницу на qlstats.net; сайт просит войти через Steam"
+                                    ))
+                                    .on_click(move |_, _, cx| {
+                                        cx.open_url(&qlstats::profile_url(account))
+                                    }),
+                            )
+                            .child(
+                                Button::new("rating-ask")
+                                    .small()
+                                    .outline()
+                                    .icon(IconName::RefreshCw)
+                                    .loading(state.rating.loading)
+                                    .label(tr!("Refresh", "Обновить"))
+                                    .on_click(move |_, _, cx| {
+                                        ask.update(cx, |app, cx| app.check_rating(cx)).ok();
+                                    }),
+                            ),
+                    ),
+            )
+            .children(big)
+            .when(rows.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(palette.ink2)
+                        .child(tr!("No rated games yet", "Рейтинговых игр пока нет")),
+                )
+            })
+            .child(v_flex().gap_0p5().children(rows))
+            .when(history, |d| {
+                d.child(div().text_xs().text_color(palette.ink3).child(tr!(
+                    format!("The change is shown {}.", match span {
+                        qlstats::ChangeSpan::Last => "as of the last one seen",
+                        _ => span.caption(),
+                    }),
+                    format!("Изменение показано {}.", match span {
+                        qlstats::ChangeSpan::Last => "последнее из замеченных",
+                        _ => span.caption(),
+                    })
+                )))
+            })
+    }
+}
+
+/// The large chart with its bounds, or why there is none yet.
+fn render_history(points: &[Seen], mode: RatedMode, palette: &Palette) -> Div {
+    let frame = v_flex()
+        .p_3()
+        .gap_2()
+        .rounded(px(8.))
+        .bg(palette.layer)
+        .border_1()
+        .border_color(palette.stroke);
+    let small = |text: String| div().text_xs().text_color(palette.ink3).child(text);
+    if points.len() < 2 {
+        return frame.child(small(tr!(
+            format!(
+                "{}: the chart begins with the next change of the rating.",
+                mode.mode().label()
+            ),
+            format!(
+                "{}: график начнётся со следующего изменения рейтинга.",
+                mode.mode().label()
+            )
+        )));
+    }
+    let elo = || points.iter().map(|p| p.elo);
+    let (low, high) = (elo().min().unwrap_or(0), elo().max().unwrap_or(0));
+    let end = now();
+    let date = |at: u64| moment(at).split(' ').next().unwrap_or_default().to_owned();
+    frame
+        .child(
+            h_flex()
+                .justify_between()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.ink)
+                        .child(mode.mode().label()),
+                )
+                .child(small(tr!(
+                    format!("lowest {low} · highest {high}"),
+                    format!("минимум {low} · максимум {high}")
+                ))),
+        )
+        .child(
+            chart(time_line(points, end), palette.mode(mode.mode()))
+                .w_full()
+                .h(sc(120.)),
+        )
+        .child(
+            h_flex()
+                .justify_between()
+                .child(small(date(points[0].at)))
+                .child(small(date(end))),
+        )
+}
+
+fn games(n: u32) -> String {
+    count(n.into(), ["game", "games"], ["игра", "игры", "игр"])
+}
+
+/// Unix seconds as local date and time.
+fn moment(at: u64) -> String {
+    crate::files::local_time(SystemTime::UNIX_EPOCH + Duration::from_secs(at))
+}
+
+/// `▲ 12` or `▼ 8`; nothing for no change.
+fn change_pill(change: Option<i32>, palette: &Palette) -> Option<Div> {
+    let change = change.filter(|&c| c != 0)?;
+    let (arrow, color) = if change > 0 {
+        ("▲", palette.good)
+    } else {
+        ("▼", palette.bad)
+    };
+    Some(
+        h_flex()
+            .flex_none()
+            .px_1p5()
+            .gap_1()
+            .rounded_full()
+            .bg(palette.tint(color))
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(color)
+            .child(div().text_size(sc(8.)).child(arrow))
+            .child(change.unsigned_abs().to_string()),
+    )
+}
+
+/// The height of each rating in a chart, 0 at the bottom and 1 at the top.
+fn heights(points: &[Seen]) -> Vec<f32> {
+    let elo = || points.iter().map(|p| p.elo);
+    let (low, high) = (elo().min().unwrap_or(0), elo().max().unwrap_or(0));
+    let range = (high - low).max(MIN_RANGE) as f32;
+    let middle = (low + high) as f32 / 2.;
+    elo().map(|e| 0.5 + (e as f32 - middle) / range).collect()
+}
+
+/// The last changes, evenly spaced.
+fn spark_line(points: &[Seen]) -> Vec<(f32, f32)> {
+    let points = &points[points.len().saturating_sub(SPARK_POINTS)..];
+    let steps = points.len().saturating_sub(1).max(1) as f32;
+    let place = |(i, y)| (i as f32 / steps, y);
+    heights(points).into_iter().enumerate().map(place).collect()
+}
+
+/// All the changes by their time, the last rating lasting until `end`.
+fn time_line(points: &[Seen], end: u64) -> Vec<(f32, f32)> {
+    let Some(first) = points.first() else {
+        return Vec::new();
+    };
+    let whole = end.saturating_sub(first.at).max(1) as f32;
+    let mut line: Vec<_> = points
+        .iter()
+        .zip(heights(points))
+        .map(|(p, y)| ((p.at.saturating_sub(first.at) as f32 / whole).min(1.), y))
+        .collect();
+    let last = line[line.len() - 1];
+    if last.0 < 1. {
+        line.push((1., last.1));
+    }
+    line
+}
+
+/// A line through `points` (0–1 both ways, from the bottom left), a fading
+/// wash under it and a dot at its end.
+fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            const DOT: f32 = 2.5;
+            // Room for the line's width and the dot.
+            let inset = px(DOT + 0.5);
+            let (width, height) = (
+                bounds.size.width - inset * 2.,
+                bounds.size.height - inset * 2.,
+            );
+            let place = |&(x, y): &(f32, f32)| {
+                point(
+                    bounds.left() + inset + width * x,
+                    bounds.bottom() - inset - height * y,
+                )
+            };
+            let line: Vec<_> = points.iter().map(place).collect();
+            let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
+                return;
+            };
+            let mut wash = PathBuilder::fill();
+            wash.move_to(point(first.x, bounds.bottom()));
+            let mut stroke = PathBuilder::stroke(px(1.75));
+            stroke.move_to(first);
+            for (i, &p) in line.iter().enumerate() {
+                wash.line_to(p);
+                if i > 0 {
+                    stroke.line_to(p);
+                }
+            }
+            wash.line_to(point(last.x, bounds.bottom()));
+            wash.close();
+            if let Ok(path) = wash.build() {
+                let fade = linear_gradient(
+                    180.,
+                    linear_color_stop(color.opacity(0.28), 0.),
+                    linear_color_stop(color.opacity(0.), 1.),
+                );
+                window.paint_path(path, fade);
+            }
+            if let Ok(path) = stroke.build() {
+                window.paint_path(path, color);
+            }
+            let dot = Bounds::centered_at(last, size(px(DOT * 2.), px(DOT * 2.)));
+            window.paint_quad(fill(dot, color).corner_radii(px(DOT)));
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Seen, spark_line, time_line};
+
+    fn seen(list: &[(u64, i32)]) -> Vec<Seen> {
+        let point = |&(at, elo): &(u64, i32)| Seen { at, elo, games: 1 };
+        list.iter().map(point).collect()
+    }
+
+    #[test]
+    fn charts_fill_their_frame() {
+        let points = seen(&[(0, 1000), (10, 1100), (40, 1050)]);
+        assert_eq!(spark_line(&points), [(0., 0.), (0.5, 1.), (1., 0.5)]);
+        assert_eq!(
+            time_line(&points, 100),
+            [(0., 0.), (0.1, 1.), (0.4, 0.5), (1., 0.5)]
+        );
+        // A small change does not fill the height.
+        let (_, y) = spark_line(&seen(&[(0, 1000), (1, 1002)]))[1];
+        assert!(y > 0.5 && y < 0.6);
+    }
+
+    #[test]
+    fn charts_of_little_history_are_whole_numbers() {
+        assert_eq!(spark_line(&seen(&[(5, 900)])), [(0., 0.5)]);
+        assert!(time_line(&[], 10).is_empty());
+        // A clock set back since the last answer.
+        let line = time_line(&seen(&[(50, 900), (60, 910)]), 40);
+        assert!(
+            line.iter()
+                .all(|(x, y)| (0. ..=1.).contains(x) && y.is_finite())
+        );
+    }
+}

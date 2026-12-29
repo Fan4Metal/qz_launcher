@@ -20,6 +20,7 @@ use gpui_kit::*;
 use crate::alert_sound::{Sound, Voice};
 use crate::app::QzApp;
 use crate::i18n::LangChoice;
+use crate::qlstats::{ChangeSpan, RatedMode, RatingInterval, RatingList};
 use crate::scheme::Scheme;
 use crate::self_update::{self, Status};
 use crate::settings::{Prefs, Renderer, SettingsPage, WatchInterval};
@@ -37,6 +38,7 @@ impl SettingsPage {
             SettingsPage::Interface => tr!("Interface", "Интерфейс"),
             SettingsPage::Notifications => tr!("Notifications", "Уведомления"),
             SettingsPage::Game => tr!("Game", "Игра"),
+            SettingsPage::Rating => tr!("Rating", "Рейтинг"),
             SettingsPage::Updates => tr!("Updates", "Обновления"),
         }
     }
@@ -56,6 +58,10 @@ impl SettingsPage {
                 "Where Quake Zero is and how the launcher starts it.",
                 "Где находится Quake Zero и как лаунчер её запускает."
             ),
+            SettingsPage::Rating => tr!(
+                "Your Elo from qlstats.net, on a card above the game's.",
+                "Ваш Elo с сайта qlstats.net на карточке над карточкой игры."
+            ),
             SettingsPage::Updates => tr!(
                 "New versions of the launcher, from GitHub, and which versions of the game are offered.",
                 "Новые версии лаунчера с GitHub и какие версии игры предлагаются."
@@ -68,6 +74,7 @@ impl SettingsPage {
             SettingsPage::Interface => IconName::Palette,
             SettingsPage::Notifications => IconName::Bell,
             SettingsPage::Game => IconName::Gamepad2,
+            SettingsPage::Rating => IconName::TrendingUp,
             SettingsPage::Updates => IconName::RefreshCw,
         }
     }
@@ -79,6 +86,7 @@ pub struct SettingsView {
     console_size: Entity<SliderState>,
     args: Entity<InputState>,
     demo_args: Entity<InputState>,
+    steam_id: Entity<InputState>,
     /// The category list's focus: the dialog gives the focus to its first
     /// stop, which would otherwise be Reset, pressed by a stray Enter.
     focus: FocusHandle,
@@ -146,6 +154,24 @@ impl SettingsView {
                 weak.update(cx, |app, _| app.set_demo_args(value)).ok();
             }
         });
+        let steam_id = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr!("SteamID64 or profile link", "SteamID64 или ссылка"))
+                .default_value(prefs.elo_account.clone())
+        });
+        let rating = cx.subscribe(&steam_id, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = input.read(cx).value().to_string();
+                let id = crate::qlstats::steam_id(&text);
+                // What is not a SteamID yet is told of and changes nothing.
+                if id.is_some() || text.trim().is_empty() {
+                    this.app
+                        .update(cx, |app, cx| app.set_rating_account(id, cx))
+                        .ok();
+                }
+                cx.notify();
+            }
+        });
         // Redrawn as the app changes (an update check answering).
         let observe = app
             .upgrade()
@@ -156,8 +182,9 @@ impl SettingsView {
             console_size,
             args,
             demo_args,
+            steam_id,
             focus: cx.focus_handle().tab_stop(true),
-            _subscriptions: [font, console, game, demo]
+            _subscriptions: [font, console, game, demo, rating]
                 .into_iter()
                 .chain(observe)
                 .collect(),
@@ -175,7 +202,7 @@ impl SettingsView {
         self.console_size.update(cx, |slider, cx| {
             slider.set_value(theme::DEFAULT_CONSOLE_SIZE as f32, window, cx);
         });
-        for input in [&self.args, &self.demo_args] {
+        for input in [&self.args, &self.demo_args, &self.steam_id] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         cx.notify();
@@ -849,12 +876,12 @@ impl SettingsView {
                     "Реплика из Quake Zero, системный звук или без звука."
                 ),
             )),
-            h_flex().gap_2().child(listen).child(self.alert_choice(
+            h_flex().gap_2().child(listen).child(self.choice(
                 "watch-sound",
                 sound,
                 &Sound::ALL,
                 Sound::label,
-                |app, s| app.prefs.watch_sound = s,
+                |app, s, _| app.prefs.watch_sound = s,
             )),
         )];
         if sound.clip().is_some() {
@@ -868,9 +895,13 @@ impl SettingsView {
                         "Если в игре нет записи, прозвучит системный сигнал."
                     ),
                 )),
-                self.alert_choice("watch-voice", voice, &Voice::ALL, Voice::label, |app, v| {
-                    app.prefs.watch_voice = v
-                }),
+                self.choice(
+                    "watch-voice",
+                    voice,
+                    &Voice::ALL,
+                    Voice::label,
+                    |app, v, _| app.prefs.watch_voice = v,
+                ),
             ));
         }
         rows.push(row(
@@ -880,12 +911,12 @@ impl SettingsView {
                 "Applies to all watched servers. Short visits between checks can be missed.",
                 "Для всех отслеживаемых серверов. Короткий визит между проверками можно пропустить."
             ))),
-            self.alert_choice(
+            self.choice(
                 "watch-interval",
                 state.prefs.watch_interval,
                 &WatchInterval::ALL,
                 WatchInterval::label,
-                QzApp::set_watch_interval,
+                |app, interval, _| app.set_watch_interval(interval),
             ),
         ));
         vec![
@@ -905,13 +936,13 @@ impl SettingsView {
         ]
     }
 
-    fn alert_choice<T: Copy + Eq + 'static>(
+    fn choice<T: Copy + Eq + 'static>(
         &self,
         id: &'static str,
         current: T,
         choices: &'static [T],
         label: fn(T) -> &'static str,
-        set: fn(&mut QzApp, T),
+        set: fn(&mut QzApp, T, &mut Context<QzApp>),
     ) -> impl IntoElement + use<T> {
         let app = self.app.clone();
         Button::new(id)
@@ -928,13 +959,236 @@ impl SettingsView {
                             .checked(current == choice)
                             .on_click(move |_, _, cx| {
                                 app.update(cx, |app, cx| {
-                                    set(app, choice);
+                                    set(app, choice, cx);
                                     app.prefs.save();
                                     cx.notify();
                                 })
                                 .ok();
                             }),
                     )
+                })
+            })
+    }
+
+    fn rating_page(&self, palette: &Palette, state: &QzApp, cx: &App) -> Vec<Div> {
+        let prefs = &state.prefs;
+        let app = self.app.clone();
+        let show = Switch::new("elo")
+            .checked(prefs.elo)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_rating_shown(*on, cx)).ok();
+            });
+        let mut page = vec![section(
+            palette,
+            "QLStats",
+            vec![row(
+                palette,
+                tr!("Show my rating", "Показывать мой рейтинг"),
+                Some(hint(
+                    palette,
+                    tr!(
+                        "Your SteamID is sent to qlstats.net to ask for it. Off, the site is never asked",
+                        "Для запроса на qlstats.net отправляется ваш SteamID. Если выключено, запросов к сайту нет"
+                    ),
+                )),
+                show,
+            )],
+        )];
+        if !prefs.elo {
+            return page;
+        }
+
+        const MODES: [Option<RatedMode>; 8] = [
+            None,
+            Some(RatedMode::Ca),
+            Some(RatedMode::Duel),
+            Some(RatedMode::Ffa),
+            Some(RatedMode::Tdm),
+            Some(RatedMode::Ctf),
+            Some(RatedMode::Ft),
+            Some(RatedMode::Ad),
+        ];
+        let modes = self.choice(
+            "elo-mode",
+            prefs.elo_mode,
+            &MODES,
+            crate::rating::mode_label,
+            |app, mode, _| app.prefs.elo_mode = mode,
+        );
+        const LISTS: [RatingList; 2] = [RatingList::A, RatingList::B];
+        let lists = segmented(
+            palette,
+            LISTS
+                .iter()
+                .map(|&list| Segment {
+                    id: SharedString::from(format!("elo-list-{list:?}")),
+                    label: format!("{list:?}"),
+                    icon: None,
+                    on: list == prefs.elo_list,
+                })
+                .collect(),
+            {
+                let app = self.app.clone();
+                move |i, _, cx| {
+                    app.update(cx, |app, cx| app.set_rating_list(LISTS[i], cx))
+                        .ok();
+                }
+            },
+        );
+        page.push(section(
+            palette,
+            tr!("Card", "Карточка"),
+            vec![
+                row(
+                    palette,
+                    tr!("Mode", "Режим"),
+                    Some(hint(
+                        palette,
+                        tr!(
+                            "Also chosen on the card; a click on the rating shows all modes",
+                            "Выбирается и на карточке; щелчок по рейтингу показывает все режимы"
+                        ),
+                    )),
+                    modes,
+                ),
+                row(
+                    palette,
+                    tr!("Rating list", "Список рейтинга"),
+                    Some(hint(
+                        palette,
+                        tr!(
+                            "QLStats keeps two, each with its own games. Take the one with more of yours",
+                            "На QLStats их два, у каждого свои игры. Выберите тот, где ваших больше"
+                        ),
+                    )),
+                    lists,
+                ),
+            ],
+        ));
+
+        let typed = self.steam_id.read(cx).value();
+        let wrong = !typed.trim().is_empty() && crate::qlstats::steam_id(&typed).is_none();
+        let account_hint = if wrong {
+            div()
+                .text_xs()
+                .text_color(palette.bad)
+                .child(tr!(
+                    "Not a SteamID64: 17 digits, beginning with 7656119",
+                    "Это не SteamID64: нужны 17 цифр, начиная с 7656119"
+                ))
+                .into_any_element()
+        } else {
+            hint(
+                palette,
+                tr!(
+                    "Empty: the account signed in to Steam, or the last to play Quake Live",
+                    "Пусто — аккаунт, вошедший в Steam, или последний игравший в Quake Live"
+                ),
+            )
+        };
+        page.push(section(
+            palette,
+            tr!("Account", "Аккаунт"),
+            vec![row(
+                palette,
+                "SteamID",
+                Some(account_hint),
+                h_flex()
+                    .gap_2()
+                    .child(div().w(sc(210.)).child(Input::new(&self.steam_id).small()))
+                    .child(self.account_menu(state)),
+            )],
+        ));
+
+        page.push(section(
+            palette,
+            tr!("Update", "Обновление"),
+            vec![row(
+                palette,
+                tr!("How often", "Как часто"),
+                Some(hint(
+                    palette,
+                    tr!(
+                        "Also after a game started from the launcher, unless by hand only",
+                        "А также после игры, запущенной из лаунчера, если выбрано не «Только вручную»"
+                    ),
+                )),
+                self.choice(
+                    "elo-interval",
+                    prefs.elo_interval,
+                    &RatingInterval::ALL,
+                    RatingInterval::label,
+                    QzApp::set_rating_interval,
+                ),
+            )],
+        ));
+
+        let app = self.app.clone();
+        let history = Switch::new("elo-history")
+            .checked(prefs.elo_history)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_rating_history(*on, cx))
+                    .ok();
+            });
+        let mut rows = vec![row(
+            palette,
+            tr!("Keep the history", "Вести историю"),
+            Some(hint(
+                palette,
+                tr!(
+                    "The chart and the change of the rating, counted from the first answer. Kept on this computer",
+                    "График и изменение рейтинга, начиная с первого ответа сайта. Хранится на этом компьютере"
+                ),
+            )),
+            history,
+        )];
+        if prefs.elo_history {
+            rows.push(row(
+                palette,
+                tr!("Show the change over", "Показывать изменение за"),
+                None,
+                self.choice(
+                    "elo-change",
+                    prefs.elo_change,
+                    &ChangeSpan::ALL,
+                    ChangeSpan::label,
+                    |app, span, _| app.prefs.elo_change = span,
+                ),
+            ));
+        }
+        page.push(section(palette, tr!("History", "История"), rows));
+        page
+    }
+
+    /// The accounts of Steam on this computer beside the SteamID's field.
+    fn account_menu(&self, state: &QzApp) -> impl IntoElement + use<> {
+        let chosen = state.prefs.elo_account.clone();
+        let accounts = state.rating.accounts.clone();
+        let (app, input) = (self.app.clone(), self.steam_id.clone());
+        Button::new("elo-accounts")
+            .outline()
+            .small()
+            .icon(IconName::Users)
+            .dropdown_caret(true)
+            .tooltip(tr!(
+                "Accounts of Steam on this computer",
+                "Аккаунты Steam на этом компьютере"
+            ))
+            .dropdown_menu(move |menu, _, _| {
+                let item = |label: String, id: String| {
+                    let (app, input) = (app.clone(), input.clone());
+                    PopupMenuItem::new(label).checked(id == chosen).on_click(
+                        move |_, window, cx| {
+                            input.update(cx, |input, cx| input.set_value(id.clone(), window, cx));
+                            let id = crate::qlstats::steam_id(&id);
+                            app.update(cx, |app, cx| app.set_rating_account(id, cx))
+                                .ok();
+                        },
+                    )
+                };
+                let auto = item(tr!("Automatic", "Автоматически").into(), String::new());
+                accounts.iter().fold(menu.item(auto), |menu, id| {
+                    menu.item(item(id.to_string(), id.to_string()))
                 })
             })
     }
@@ -1324,6 +1578,7 @@ impl Render for SettingsView {
             SettingsPage::Interface => self.interface_page(&palette, state, cx),
             SettingsPage::Notifications => self.notification_page(&palette, state),
             SettingsPage::Game => self.game_page(&palette, state),
+            SettingsPage::Rating => self.rating_page(&palette, state, cx),
             SettingsPage::Updates => self.updates_page(&palette, state),
         };
         let sidebar = self.sidebar(&palette, page, cx);

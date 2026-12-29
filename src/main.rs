@@ -30,6 +30,8 @@ mod import;
 mod licenses;
 mod my_servers;
 mod player_menu;
+mod qlstats;
+mod rating;
 mod rcon;
 mod releases;
 mod scheme;

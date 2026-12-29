@@ -85,15 +85,19 @@ pub enum Msg {
     NotShown(Shown),
     /// What became of a server handed to the running game.
     Joined(SocketAddrV4, std::io::Result<Joined>),
+    /// The Steam accounts of this computer, for the choice in Settings.
+    SteamAccounts(Vec<u64>),
+    /// The player's rating, of the request with that number.
+    Rating(u64, crate::rating::Answer),
     /// A demo or a config went to the Recycle Bin, or could not.
     Recycled(Result<(), String>),
 }
 
-/// Whether the servers are asked at start. A test run leaves them alone (a
-/// debug build, or `QZ_LAUNCHER_NO_SCAN` in the environment for a release
-/// one): each start would send queries to hundreds of them for nothing. F5
-/// and the Refresh buttons ask as ever.
-fn scans_servers_by_itself() -> bool {
+/// Whether the servers, and QLStats, are asked without the user's doing. A
+/// test run leaves them alone (a debug build, or `QZ_LAUNCHER_NO_SCAN` in the
+/// environment for a release one): each start would send queries to hundreds
+/// of them for nothing. F5 and the Refresh buttons ask as ever.
+pub(crate) fn scans_servers_by_itself() -> bool {
     !cfg!(debug_assertions) && std::env::var_os("QZ_LAUNCHER_NO_SCAN").is_none()
 }
 
@@ -168,6 +172,9 @@ pub struct QzApp {
 
     /// The player's own servers with their RCON consoles.
     pub console: crate::console::Consoles,
+
+    /// The player's rating on QLStats.
+    pub rating: crate::rating::Ratings,
 
     // Updates.
     pub releases: Vec<Release>,
@@ -446,6 +453,7 @@ impl QzApp {
             folder_scroll,
             favorites,
             console,
+            rating: Default::default(),
             releases,
             releases_state: Load::Idle,
             selected_release,
@@ -512,6 +520,7 @@ impl QzApp {
         {
             app.check_launcher_update();
         }
+        app.start_rating(cx);
         app
     }
 
@@ -656,7 +665,10 @@ impl QzApp {
                 Msg::GameExited(own_options) => {
                     self.demo_games -= usize::from(own_options);
                     self.scan_files();
+                    self.rating_after_game(cx);
                 }
+                Msg::SteamAccounts(accounts) => self.rating.accounts = accounts,
+                Msg::Rating(request, answer) => self.take_rating(request, answer, cx),
                 Msg::QuakeLive(found) => self.take_quake_live(found),
                 Msg::NotShown(shown) => self.take_not_shown(shown, cx),
                 Msg::Joined(server, result) => self.take_joined(server, result, cx),
@@ -1062,7 +1074,8 @@ impl QzApp {
         cx.notify();
     }
 
-    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.list_steam_accounts();
         let weak = cx.entity().downgrade();
         let view = cx.new(|cx| SettingsView::new(weak, &self.prefs, window, cx));
         // One surface without the dialog's title and margins: the view draws
@@ -1112,6 +1125,7 @@ impl QzApp {
         self.prefs.experimental = defaults.experimental;
         self.set_check_game_updates(defaults.check_game_updates, cx);
         self.prefs.check_updates = defaults.check_updates;
+        self.reset_rating(cx);
         self.prefs.save();
         cx.notify();
     }
@@ -1601,6 +1615,7 @@ impl QzApp {
                     )
                     .children(self.render_side_consoles(palette, cx)),
             )
+            .children(self.render_rating_card(palette, cx))
             .child(self.render_game_card(palette, cx))
     }
 

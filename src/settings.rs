@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::LangChoice;
+use crate::qlstats::{ChangeSpan, RatedMode, RatingInterval, RatingList};
 use crate::scheme::Scheme;
 use crate::servers::SortKey;
 use crate::theme::{Look, ThemePref};
@@ -95,14 +96,16 @@ pub enum SettingsPage {
     Interface,
     Notifications,
     Game,
+    Rating,
     Updates,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 4] = [
+    pub const ALL: [SettingsPage; 5] = [
         SettingsPage::Interface,
         SettingsPage::Notifications,
         SettingsPage::Game,
+        SettingsPage::Rating,
         SettingsPage::Updates,
     ];
 }
@@ -390,6 +393,18 @@ pub struct Prefs {
     pub check_updates: bool,
     /// Unix seconds of the last check that got an answer.
     pub last_update_check: u64,
+    /// Show the player's rating on qlstats.net (`rating.rs`), which sends
+    /// the SteamID there; off until the user turns it on.
+    pub elo: bool,
+    /// The SteamID64 chosen or typed in; empty: the account of Steam.
+    pub elo_account: String,
+    /// The mode on the card; `None`: the one played most.
+    pub elo_mode: Option<RatedMode>,
+    pub elo_list: RatingList,
+    pub elo_interval: RatingInterval,
+    /// Keep the changes of the rating and show them.
+    pub elo_history: bool,
+    pub elo_change: ChangeSpan,
 }
 
 impl Default for Prefs {
@@ -446,6 +461,13 @@ impl Default for Prefs {
             window: None,
             check_updates: false,
             last_update_check: 0,
+            elo: false,
+            elo_account: String::new(),
+            elo_mode: None,
+            elo_list: RatingList::default(),
+            elo_interval: RatingInterval::default(),
+            elo_history: true,
+            elo_change: ChangeSpan::default(),
         }
     }
 }
