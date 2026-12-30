@@ -42,8 +42,8 @@ use crate::steam;
 use crate::theme::{self, Palette, ThemePref, sc};
 use crate::update::{Job, Progress};
 use crate::{
-    About, ClearConsole, GoConfigs, GoDemos, GoMatches, GoServers, GoUpdates, OpenSettings,
-    Refresh, SaveConfig, ToggleComment,
+    About, ClearConsole, FindCommand, GoConfigs, GoDemos, GoMatches, GoServers, GoUpdates,
+    OpenSettings, Refresh, SaveConfig, ToggleComment,
 };
 
 /// A result of background work.
@@ -2177,6 +2177,16 @@ impl Render for QzApp {
                         this.open_notes_find(window, cx);
                         cx.stop_propagation();
                     }
+                }))
+            })
+            .when(self.prefs.page == Page::Configs && !setup, |root| {
+                root.capture_action(cx.listener(|this, _: &Search, _, cx| {
+                    if this.find_in_config(cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &FindCommand, window, cx| {
+                    this.open_command_finder(window, cx);
                 }))
             })
             .when(self.notes_find.is_some(), |root| {

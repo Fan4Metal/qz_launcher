@@ -5,6 +5,7 @@
 //! under the pointer, all from [`crate::cvars`].
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -321,7 +322,7 @@ fn in_comment(text: &str, offset: usize) -> bool {
 }
 
 /// The Markdown of a name: its help, then its default, range and flags.
-fn describe(entry: &cvars::Entry) -> String {
+pub fn describe(entry: &cvars::Entry) -> String {
     let mut text = String::new();
     if entry.is_described() {
         text.push_str(&entry.markdown());
@@ -612,6 +613,72 @@ pub fn toggle_comment(text: &str, range: Range<usize>) -> (Range<usize>, String)
     (start..end, new.join("\n"))
 }
 
+/// The lines (from 0) that set or run each of the game's names, those inside
+/// quotes too; a name only mentioned, as in a chat text, does not count.
+pub fn lines_by_name(text: &str) -> HashMap<&'static str, Vec<usize>> {
+    let mut names: HashMap<&'static str, Vec<usize>> = HashMap::new();
+    let (mut line, mut at) = (0, 0);
+    for word in scan(text).0 {
+        line += text[at..word.range.start].matches('\n').count();
+        at = word.range.start;
+        if word.index > 1
+            || word.index == 1 && !cvars::TAKES_VARIABLE.contains(&word.command.as_str())
+        {
+            continue;
+        }
+        if let Some(entry) = cvars::find(&text[word.range]) {
+            let lines = names.entry(entry.name).or_default();
+            if lines.last() != Some(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    names
+}
+
+/// A line to put into a config: `text` at the byte `at`, then `select`.
+#[derive(Debug, PartialEq)]
+pub struct Insertion {
+    pub at: usize,
+    pub text: String,
+    pub select: Range<usize>,
+}
+
+/// A line with `entry` for the config `text`, under the line of `caret`, or
+/// in it when it is blank. A variable gets its default, and that is what is
+/// selected; a `+command` is only of use on a key, so it gets a `bind` whose
+/// key is.
+pub fn insertion(text: &str, caret: usize, entry: &cvars::Entry) -> Insertion {
+    let name = entry.name.replace('#', "1");
+    let (before, chosen, after) = match entry.kind {
+        Kind::Var => {
+            let set = if entry.archived() { "seta" } else { "set" };
+            let value = entry.default.replace('"', "");
+            (format!("{set} {name} \""), value, "\"".to_owned())
+        }
+        Kind::Cmd if name.starts_with('+') => {
+            ("bind ".to_owned(), "KEY".to_owned(), format!(" \"{name}\""))
+        }
+        Kind::Cmd => (name, String::new(), String::new()),
+    };
+    let start = text[..caret].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[caret..].find('\n').map_or(text.len(), |i| caret + i);
+    let blank = text[start..end].trim().is_empty();
+    let lead = if blank { "" } else { "\n" };
+    // The last line of a file that ended with a line break still does.
+    let tail = if blank && end == text.len() && start > 0 {
+        "\n"
+    } else {
+        ""
+    };
+    let from = end + lead.len() + before.len();
+    Insertion {
+        at: end,
+        select: from..from + chosen.len(),
+        text: format!("{lead}{before}{chosen}{after}{tail}"),
+    }
+}
+
 /// The editor's state, with the config language, completion and help;
 /// `configs` are offered after `exec`.
 pub fn new(window: &mut Window, cx: &mut App, configs: ConfigNames) -> Entity<EditorState> {
@@ -675,6 +742,50 @@ mod tests {
         assert!(count("/* a */ cg_fo") > 0);
         assert!(count("/* a */ ") > 0);
         assert!(count("// a\ncg_fo") > 0);
+    }
+
+    #[test]
+    fn finds_the_lines_of_names() {
+        let text = "seta cg_fov \"100\"\n// cg_fov 90\nbind x \"cg_fov 30; +zoom\"\n\n\
+                    say cg_fov\nCG_FOV 110; cg_fov 120\n";
+        let lines = lines_by_name(text);
+        assert_eq!(lines["cg_fov"], [0, 2, 5]);
+        assert_eq!(lines["bind"], [2]);
+        assert_eq!(lines["+zoom"], [2]);
+        assert_eq!(lines["seta"], [0]);
+    }
+
+    #[test]
+    fn adds_a_line_for_a_name() {
+        let add = |text: &str, caret: usize, name: &str| {
+            let new = insertion(text, caret, cvars::find(name).unwrap());
+            let mut out = text.to_owned();
+            out.insert_str(new.at, &new.text);
+            (out.clone(), out[new.select].to_owned())
+        };
+        let fov = "seta cg_fov \"100\"";
+        let chosen = "100".to_owned();
+        assert_eq!(add("", 0, "cg_fov"), (fov.to_owned(), chosen.clone()));
+        // Under the caret's line, or in it when it is blank.
+        assert_eq!(
+            add("a\nb", 0, "cg_fov"),
+            (format!("a\n{fov}\nb"), chosen.clone())
+        );
+        assert_eq!(
+            add("a\n\nb", 2, "cg_fov"),
+            (format!("a\n{fov}\nb"), chosen.clone())
+        );
+        // At the end of a file, with a line break there or without.
+        assert_eq!(
+            add("a\n", 2, "cg_fov"),
+            (format!("a\n{fov}\n"), chosen.clone())
+        );
+        assert_eq!(add("a", 1, "cg_fov"), (format!("a\n{fov}"), chosen));
+        assert_eq!(
+            add("", 0, "+attack"),
+            ("bind KEY \"+attack\"".to_owned(), "KEY".to_owned())
+        );
+        assert_eq!(add("", 0, "vid_restart").0, "vid_restart");
     }
 
     fn runs(text: &str) -> Vec<(&str, Tok)> {

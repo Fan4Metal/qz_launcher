@@ -12,6 +12,7 @@ mod a2s;
 mod about;
 mod alert_sound;
 mod app;
+mod command_finder;
 mod config_editor;
 mod config_history;
 mod console;
@@ -85,6 +86,7 @@ actions!(
         GoMatches,
         SaveConfig,
         ToggleComment,
+        FindCommand,
         ClearConsole,
         SaveConsoleLog,
         CopyConsole
@@ -95,6 +97,7 @@ actions!(
 pub const CONTEXT: &str = "QzLauncher";
 pub const SERVERS_CONTEXT: &str = "QzServers";
 pub const UPDATES_CONTEXT: &str = "QzUpdates";
+pub const CONFIGS_CONTEXT: &str = "QzConfigs";
 /// An RCON console's output, where Ctrl+C copies the selection.
 pub const CONSOLE_CONTEXT: &str = "QzConsole";
 pub const FULL_CONSOLE_CONTEXT: &str = "QzFullConsole";
@@ -106,6 +109,7 @@ fn page_keys(page: settings::Page) -> KeyContext {
     match page {
         settings::Page::Servers => keys.add(SERVERS_CONTEXT),
         settings::Page::Updates => keys.add(UPDATES_CONTEXT),
+        settings::Page::Configs => keys.add(CONFIGS_CONTEXT),
         _ => {}
     }
     keys
@@ -131,6 +135,12 @@ fn launcher_keys() -> Vec<KeyBinding> {
             gpui_kit::component::input::Search,
             Some(UPDATES_CONTEXT),
         ),
+        KeyBinding::new(
+            "ctrl-f",
+            gpui_kit::component::input::Search,
+            Some(CONFIGS_CONTEXT),
+        ),
+        KeyBinding::new("ctrl-shift-f", FindCommand, Some(CONFIGS_CONTEXT)),
         KeyBinding::new(
             "escape",
             gpui_kit::component::input::Escape,
@@ -319,13 +329,13 @@ mod tests {
     }
 
     #[test]
-    fn find_is_bound_on_servers_and_updates_with_or_without_console_focus() {
+    fn find_is_bound_on_the_pages_with_a_search_with_or_without_console_focus() {
         let keymap = Keymap::new(launcher_keys());
         let find = [Keystroke::parse("ctrl-f").unwrap()];
         let bound =
             |contexts: &[KeyContext]| !keymap.bindings_for_input(&find, contexts).0.is_empty();
         for page in Page::ALL {
-            let searched = matches!(page, Page::Servers | Page::Updates);
+            let searched = matches!(page, Page::Servers | Page::Updates | Page::Configs);
             assert_eq!(bound(&[page_keys(page)]), searched);
         }
         for child in ["Input", CONSOLE_CONTEXT, FULL_CONSOLE_CONTEXT] {

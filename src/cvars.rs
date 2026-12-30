@@ -30,6 +30,8 @@ pub struct Entry {
     flags: &'static str,
     /// With line breaks and the colour marks.
     help: String,
+    /// The help in lower case without the marks, for [`search`].
+    searched: String,
 }
 
 static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
@@ -43,14 +45,18 @@ static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
                 "c" => Kind::Cmd,
                 _ => return None,
             };
+            let (name, default, min, max, flags) =
+                (f.next()?, f.next()?, f.next()?, f.next()?, f.next()?);
+            let help = unescape(f.next().unwrap_or(""));
             Some(Entry {
                 kind,
-                name: f.next()?,
-                default: f.next()?,
-                min: f.next()?,
-                max: f.next()?,
-                flags: f.next()?,
-                help: unescape(f.next().unwrap_or("")),
+                name,
+                default,
+                min,
+                max,
+                flags,
+                searched: plain(&help).to_lowercase(),
+                help,
             })
         })
         .collect();
@@ -125,6 +131,38 @@ pub fn matching(prefix: &str, kinds: &[Kind]) -> Vec<&'static Entry> {
     }
     starts.extend(contains);
     starts
+}
+
+/// The entries that have every word of `query` in the name or the help: the
+/// name itself first, then names that start with the query, then those with
+/// the words in the name, each group in alphabetical order. All of them for
+/// an empty query.
+pub fn search(query: &str) -> Vec<&'static Entry> {
+    let query = query.trim().to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut found: Vec<(u8, &Entry)> = all()
+        .iter()
+        .filter_map(|e| {
+            let name = e.name.to_ascii_lowercase();
+            let rank = if name == query {
+                0
+            } else if name.starts_with(&query) {
+                1
+            } else if words.iter().all(|w| name.contains(w)) {
+                2
+            } else if words
+                .iter()
+                .all(|w| name.contains(w) || e.searched.contains(w))
+            {
+                3
+            } else {
+                return None;
+            };
+            Some((rank, e))
+        })
+        .collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, e)| e).collect()
 }
 
 /// The key names `bind` takes (Quake 3's, which Quake Zero keeps).
@@ -235,6 +273,17 @@ impl Entry {
     }
     pub fn read_only(&self) -> bool {
         self.flags.contains('r')
+    }
+
+    /// Whether a config can set it or run it: not a variable the game only
+    /// shows, or takes from its command line.
+    pub fn can_be_set(&self) -> bool {
+        !self.read_only() && !self.flags.contains('i')
+    }
+
+    /// The first line of the help, without the marks.
+    pub fn summary(&self) -> String {
+        capitalise(plain(self.help.lines().next().unwrap_or("")).trim())
     }
 
     /// The help as Markdown, for the editor's hover and completion popups:
@@ -366,6 +415,34 @@ mod tests {
                 .iter()
                 .any(|e| e.name == "bind")
         );
+    }
+
+    #[test]
+    fn searches_names_then_help() {
+        assert_eq!(search("").len(), all().len());
+        assert_eq!(search(" CG_FOV ")[0].name, "cg_fov");
+        // Words in any order, in the name before the help.
+        let found = search("gun draw");
+        let at = |name: &str| found.iter().position(|e| e.name == name);
+        assert!(at("cg_drawGun").is_some());
+        let named = |e: &&Entry| {
+            let name = e.name.to_lowercase();
+            name.contains("gun") && name.contains("draw")
+        };
+        assert!(found.iter().skip_while(|e| named(e)).all(|e| !named(e)));
+        // By the help alone.
+        assert!(search("multithreaded").is_empty());
+        assert!(search("separate thread").iter().any(|e| e.name == "r_smp"));
+        assert!(search("no such thing at all").is_empty());
+    }
+
+    #[test]
+    fn summaries_are_plain_text() {
+        for e in all() {
+            assert!(!e.summary().contains(['\x01', '\x02', '\x03', '\x04', '\n']));
+        }
+        assert!(find("cg_fov").unwrap().can_be_set());
+        assert!(!find("cl_streamerClients").unwrap().can_be_set());
     }
 
     #[test]

@@ -181,6 +181,22 @@ impl QzApp {
         });
     }
 
+    /// Whether the config's text is on the screen.
+    fn shows_config_text(&self) -> bool {
+        self.config_history.is_none() && matches!(&self.config_doc, Some((_, Ok(_))))
+    }
+
+    /// Opens the editor's own search (with replacing, while editing), from
+    /// anywhere on the page.
+    pub fn find_in_config(&mut self, cx: &mut Context<Self>) -> bool {
+        let shown = self.shows_config_text();
+        if shown {
+            self.config_editor
+                .update(cx, |editor, cx| editor.open_search(false, cx));
+        }
+        shown
+    }
+
     /// Leaves editing, the text back as the file has it.
     fn stop_editing_config(&mut self, cx: &mut Context<Self>) {
         if self.config_dirty
@@ -1413,9 +1429,49 @@ impl QzApp {
                                 }),
                         ),
                 )
-                .when_some(role_text, |d, (text, color)| {
-                    d.child(div().text_xs().text_color(color).child(text))
-                })
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .when_some(role_text, |d, (text, color)| {
+                                    d.text_color(color).child(text)
+                                }),
+                        )
+                        .when(self.shows_config_text(), |d| {
+                            d.child(
+                                Button::new("cfg-find")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Search)
+                                    .label(tr!("Find", "Найти"))
+                                    .tooltip(tr!(
+                                        "Find in the text of this config (Ctrl+F)",
+                                        "Поиск по тексту этого конфига (Ctrl+F)"
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.find_in_config(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("cfg-commands")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::BookOpen)
+                                    .label(tr!("Game commands", "Команды игры"))
+                                    .tooltip(tr!(
+                                        "Find a command or a variable of the game and add it here (Ctrl+Shift+F)",
+                                        "Найти команду или переменную игры и добавить её сюда (Ctrl+Shift+F)"
+                                    ))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_command_finder(window, cx);
+                                    })),
+                            )
+                        }),
+                )
                 .when_some(lock_text, |d, text| {
                     d.child(div().text_xs().text_color(palette.warn).child(text))
                 }),
