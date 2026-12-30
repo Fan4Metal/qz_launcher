@@ -1,4 +1,4 @@
-# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 446d135 (GPL-2.0).
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 4dd4622 (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
@@ -84,6 +84,7 @@ v	arch					set by the game: the system and the processor the game was built for
 c	arena					loads an arena script\nusage: arena <name>, for scripts/<name>.sp_arena
 v	armor_tiered	0				tiered armor rules
 c	ban					bans a player from the server (referee)\nusage: ban <player>
+c	benchmark					Run seven scenes, from a duel to a 62-player match with all weapons. The test runs in Vulkan first, then in OpenGL.\nUse benchmark vulkan or benchmark opengl to test a single renderer.\nUse benchmark <map> [map...] [seconds] to tour selected maps or benchmark all [seconds] to tour every map.\nPress Escape or enter benchmark stop to stop the test. Results are saved in baseqz/benchmarks.
 c	bind					binds a key to a command\nusage: bind <key> [command]\nwithout a command it prints what that key is bound to
 c	bindkeylist					prints the name of every key that can be bound
 c	bindlist					prints every key that has a binding
@@ -286,6 +287,7 @@ v	cg_drawPregameMessages	1	0	1		shows what the warmup is waiting for
 v	cg_drawProfileImages	1	0	1	a	shows players' Steam profile pictures where the HUD has them; 0 also leaves the chat and the console without pictures
 v	cg_drawRewards	1	0	1	a	shows medals
 v	cg_drawRewardsRowSize	1	1	9	a	medals shown side by side; past that, one medal with its count
+v	cg_drawScoreGap	0	0	2	a	In FFA and Duel, show the gap to first place or your lead over second place.\n    0 = Off\n    1 = Next to your score\n    2 = Next to the FPS counter
 v	cg_drawSnapshot	0	0	2	a	shows the number of the current snapshot
 v	cg_drawSpecMessages	1	0	1		shows the spectator messages
 v	cg_drawSprites	1	0	1	a	sprites over players: chat balloon, medals and markers
@@ -328,7 +330,7 @@ v	cg_forceTeamWeaponColor	0	0	1	a	teammates' weapons take the teammate model's c
 v	cg_fov	100	10	130	a	field of view, in degrees
 v	cg_fovAspect	1	0	1	a	adjusts the horizontal field of view on screens wider than 16:9\n    0 = original Quake Live behavior (stretched image)\n    1 = horizontal FOV based on the actual screen aspect ratio
 v	cg_freecam	0	0	1		a free camera in demos, flown with the movement keys and the mouse
-v	cg_freezeTotals	0	0	1	a	1 shows the total score and thaws of each team on the Freeze Tag scoreboard
+v	cg_freezeTotals	0	0	2	a	Team totals on the Freeze Tag scoreboard.\n    0 = Off\n    1 = Score and thaws\n    2 = Damage and thaws
 v	cg_fullbright	0	0	1	a	1 uses the fullbright skin on enemy players
 v	cg_gametype	0			r	set by the game: the game type of the server
 v	cg_gibBounceFactor	0.6			a	how much the gib spheres bounce, 0 to 1
@@ -415,11 +417,13 @@ v	cg_playVoiceChats	0			c	plays the sound of voice chats
 v	cg_poiMaxWidth	32.0	16	32	a	largest size of the flag and powerup markers
 v	cg_poiMinWidth	16.0	2	16	a	smallest size of the flag and powerup markers
 v	cg_powerupPOIs	2	0	2	a	markers over the powerups; 0 turns them off
+v	cg_predictHitBeep	0	0	1	a	Play cg_hitBeep when the client predicts a Lightning Gun or Railgun hit, before the server confirms it.
 v	cg_predictItems	1			ua	picks items up at once on your screen, before the server confirms it
 v	cg_predictLocalRailshots	1			a	draws your own rail shots at once, before the server confirms them
 v	cg_preferredStartingWeapons				a	weapons to hold when you spawn, in order: the first one you have is selected, by short name (rl rg lg...) or number
 v	cg_projectileNudge	0			c	milliseconds projectiles are drawn ahead to make up for your ping
 v	cg_raceBeep	7	0	15	a	race: sound at each checkpoint, one of the cg_killBeep sounds
+v	cg_railCenter	0	0	1	a	With cg_drawGun 0, choose where your Railgun beam starts.\n    0 = Right side\n    1 = Center of the screen
 v	cg_railImpactScale	1	0	2	a	size of the ripple and mark where a rail hits a wall, 0 to 2; 1 = normal, 0 = hidden (the sound stays)
 v	cg_railStyle	1	1	2	a	rail trail\n    1 = Beam\n    2 = Spiral
 v	cg_railTrailTime	400	0	2000	a	milliseconds rail trails last
@@ -441,6 +445,7 @@ v	cg_showmiss	0				prints prediction misses
 v	cg_showVoiceText	0			c	prints the text of voice chats
 v	cg_simpleItems	0	0	1	a	draws items as flat icons
 v	cg_simpleItemsBob	2	0	2	a	how simple items bob
+v	cg_simpleItemsBrightness	1	0.25	2	a	Set the brightness of 2D item icons from 0.25 to 2. Use 1 for the original brightness.
 v	cg_simpleItemsHeightOffset	8	0	18	a	height of simple items over the floor
 v	cg_simpleItemsRadius	15	8	24	a	size of simple items
 v	cg_skipItems	0	0	1	a	hides the items lying on the map; their timers stay
@@ -452,6 +457,7 @@ v	cg_smokeRadius_haste	8	0	16	a	size of the haste smoke; 0 for none
 v	cg_smokeRadius_NG	16	0	16	a	size of nail smoke; 0 for none
 v	cg_smokeRadius_RL	32	0	32	a	size of rocket smoke; 0 for none
 v	cg_smoothDucking	1	0	1	a	eases the camera when crouching and standing up; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on
+v	cg_smoothPlayers	0	0	1	a	Use the velocity sent by the server to smooth other players' movement between updates. Their on-screen position differs from their actual position by less than 1 unit on average and up to 4 units. / 0: off / 1: on
 v	cg_smoothStep	1	0	1	a	eases the camera when going up steps; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on
 v	cg_spawnPeek	0	0	1		
 v	cg_spawnPeekHeat	0	0	1	a	
@@ -581,6 +587,8 @@ v	cl_avidemo_latch					value cl_avidemo takes once the demo reaches cl_avidem
 v	cl_avidemo_maxtime					demo time, in milliseconds, at which cl_avidemo ends the demo
 v	cl_avidemo_mintime					demo time, in milliseconds, from which cl_avidemo saves
 v	cl_aviMotionJpeg	1			a	captures video as motion JPEG
+v	cl_benchmark	0			r	
+v	cl_benchmarkLabel				r	
 v	cl_checkUpdates	1			a	1 asks at startup whether a newer stable version is out and says so in the main menu; 0 never asks
 v	cl_cmdPerFrame	0	0	1	a	commands sent above 250 fps or with no fps limit\n    0 = 4 ms each, like Quake Live at 250 fps\n    1 = One movement command per frame (1 ms at 1000 FPS). Quake Zero servers only
 v	cl_conXOffset	0				moves the console text right, in pixels
@@ -643,10 +651,11 @@ v	cl_skipIntro	0	0	1	a	1 skips the intro when the game starts; 0 (default) shows
 v	cl_smoothClock	1			a	keeps the game clock smoothly synchronized with the server, without 1-2 ms jumps (0 = original clock)
 v	cl_steamId	0			a	the Steam account the game gives the servers; 0 takes the one Steam is signed in with
 v	cl_steamOverlay	0			al	1 loads the Steam overlay (Shift+Tab) when the game was not started by Steam; 0 (default) never; applies on restart
-v	cl_streamerClients	0			r	programs currently reading cl_streamerMode live data
-v	cl_streamerMode	0			a	streamer mode: live match data for OBS at http://127.0.0.1:cl_streamerPort/events, and the last seconds kept for replay
-v	cl_streamerPort	27970	1	65535	a	local port used by cl_streamerMode to serve live data
-v	cl_streamerRate	10	1	60	a	number of times per second cl_streamerMode sends live data
+v	cl_streamerClients	0			r	programs currently showing the overlays of cl_streamerMode; -1 when another program is using the port
+v	cl_streamerMode	0			a	Enable OBS overlays and keep the last few seconds of gameplay for instant replays.\nOpen http://127.0.0.1:27970 in your browser and drag the overlays into OBS.
+v	cl_streamerPort	27970	1	65535	a	local port used by cl_streamerMode
+v	cl_streamerRate	10	1	60	a	number of times per second cl_streamerMode updates the overlays
+v	cl_streamerSession				r	matches, wins, draws, frags, deaths and damage since the game was opened, for cl_streamerMode
 v	cl_timedemoLog				a	file timedemo writes its frame times to
 v	cl_timeNudge	0	-20	0	a	shifts the view in time, in milliseconds: negative is closer to the server's present
 v	cl_timeout	40				seconds without server packets before disconnecting
@@ -751,6 +760,9 @@ c	crash					crashes on purpose, to test the handler
 c	crosshair_apply					applies a crosshair code (usage: crosshair_apply [code]; defaults to clipboard)
 c	crosshair_code					prints and copies your crosshair code to the clipboard
 c	crosshair_copy					copies the followed player's crosshair on supported servers or demos
+c	crosshair_load					Load a saved crosshair by name. Omit the name to list saved crosshairs.\nusage: crosshair_load [name]
+c	crosshair_next					Switch to the next saved crosshair.
+c	crosshair_save					Save the current crosshair under a name.\nusage: crosshair_save <name>
 c	cvar_add					adds a number to a cvar, staying within its range\nUsage: cvar_add <cvar> <number>
 c	cvar_mul					multiplies a cvar by a number, staying within its range\nUsage: cvar_mul <cvar> <number>
 c	cvar_restart					resets all cvars to their default values\nUser-created cvars are removed.
@@ -1290,7 +1302,7 @@ v	qz_ingame	0			s	set by the server: how many players are in the game, not spect
 v	r_allowExtensions	1			al	Use all of the OpenGL extensions your card is capable of.
 v	r_allowSoftwareGL	0			l	lets the game run on a driver that draws without a card
 v	r_ambientScale	10	1	100		ambient light on models
-v	r_anaglyphMode	0				Enable rendering of anaglyph images. Valid options for 3D glasses types:\n 0: Disabled\n 1: Red-cyan\n 2: Red-blue\n 3: Red-green\n 4: Green-magenta
+v	r_anaglyphMode	0			a	Enable rendering of anaglyph images. Valid options for 3D glasses types:\n 0: Disabled\n 1: Red-cyan\n 2: Red-blue\n 3: Red-green\n 4: Green-magenta
 v	r_arb_seamless_cube_map					
 v	r_arb_vertex_array_object					
 v	r_aspectRatio	0			al	shape of the screen the video mode gives, for the menus\n    0 = 4:3\n    1 = 16:9\n    2 = 16:10\n    3 = 5:4
@@ -1363,6 +1375,7 @@ v	r_drawSkyFloor	1			a	draws the cloud layer under the sky too
 v	r_drawSun	0			a	Draw sun shader in skies.
 v	r_drawSunRays					
 v	r_drawworld	1			c	draws the world
+v	r_dxgiPresent	1			al	Choose how Vulkan presents frames on Windows.\n    0 = Use the graphics driver.\n    1 = Use Windows on Intel graphics and on NVIDIA GPUs when the display is connected to another GPU.\n    2 = Always use Windows.
 v	r_dynamicLight	1	0	2	a	Enables dynamic lighting.
 v	r_enableBloom	1			al	bloom: light spilling around bright spots
 v	r_enableColorCorrect	1			al	colour correction: gamma, overbright and contrast done on the picture, also in a window
@@ -1411,6 +1424,7 @@ v	r_gl_reserved	0			r	set by the game: reserved by retail; always 0
 v	r_gl_vendor	None			r	set by the game: who made the graphics card
 v	r_glossType					
 v	r_greyscale	0				takes the colour out of the picture: 0 is colour, 1 grey
+v	r_hdIcons	0			al	Generate higher-resolution weapon, item, and medal icons from your Quake Live files. Requires vid_restart.
 v	r_hdr	0			al	high dynamic range rendering
 v	r_ignore					
 v	r_ignoreDstAlpha					
@@ -1422,7 +1436,8 @@ v	r_imageUpsampleType
 v	r_inGameVideo	0			a	plays videos inside maps
 v	r_intensity	1			al	brightness factor of textures
 v	r_latencyReport				r	
-v	r_latencyStats	0				Show the latency the driver measures (NVIDIA Reflex) at the top of the screen.
+v	r_latencyStats	0			a	Show the latency the driver measures (NVIDIA Reflex) at the top of the screen.
+v	r_lateTurn	0				Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged.
 v	r_lightmap	0				shows only the lightmaps
 v	r_lockpvs	0			c	freezes the visible set where you stand
 v	r_lodbias	-2				model detail: lower is more detailed
@@ -1494,7 +1509,7 @@ v	r_showtris	0			c	draws the outlines of triangles
 v	r_simpleMipMaps	1			al	Whether or not to use a simple mipmapping algorithm or a more correct one:\n 0: off (proper linear filter)\n 1: on (for slower machines)
 v	r_singleShader	0			cl	Debugging tool that only uses the default shader for all rendering.
 v	r_skipBackEnd	0			c	Skips loading rendering backend.
-v	r_smp	0			al	multithreaded rendering: the previous frame is drawn on its own thread while the next one is prepared. Adds one frame of latency. Requires vid_restart.
+v	r_smp	1			al	Render on a separate thread while the game prepares the next frame. The game times the start of each frame to minimize added latency. Requires vid_restart.
 v	r_specularMapping					specular maps
 v	r_speeds	0			c	prints renderer counts each frame
 v	r_ssao					screen space ambient occlusion
@@ -1508,6 +1523,7 @@ v	r_swapInterval	0			a	waits for vertical sync
 v	r_teleporterFlash	1			a	flashes the screen while teleporting; 0 leaves it black
 v	r_texturebits	0			l	texture colour depth: 0 for the default, 16 or 32
 v	r_textureMode	GL_LINEAR_MIPMAP_LINEAR			a	texture filtering\n    GL_NEAREST_MIPMAP_NEAREST = None\n    GL_LINEAR_MIPMAP_NEAREST = Bilinear\n    GL_LINEAR_MIPMAP_LINEAR = Trilinear
+v	r_textureSharpness	0			a	Sharpen distant textures. 0 matches Quake Live. Higher values can cause more shimmering as you move.
 v	r_toneMap					tone mapping
 v	r_uifullscreen	0				set by the game: 1 while the menus own the whole screen
 v	r_vbo	0			la	Use Vertex Buffer Objects to cache static map geometry, may improve FPS on modern GPUs, increases hunk memory usage by 15-30MB (map-dependent).
@@ -1520,7 +1536,7 @@ v	r_windowedWidth	1600			al	window width for r_windowedMode -1
 v	r_znear	1			c	Viewport distance from view origin (how close objects can be to the player before they're clipped out of the scene).
 v	r_zproj	64				Projected viewport frustum.
 c	ragequit					leaves the server there and then
-v	rate	25000	8000	25000	ua	most bytes per second the server may send you
+v	rate	50000	8000	50000	ua	most bytes per second the server may send you
 c	rcon					runs a command on the server as its administrator\nusage: rcon <command>\nthe password comes from rconpassword, and retail takes rcon over ZeroMQ
 v	rconAddress					server rcon commands are sent to when you are not on one
 v	rconPassword					password for remote console commands
@@ -1531,7 +1547,7 @@ c	reload_access					reads the access file again and applies it to everyone playi
 c	reload_arenas					rereads the arena definitions
 c	reload_factories					rereads scripts/factories.txt
 c	reload_mappool					rereads the map pool files
-c	replay					saves the last cl_replaySeconds of play as a video, while connected to a server with cl_streamerMode on
+c	replay					saves the last cl_replaySeconds of play as a video, while connected to a server with cl_streamerMode on\nIt also plays on your stream if the Instant Replay overlay is in OBS
 c	reset					resets a cvar to its default value\nUsage: reset <cvar>
 c	rewind					jumps back in the demo, 10 seconds unless told\nusage: rewind [seconds]
 v	roundlimit	10			s	rounds that win the match
@@ -1540,16 +1556,16 @@ c	s					lists the cvars and commands whose name or help contain a text\nSame as 
 v	s_ambient	1			al	the sounds the map makes by itself, like machinery and wind
 v	s_announcerVolume	1	0	2	a	volume of the announcer
 v	s_asyncLoad	1			a	sounds are decoded on the workers while the map loads
+v	s_damageSoundVolume	1	0	2	a	Adjust the volume of cg_damageSound.
 v	s_device				a	Audio output device name. Leave empty to use the system default. Use /s_deviceList to list available devices.
 c	s_deviceList					List available audio output devices for /s_device.
 v	s_doppler	0			a	moving sounds change their pitch
+v	s_hitBeepVolume	1	0	2	a	Adjust the volume of cg_hitBeep.
 v	s_hrtf	0	0	1	a	3D sound for headphones of any kind; turn it off for speakers, and turn off a headset's virtual surround while it's on
 c	s_info					prints the sound device's format and buffer
 v	s_initsound	1				turns sound on
 v	s_killBeepVolume	1	0	4	a	volume of cg_killBeep
 c	s_list					prints the loaded sounds
-v	s_mixahead	0.140			a	seconds of sound mixed ahead
-v	s_mixPreStep	0.02			a	extra sound mixed ahead each frame, in seconds
 v	s_musicvolume	0.5	0	2	a	volume of the music
 v	s_muteBackground	1			a	the game goes quiet at once while another window is in front or it is minimized
 v	s_muted	0			r	set by the game: 1 while the game is quiet
@@ -1558,7 +1574,6 @@ v	s_pvs	0	0	1	a	only plays the sounds of what you could see from where you stand
 v	s_sdlBits	16			a	sound sample bits
 v	s_sdlChannels	2			a	sound channels
 v	s_sdlDevSamps	0			a	size of the sound device's buffer, in samples; 0 for the default
-v	s_sdlMixSamps	0			a	size of the mixing buffer, in samples; 0 for the default
 v	s_sdlSpeed	0			a	sound sample rate; 0 for the default
 v	s_show	0			c	prints the sounds that play
 c	s_stop					stops every sound that is playing
