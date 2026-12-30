@@ -5454,7 +5454,7 @@ dependencies = [
 
 [[package]]
 name = "qz_launcher"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
