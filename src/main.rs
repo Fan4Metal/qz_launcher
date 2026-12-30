@@ -20,6 +20,7 @@ mod editor;
 mod failure;
 mod files;
 mod files_pages;
+mod find_bar;
 mod flags;
 mod friends;
 mod game;
@@ -35,6 +36,7 @@ mod match_stats_page;
 mod matches;
 mod matches_page;
 mod my_servers;
+mod notes_find;
 mod player_menu;
 mod qlstats;
 mod rating;
@@ -91,6 +93,7 @@ actions!(
 /// The key context of the app's view.
 pub const CONTEXT: &str = "QzLauncher";
 pub const SERVERS_CONTEXT: &str = "QzServers";
+pub const UPDATES_CONTEXT: &str = "QzUpdates";
 /// An RCON console's output, where Ctrl+C copies the selection.
 pub const CONSOLE_CONTEXT: &str = "QzConsole";
 pub const FULL_CONSOLE_CONTEXT: &str = "QzFullConsole";
@@ -99,8 +102,10 @@ pub const FULL_CONSOLE_CONTEXT: &str = "QzFullConsole";
 fn page_keys(page: settings::Page) -> KeyContext {
     let mut keys = KeyContext::default();
     keys.add(CONTEXT);
-    if page == settings::Page::Servers {
-        keys.add(SERVERS_CONTEXT);
+    match page {
+        settings::Page::Servers => keys.add(SERVERS_CONTEXT),
+        settings::Page::Updates => keys.add(UPDATES_CONTEXT),
+        _ => {}
     }
     keys
 }
@@ -121,9 +126,19 @@ fn launcher_keys() -> Vec<KeyBinding> {
             Some(SERVERS_CONTEXT),
         ),
         KeyBinding::new(
+            "ctrl-f",
+            gpui_kit::component::input::Search,
+            Some(UPDATES_CONTEXT),
+        ),
+        KeyBinding::new(
             "escape",
             gpui_kit::component::input::Escape,
             Some(FULL_CONSOLE_CONTEXT),
+        ),
+        KeyBinding::new(
+            "escape",
+            gpui_kit::component::input::Escape,
+            Some(UPDATES_CONTEXT),
         ),
         // The editor has no key of its own for its completion menu.
         KeyBinding::new(
@@ -302,13 +317,14 @@ mod tests {
     }
 
     #[test]
-    fn find_is_bound_only_on_servers_with_or_without_console_focus() {
+    fn find_is_bound_on_servers_and_updates_with_or_without_console_focus() {
         let keymap = Keymap::new(launcher_keys());
         let find = [Keystroke::parse("ctrl-f").unwrap()];
         let bound =
             |contexts: &[KeyContext]| !keymap.bindings_for_input(&find, contexts).0.is_empty();
         for page in Page::ALL {
-            assert_eq!(bound(&[page_keys(page)]), page == Page::Servers);
+            let searched = matches!(page, Page::Servers | Page::Updates);
+            assert_eq!(bound(&[page_keys(page)]), searched);
         }
         for child in ["Input", CONSOLE_CONTEXT, FULL_CONSOLE_CONTEXT] {
             assert!(bound(&[

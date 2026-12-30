@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{EditorState, InputEvent, InputState, Search};
+use gpui_kit::component::input::{EditorState, Escape, InputEvent, InputState, Search};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, WindowExt, h_flex, v_flex};
@@ -146,7 +146,7 @@ pub struct QzApp {
     title: String,
     /// The window's own focus, so that its keys work before anything is
     /// clicked; taken in the first frame.
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     focus_first: bool,
 
     // Servers.
@@ -192,6 +192,8 @@ pub struct QzApp {
     pub selected_release: Option<String>,
     pub notes: HashMap<(String, Lang), Result<String, String>>,
     pub notes_loading: HashSet<(String, Lang)>,
+    pub notes_view: Option<crate::notes_find::NotesView>,
+    pub notes_find: Option<crate::notes_find::NotesFind>,
     pub update: Option<UpdateTask>,
     /// Why the last job in the game's folder failed, shown on the Updates
     /// page until closed or repeated.
@@ -479,6 +481,8 @@ impl QzApp {
             selected_release,
             notes: HashMap::new(),
             notes_loading: HashSet::new(),
+            notes_view: None,
+            notes_find: None,
             demo_games: 0,
             update: None,
             update_failed: None,
@@ -625,6 +629,7 @@ impl QzApp {
                     let key = (tag, lang);
                     if result.is_ok() || !self.notes.contains_key(&key) {
                         self.notes.insert(key, result);
+                        self.search_releases();
                     }
                 }
                 Msg::Update(progress) => self.take_progress(progress, cx),
@@ -1100,6 +1105,7 @@ impl QzApp {
         if let Some(tag) = self.selected_release.clone() {
             self.load_notes(&tag);
         }
+        self.notes_language_changed();
         cx.refresh_windows();
         cx.notify();
     }
@@ -2043,6 +2049,9 @@ impl Render for QzApp {
         if std::mem::take(&mut self.focus_first) {
             window.focus(&self.focus, cx);
         }
+        if self.notes_find.is_some() && self.prefs.page != Page::Updates {
+            self.close_notes_find(window, cx);
+        }
         // A downloaded launcher update closes the window, but not under a
         // game update, which would be cut off.
         if self.update.is_none()
@@ -2090,6 +2099,20 @@ impl Render for QzApp {
                             input.select_all(window, cx);
                         });
                     }
+                    cx.stop_propagation();
+                }))
+            })
+            .when(self.prefs.page == Page::Updates && !setup, |root| {
+                root.capture_action(cx.listener(|this, _: &Search, window, cx| {
+                    if !window.has_active_dialog(cx) {
+                        this.open_notes_find(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
+            .when(self.notes_find.is_some(), |root| {
+                root.capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                    this.close_notes_find(window, cx);
                     cx.stop_propagation();
                 }))
             })

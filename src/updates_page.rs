@@ -11,7 +11,7 @@ use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{Icon, Sizable, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Selectable, Sizable, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -829,9 +829,14 @@ impl QzApp {
                         .font_weight(FontWeight::MEDIUM)
                         .child(text)
                 };
+                let dimmed = self
+                    .notes_find
+                    .as_ref()
+                    .is_some_and(|find| find.is_without(&r.tag));
                 h_flex()
                     .id(SharedString::from(format!("rel-{}", r.tag)))
                     .relative()
+                    .when(dimmed, |d| d.opacity(0.45))
                     .h(sc(44.))
                     .px_3()
                     .gap_2()
@@ -1031,21 +1036,26 @@ impl QzApp {
         let restorable = self.restorable().filter(|_| installed);
         let page = release.page();
 
+        let state = match &notes {
+            Some(Ok(text)) => Some(self.notes_state(&key, text, cx)),
+            _ => {
+                self.drop_notes_state();
+                None
+            }
+        };
+        let find = self.render_notes_find(palette, cx);
         let body: AnyElement = match notes {
-            Some(Ok(text)) => div()
+            Some(Ok(_)) => div()
                 .flex_1()
                 .min_h_0()
                 .px_5()
                 .pb_4()
-                .child(
-                    TextView::markdown(
-                        SharedString::from(format!("notes-{}-{:?}", release.tag, lang)),
-                        text,
-                    )
-                    .scrollable(true)
-                    .selectable(true)
-                    .size_full(),
-                )
+                .children(state.map(|state| {
+                    TextView::new(&state)
+                        .scrollable(true)
+                        .selectable(true)
+                        .size_full()
+                }))
                 .into_any_element(),
             Some(Err(e)) => div()
                 .px_5()
@@ -1134,6 +1144,19 @@ impl QzApp {
                                 }))
                         }))
                         .child(
+                            Button::new("find-in-notes")
+                                .ghost()
+                                .icon(IconName::Search)
+                                .selected(find.is_some())
+                                .tooltip(tr!(
+                                    "Find in the notes (Ctrl+F)",
+                                    "Поиск в заметках (Ctrl+F)"
+                                ))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_notes_find(window, cx)
+                                })),
+                        )
+                        .child(
                             Button::new("open-release")
                                 .ghost()
                                 .icon(IconName::ExternalLink)
@@ -1148,6 +1171,7 @@ impl QzApp {
                 "Версии до 4.0 назывались ioquakelive и устроены иначе: лаунчер ставит 4.0 и новее"
             )))
         })
+        .children(find.map(|find| h_flex().px_5().pb_3().justify_end().child(find)))
         .child(div().mx_5().mb_3().h(px(1.)).bg(palette.stroke))
         .child(body)
     }

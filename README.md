@@ -191,7 +191,7 @@ Turn on **Settings** → **Rating** → **Show my rating** to see your Elo from 
 | `Ctrl+/` | Comment out the lines in the config editor, or back |
 | `Ctrl+,` | Settings |
 | `Ctrl+L` | Clear the RCON console |
-| `Ctrl+F` | Focus server search and select the query. In the large RCON console, search the log |
+| `Ctrl+F` | Focus server search and select the query. In the large RCON console, search the log; on the **Updates** page, the release notes (`Enter` next match, `Shift+Enter` previous, `Esc` closes). Releases whose notes have no match are dimmed in the list |
 | `↑`, `↓`, `Tab`, `Esc` | In the console's command line: earlier commands or the suggestions, put a suggestion in, hide them |
 | `F1` | About |
 | Double-click a server | Connect |

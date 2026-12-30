@@ -74,6 +74,11 @@ impl Release {
         self.assets.iter().find(|a| a.name == name)
     }
 
+    /// Whether the notes in `lang` are in a file of their own, not the body.
+    pub fn has_notes_file(&self, lang: Lang) -> bool {
+        self.notes_asset(lang).is_some()
+    }
+
     /// The notes from the body: its English part when there is one (after
     /// `### English`), else the whole body.
     pub fn body_notes(&self) -> String {

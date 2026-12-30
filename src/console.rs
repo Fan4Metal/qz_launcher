@@ -35,6 +35,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Msg, QzApp, ServerTab};
+use crate::find_bar::find_bar;
 use crate::my_servers::{self, MyServer};
 use crate::rcon::commands::{self, Completion};
 use crate::rcon::orders::Order;
@@ -845,7 +846,6 @@ impl QzApp {
             .find(|m| Some(m.config.addr) == self.selected_server)?;
         let lines = &mine.session.console;
         bar.matches.sync(lines);
-        let (index, total) = bar.matches.counter();
         if bar.reveal
             && let Some(hit) = bar.matches.current()
         {
@@ -881,77 +881,21 @@ impl QzApp {
                 }
             });
         }
-        let searching = !bar.input.read(cx).value().is_empty();
         Some(
-            h_flex()
-                .id("console-find-popup")
-                .absolute()
-                .top_1p5()
-                .right_4()
-                .w(sc(300.))
-                .p_1p5()
-                .gap_0p5()
-                .rounded(px(7.))
-                .bg(cx.theme().popover)
-                .border_1()
-                .border_color(cx.theme().border)
-                .shadow_lg()
-                .occlude()
-                .capture_action(cx.listener(|this, action: &Enter, window, cx| {
-                    this.step_find(action.shift, window, cx);
-                    cx.stop_propagation();
-                }))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&bar.input).small().cleanable(true)),
-                )
-                .when(searching, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .px_1()
-                            .text_xs()
-                            .text_color(if total == 0 {
-                                palette.bad
-                            } else {
-                                palette.ink2
-                            })
-                            .child(format!("{index}/{total}")),
-                    )
-                })
-                .child(
-                    Button::new("find-prev")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::ChevronUp)
-                        .tooltip(tr!("Previous (Shift+Enter)", "Предыдущее (Shift+Enter)"))
-                        .disabled(total == 0)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.step_find(true, window, cx)),
-                        ),
-                )
-                .child(
-                    Button::new("find-next")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::ChevronDown)
-                        .tooltip(tr!("Next (Enter)", "Следующее (Enter)"))
-                        .disabled(total == 0)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.step_find(false, window, cx)),
-                        ),
-                )
-                .child(
-                    Button::new("find-close")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::X)
-                        .tooltip(tr!("Close search (Esc)", "Закрыть поиск (Esc)"))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_find(cx))),
-                )
-                .into_any_element(),
+            find_bar(
+                "console-find-popup",
+                &bar.input,
+                bar.matches.counter(),
+                Self::step_find,
+                |this, _, cx| this.close_find(cx),
+                palette,
+                cx,
+            )
+            .absolute()
+            .top_1p5()
+            .right_4()
+            .shadow_lg()
+            .into_any_element(),
         )
     }
 
