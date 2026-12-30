@@ -113,10 +113,24 @@ pub fn hide() {
     post(WM_HIDE);
 }
 
-/// Brings the window back from the tray, if it is there.
+/// Brings the window to the front, from the tray or the taskbar.
 pub fn show() {
-    if IN_TRAY.load(Relaxed) {
-        post(WM_SHOW);
+    post(WM_SHOW);
+}
+
+/// Whether the window is minimized and will be maximized when it is back:
+/// GPUI tells a minimized window from a maximized one, but not this.
+pub fn returns_maximized() -> bool {
+    let window = WINDOW.load(Relaxed) as HWND;
+    let mut placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        !window.is_null()
+            && IsIconic(window) != 0
+            && GetWindowPlacement(window, &mut placement) != 0
+            && placement.flags & WPF_RESTORETOMAXIMIZED != 0
     }
 }
 

@@ -2059,7 +2059,7 @@ fn may_close(weak: &WeakEntity<QzApp>, window: &mut Window, cx: &mut App) -> boo
 /// The window's place, for the next start.
 fn placement(window: &Window) -> Placement {
     let (bounds, maximized) = match window.window_bounds() {
-        WindowBounds::Windowed(b) => (b, false),
+        WindowBounds::Windowed(b) => (b, crate::tray::returns_maximized()),
         WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
     };
     Placement {

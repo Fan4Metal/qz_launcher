@@ -395,6 +395,8 @@ impl QzApp {
             dialog
                 .title(tr!("Game commands", "Команды игры"))
                 .width(sc(WIDTH))
+                // Enter is the view's: it may have nothing to do.
+                .on_ok(|_, _, _| false)
                 .child(view.clone())
         });
         input.update(cx, |input, cx| input.focus(window, cx));
