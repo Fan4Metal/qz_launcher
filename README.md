@@ -38,7 +38,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 ## Installation
 
-The installer `QZ_Launcher_<version>_Setup.exe` needs no administrator rights and installs into `%LOCALAPPDATA%\Programs\QZ Launcher`. The portable archive `QZ_Launcher_<version>_portable.zip` holds the program and an empty `qz_launcher.json`: with that file next to the exe, the settings are kept in it instead of the user profile.
+The installer `QZ_Launcher_<version>_Setup.exe` needs no administrator rights and installs into `%LOCALAPPDATA%\Programs\QZ Launcher`. The portable archive `QZ_Launcher_<version>_portable.zip` holds the program and an empty `qz_launcher.json`: with that file next to the exe, the settings are kept in it instead of the user profile. Starting the launcher again while it runs shows the window already open; the installed and the portable copy can run side by side.
 
 The installer offers the task "Check for launcher updates at start (once a day)"; it is checked at the first installation, and later installations take its state from the launcher's settings.
 

@@ -28,6 +28,7 @@ mod geo;
 mod history;
 mod icon;
 mod import;
+mod instance;
 mod licenses;
 mod match_stats;
 mod match_stats_page;
@@ -225,6 +226,9 @@ fn main() {
             return;
         }
         _ => {}
+    }
+    if instance::runs_already() {
+        return;
     }
 
     let prefs = settings::Prefs::load();
