@@ -1079,6 +1079,8 @@ impl QzApp {
 
         card.child(
             h_flex()
+                .relative()
+                .flex_wrap()
                 .p_5()
                 .pb_3()
                 .gap_3()
@@ -1086,6 +1088,7 @@ impl QzApp {
                 .justify_between()
                 .child(
                     v_flex()
+                        .max_w_full()
                         .gap_1()
                         .child(
                             div()
@@ -1112,6 +1115,8 @@ impl QzApp {
                 )
                 .child(
                     h_flex()
+                        .max_w_full()
+                        .flex_wrap()
                         .gap_2()
                         .when(can_install, |d| {
                             d.child(
@@ -1163,7 +1168,16 @@ impl QzApp {
                                 .tooltip(tr!("Open on GitHub", "Открыть на GitHub"))
                                 .on_click(move |_, _, cx| cx.open_url(&page)),
                         ),
-                ),
+                )
+                // In the free room under the buttons: the notes stay in
+                // place, and no match is hidden under the box.
+                .children(find.map(|find| {
+                    find.absolute()
+                        .right_5()
+                        .bottom(px(3.))
+                        .max_w(relative(0.9))
+                        .shadow_md()
+                })),
         )
         .when(!release.installable(), |d| {
             d.child(div().px_5().pb_2().text_xs().text_color(palette.ink3).child(tr!(
@@ -1171,7 +1185,6 @@ impl QzApp {
                 "Версии до 4.0 назывались ioquakelive и устроены иначе: лаунчер ставит 4.0 и новее"
             )))
         })
-        .children(find.map(|find| h_flex().px_5().pb_3().justify_end().child(find)))
         .child(div().mx_5().mb_3().h(px(1.)).bg(palette.stroke))
         .child(body)
     }
