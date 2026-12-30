@@ -705,7 +705,6 @@ fn render_history(record: &Record, mode: RatedMode, palette: &Palette) -> Div {
             format!("минимум {low} ({low_at}) · максимум {high} ({high_at})")
         ))
     });
-    let end = now();
     frame
         .child(
             h_flex()
@@ -720,7 +719,7 @@ fn render_history(record: &Record, mode: RatedMode, palette: &Palette) -> Div {
                 .children(extremes),
         )
         .child(
-            chart(time_line(points, end), palette.mode(mode.mode()))
+            chart(change_line(points), palette.mode(mode.mode()))
                 .w_full()
                 .h(sc(120.)),
         )
@@ -728,7 +727,7 @@ fn render_history(record: &Record, mode: RatedMode, palette: &Palette) -> Div {
             h_flex()
                 .justify_between()
                 .child(small(date(points[0].at)))
-                .child(small(date(end))),
+                .child(small(date(points[points.len() - 1].at))),
         )
 }
 
@@ -819,30 +818,18 @@ fn heights(points: &[Seen]) -> Vec<f32> {
     elo().map(|e| 0.5 + (e as f32 - middle) / range).collect()
 }
 
-/// The last changes, evenly spaced.
+/// The last changes, for the small charts.
 fn spark_line(points: &[Seen]) -> Vec<(f32, f32)> {
-    let points = &points[points.len().saturating_sub(SPARK_POINTS)..];
+    change_line(&points[points.len().saturating_sub(SPARK_POINTS)..])
+}
+
+/// The changes evenly spaced, not by their time: the rating moves only with
+/// the games, and those come in bursts. By time an evening of them is a cliff,
+/// and the days between look like a slow change that never was.
+fn change_line(points: &[Seen]) -> Vec<(f32, f32)> {
     let steps = points.len().saturating_sub(1).max(1) as f32;
     let place = |(i, y)| (i as f32 / steps, y);
     heights(points).into_iter().enumerate().map(place).collect()
-}
-
-/// All the changes by their time, the last rating lasting until `end`.
-fn time_line(points: &[Seen], end: u64) -> Vec<(f32, f32)> {
-    let Some(first) = points.first() else {
-        return Vec::new();
-    };
-    let whole = end.saturating_sub(first.at).max(1) as f32;
-    let mut line: Vec<_> = points
-        .iter()
-        .zip(heights(points))
-        .map(|(p, y)| ((p.at.saturating_sub(first.at) as f32 / whole).min(1.), y))
-        .collect();
-    let last = line[line.len() - 1];
-    if last.0 < 1. {
-        line.push((1., last.1));
-    }
-    line
 }
 
 /// A line through `points` (0–1 both ways, from the bottom left), a fading
@@ -899,7 +886,7 @@ pub(crate) fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Seen, place_between, spark_line, time_line};
+    use super::{SPARK_POINTS, Seen, change_line, place_between, spark_line};
 
     fn seen(list: &[(u64, i32)]) -> Vec<Seen> {
         let point = |&(at, elo): &(u64, i32)| Seen { at, elo, games: 1 };
@@ -908,12 +895,10 @@ mod tests {
 
     #[test]
     fn charts_fill_their_frame() {
-        let points = seen(&[(0, 1000), (10, 1100), (40, 1050)]);
-        assert_eq!(spark_line(&points), [(0., 0.), (0.5, 1.), (1., 0.5)]);
-        assert_eq!(
-            time_line(&points, 100),
-            [(0., 0.), (0.1, 1.), (0.4, 0.5), (1., 0.5)]
-        );
+        // The time between the changes does not count.
+        let points = seen(&[(0, 1000), (10, 1100), (4000, 1050)]);
+        assert_eq!(change_line(&points), [(0., 0.), (0.5, 1.), (1., 0.5)]);
+        assert_eq!(spark_line(&points), change_line(&points));
         // A small change does not fill the height.
         let (_, y) = spark_line(&seen(&[(0, 1000), (1, 1002)]))[1];
         assert!(y > 0.5 && y < 0.6);
@@ -930,12 +915,14 @@ mod tests {
     #[test]
     fn charts_of_little_history_are_whole_numbers() {
         assert_eq!(spark_line(&seen(&[(5, 900)])), [(0., 0.5)]);
-        assert!(time_line(&[], 10).is_empty());
-        // A clock set back since the last answer.
-        let line = time_line(&seen(&[(50, 900), (60, 910)]), 40);
-        assert!(
-            line.iter()
-                .all(|(x, y)| (0. ..=1.).contains(x) && y.is_finite())
-        );
+        assert!(change_line(&[]).is_empty());
+    }
+
+    #[test]
+    fn only_the_small_chart_drops_old_changes() {
+        let list: Vec<_> = (0..100).map(|i| (i, 1000 + i as i32)).collect();
+        let points = seen(&list);
+        assert_eq!(spark_line(&points).len(), SPARK_POINTS);
+        assert_eq!(change_line(&points).len(), 100);
     }
 }
