@@ -177,7 +177,7 @@ Turn on **Settings** → **Rating** → **Show my rating** to see your Elo from 
 - **Rating list**: QLStats keeps two, A and B, each with its own games. Take the one with more of yours.
 - **SteamID**: found by itself, from the running Steam or from the folder of Quake Live. If it is not found, or you want another account, enter the SteamID64 or the address of a profile with it (`steamcommunity.com/profiles/…`).
 - **How often**: every 15 or 30 minutes, 1 or 3 hours, once a day or by hand only. Unless by hand only, the rating is also asked for after a game started from the launcher.
-- **History**: the site does not give it, so the launcher keeps its own from the first answer on. It shows how the rating has changed since the last time, or in 24 hours, 7 or 30 days. It can be turned off.
+- **History**: the site does not give it, so the launcher keeps its own from the first answer on. It shows how the rating has changed since the last time, or in 24 hours, 7 or 30 days, and the lowest and the highest rating since the history began, with their dates. It can be turned off.
 
 ## Keyboard shortcuts
 

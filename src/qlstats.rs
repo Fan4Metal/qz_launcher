@@ -209,6 +209,32 @@ pub struct Point {
     pub games: u32,
 }
 
+/// The lowest and the highest rating seen, each when it was reached first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Extremes {
+    pub low: Point,
+    pub high: Point,
+}
+
+impl Extremes {
+    fn of(point: Point) -> Self {
+        Self {
+            low: point,
+            high: point,
+        }
+    }
+
+    fn with(mut self, point: Point) -> Self {
+        if point.elo < self.low.elo {
+            self.low = point;
+        }
+        if point.elo > self.high.elo {
+            self.high = point;
+        }
+        self
+    }
+}
+
 /// What is known of an account in one of the lists.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -217,6 +243,8 @@ pub struct Record {
     pub checked: u64,
     pub now: Ratings,
     pub history: BTreeMap<RatedMode, Vec<Point>>,
+    /// The extremes of a history that points have been dropped from.
+    dropped: BTreeMap<RatedMode, Extremes>,
 }
 
 impl Record {
@@ -235,7 +263,12 @@ impl Record {
                         games: rating.games,
                     });
                     let extra = points.len().saturating_sub(HISTORY);
-                    points.drain(..extra);
+                    for point in points.drain(..extra) {
+                        self.dropped
+                            .entry(mode)
+                            .and_modify(|e| *e = e.with(point))
+                            .or_insert(Extremes::of(point));
+                    }
                 }
             }
         }
@@ -244,6 +277,14 @@ impl Record {
 
     pub fn points(&self, mode: RatedMode) -> &[Point] {
         self.history.get(&mode).map_or(&[], Vec::as_slice)
+    }
+
+    /// The lowest and the highest rating since the history began.
+    pub fn extremes(&self, mode: RatedMode) -> Option<Extremes> {
+        let dropped = self.dropped.get(&mode).copied();
+        self.points(mode).iter().fold(dropped, |found, &point| {
+            Some(found.map_or(Extremes::of(point), |e| e.with(point)))
+        })
     }
 
     /// The mode shown: the one chosen, else the one with the most games.
@@ -498,6 +539,36 @@ mod tests {
             record.take(ratings(RatedMode::Ca, 1000, 100 + i), 500, true);
         }
         assert_eq!(record.points(RatedMode::Ca).len(), HISTORY);
+    }
+
+    #[test]
+    fn remembers_the_lowest_and_the_highest() {
+        let mut record = Record::default();
+        assert_eq!(record.extremes(RatedMode::Ca), None);
+        let seen = |r: &Record| {
+            let e = r.extremes(RatedMode::Ca).unwrap();
+            ((e.low.elo, e.low.at), (e.high.elo, e.high.at))
+        };
+        let list = [1500, 1620, 1480, 1620, 1480, 1550];
+        for (i, elo) in (1..).zip(list) {
+            record.take(ratings(RatedMode::Ca, elo, i), i.into(), true);
+        }
+        // Of equals the first.
+        assert_eq!(seen(&record), ((1480, 3), (1620, 2)));
+        // They outlive the points they come from.
+        for i in 0..HISTORY as u32 {
+            record.take(ratings(RatedMode::Ca, 1550, 100 + i), 100, true);
+        }
+        assert!(record.points(RatedMode::Ca).iter().all(|p| p.elo == 1550));
+        assert_eq!(seen(&record), ((1480, 3), (1620, 2)));
+        let text = serde_json::to_string(&record).unwrap();
+        assert_eq!(serde_json::from_str::<Record>(&text).unwrap(), record);
+        // A file from before they were kept.
+        let old = r#"{"history": {"ca": [{"at": 7, "elo": 1500, "games": 1}]}}"#;
+        assert_eq!(
+            seen(&serde_json::from_str(old).unwrap()),
+            ((1500, 7), (1500, 7))
+        );
     }
 
     #[test]

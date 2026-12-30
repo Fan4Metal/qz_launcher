@@ -15,7 +15,9 @@ use gpui_kit::*;
 
 use crate::app::{Msg, QzApp, scans_servers_by_itself};
 use crate::i18n::count;
-use crate::qlstats::{self, Point as Seen, Problem, RatedMode, RatingInterval, RatingList};
+use crate::qlstats::{
+    self, Extremes, Point as Seen, Problem, RatedMode, RatingInterval, RatingList,
+};
 use crate::qlstats::{Record, Store};
 use crate::self_update::now;
 use crate::settings::{Prefs, SettingsPage};
@@ -379,17 +381,31 @@ impl QzApp {
         }
         let color = palette.mode(mode.mode());
         let spark = Some(record.points(mode)).filter(|p| history && p.len() > 1);
-        h_flex()
-            .id("rating-open")
-            .px_1p5()
-            .py_1()
+        let extremes = history.then(|| spread(record, mode)).flatten();
+        if let Some(Extremes { low, high }) = extremes {
+            tip.push_str(&tr!(
+                format!(
+                    "\nHighest: {} ({})\nLowest: {} ({})",
+                    high.elo,
+                    date(high.at),
+                    low.elo,
+                    date(low.at)
+                ),
+                format!(
+                    "\nМаксимум: {} ({})\nМинимум: {} ({})",
+                    high.elo,
+                    date(high.at),
+                    low.elo,
+                    date(low.at)
+                )
+            ));
+        }
+        let scale = extremes
+            .zip(rating)
+            .map(|(e, r)| range_scale(e, r.elo, color, palette));
+        let numbers = h_flex()
             .gap_2()
             .justify_between()
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|d| d.bg(palette.hover))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            .on_click(cx.listener(|this, _, window, cx| this.open_rating(window, cx)))
             .child(
                 v_flex()
                     .min_w_0()
@@ -423,7 +439,19 @@ impl QzApp {
                     .flex_none()
                     .w(sc(58.))
                     .h(sc(32.))
-            }))
+            }));
+        v_flex()
+            .id("rating-open")
+            .px_1p5()
+            .py_1()
+            .gap_1p5()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|d| d.bg(palette.hover))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.open_rating(window, cx)))
+            .child(numbers)
+            .children(scale)
             .into_any_element()
     }
 
@@ -497,6 +525,14 @@ impl Render for RatingView {
             let color = palette.mode(mode.mode());
             let change = history.then(|| record.change(mode, span, now())).flatten();
             let points = record.points(mode);
+            let mut about = games(rating.games);
+            if let Some(e) = history.then(|| spread(record, mode)).flatten() {
+                let (low, high) = (e.low.elo, e.high.elo);
+                about.push_str(&tr!(
+                    format!(" · min {low} · max {high}"),
+                    format!(" · мин {low} · макс {high}")
+                ));
+            }
             h_flex()
                 .id(SharedString::from(format!("rating-{mode:?}")))
                 .h(sc(40.))
@@ -519,9 +555,10 @@ impl Render for RatingView {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_xs()
                                 .text_color(palette.ink3)
-                                .child(games(rating.games)),
+                                .child(about),
                         ),
                 )
                 .when(history, |d| {
@@ -559,10 +596,9 @@ impl Render for RatingView {
         });
         let rows: Vec<_> = rows.collect();
 
-        let big = shown.filter(|_| history).map(|mode| {
-            let points = record.points(mode);
-            render_history(points, mode, &palette)
-        });
+        let big = shown
+            .filter(|_| history)
+            .map(|mode| render_history(record, mode, &palette));
         let ask = self.app.clone();
         v_flex()
             .gap_3()
@@ -640,7 +676,8 @@ impl Render for RatingView {
 }
 
 /// The large chart with its bounds, or why there is none yet.
-fn render_history(points: &[Seen], mode: RatedMode, palette: &Palette) -> Div {
+fn render_history(record: &Record, mode: RatedMode, palette: &Palette) -> Div {
+    let points = record.points(mode);
     let frame = v_flex()
         .p_3()
         .gap_2()
@@ -661,10 +698,14 @@ fn render_history(points: &[Seen], mode: RatedMode, palette: &Palette) -> Div {
             )
         )));
     }
-    let elo = || points.iter().map(|p| p.elo);
-    let (low, high) = (elo().min().unwrap_or(0), elo().max().unwrap_or(0));
+    let extremes = spread(record, mode).map(|Extremes { low, high }| {
+        let (low, low_at, high, high_at) = (low.elo, date(low.at), high.elo, date(high.at));
+        small(tr!(
+            format!("lowest {low} ({low_at}) · highest {high} ({high_at})"),
+            format!("минимум {low} ({low_at}) · максимум {high} ({high_at})")
+        ))
+    });
     let end = now();
-    let date = |at: u64| moment(at).split(' ').next().unwrap_or_default().to_owned();
     frame
         .child(
             h_flex()
@@ -676,10 +717,7 @@ fn render_history(points: &[Seen], mode: RatedMode, palette: &Palette) -> Div {
                         .text_color(palette.ink)
                         .child(mode.mode().label()),
                 )
-                .child(small(tr!(
-                    format!("lowest {low} · highest {high}"),
-                    format!("минимум {low} · максимум {high}")
-                ))),
+                .children(extremes),
         )
         .child(
             chart(time_line(points, end), palette.mode(mode.mode()))
@@ -701,6 +739,52 @@ fn games(n: u32) -> String {
 /// Unix seconds as local date and time.
 fn moment(at: u64) -> String {
     crate::files::local_time(SystemTime::UNIX_EPOCH + Duration::from_secs(at))
+}
+
+fn date(at: u64) -> String {
+    moment(at).split(' ').next().unwrap_or_default().to_owned()
+}
+
+/// The extremes of a mode, once they differ.
+fn spread(record: &Record, mode: RatedMode) -> Option<Extremes> {
+    record.extremes(mode).filter(|e| e.low.elo < e.high.elo)
+}
+
+/// `min 1480 ──●── max 1620`: where `elo` stands between the extremes.
+fn range_scale(extremes: Extremes, elo: i32, color: Hsla, palette: &Palette) -> Div {
+    const DOT: f32 = 6.;
+    let (low, high) = (extremes.low.elo, extremes.high.elo);
+    let place = place_between(low, high, elo);
+    let end = |text: String| div().flex_none().child(text);
+    h_flex()
+        .gap_2()
+        .text_xs()
+        .text_color(palette.ink3)
+        .child(end(tr!(format!("min {low}"), format!("мин {low}"))))
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .h(px(2.))
+                .rounded_full()
+                .bg(palette.stroke)
+                .child(
+                    div()
+                        .absolute()
+                        .left(relative(place))
+                        .top(px(1. - DOT / 2.))
+                        .ml(px(-DOT / 2.))
+                        .size(px(DOT))
+                        .rounded_full()
+                        .bg(color),
+                ),
+        )
+        .child(end(tr!(format!("max {high}"), format!("макс {high}"))))
+}
+
+/// 0 at `low`, 1 at `high`; a rating got with the history off may lie outside.
+fn place_between(low: i32, high: i32, elo: i32) -> f32 {
+    ((elo - low) as f32 / (high - low).max(1) as f32).clamp(0., 1.)
 }
 
 /// `▲ 12` or `▼ 8`; nothing for no change.
@@ -815,7 +899,7 @@ pub(crate) fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Seen, spark_line, time_line};
+    use super::{Seen, place_between, spark_line, time_line};
 
     fn seen(list: &[(u64, i32)]) -> Vec<Seen> {
         let point = |&(at, elo): &(u64, i32)| Seen { at, elo, games: 1 };
@@ -833,6 +917,14 @@ mod tests {
         // A small change does not fill the height.
         let (_, y) = spark_line(&seen(&[(0, 1000), (1, 1002)]))[1];
         assert!(y > 0.5 && y < 0.6);
+    }
+
+    #[test]
+    fn a_rating_stays_on_its_scale() {
+        assert_eq!(place_between(1500, 1600, 1525), 0.25);
+        assert_eq!(place_between(1500, 1600, 1400), 0.);
+        assert_eq!(place_between(1500, 1600, 1700), 1.);
+        assert_eq!(place_between(1500, 1500, 1500), 0.);
     }
 
     #[test]
