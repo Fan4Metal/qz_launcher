@@ -53,6 +53,7 @@ mod setup;
 mod signature;
 mod steam;
 mod theme;
+mod tray;
 mod update;
 mod updates_page;
 mod win;
@@ -288,6 +289,7 @@ fn main() {
             // The window is the app: closing it ends the run.
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
+                    tray::remove();
                     cx.quit();
                 }
             })

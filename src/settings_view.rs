@@ -747,6 +747,22 @@ impl SettingsView {
                         .ok();
                 });
 
+        let (to_tray, only) = (state.prefs.close_to_tray, state.prefs.tray_only);
+        let app = self.app.clone();
+        let close_to_tray =
+            Switch::new("close-to-tray")
+                .checked(to_tray)
+                .on_click(move |on, _, cx| {
+                    app.update(cx, |app, cx| app.set_tray(*on, only, cx)).ok();
+                });
+        let app = self.app.clone();
+        let tray_only = Switch::new("tray-only")
+            .checked(only)
+            .on_click(move |on, _, cx| {
+                app.update(cx, |app, cx| app.set_tray(to_tray, *on, cx))
+                    .ok();
+            });
+
         vec![
             section(
                 palette,
@@ -877,6 +893,36 @@ impl SettingsView {
                             ),
                         )),
                         show_recent,
+                    ),
+                ],
+            ),
+            section(
+                palette,
+                tr!("Tray", "Трей"),
+                vec![
+                    row(
+                        palette,
+                        tr!("Close to the tray", "Сворачивать в трей при закрытии"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "The close button leaves the launcher by the clock, where it goes on watching servers. Exit is in the icon's menu",
+                                "Кнопка закрытия убирает лаунчер в значок у часов, и он продолжает следить за серверами. Выход — в меню значка"
+                            ),
+                        )),
+                        close_to_tray,
+                    ),
+                    row(
+                        palette,
+                        tr!("Only in the tray", "Только в трее"),
+                        Some(hint(
+                            palette,
+                            tr!(
+                                "No button on the taskbar, even while the window is open. Minimized, the window goes to the tray",
+                                "Без кнопки на панели задач, даже когда окно открыто. Свёрнутое окно уходит в трей"
+                            ),
+                        )),
+                        tray_only,
                     ),
                 ],
             ),

@@ -334,71 +334,33 @@ impl QzApp {
             },
         ));
 
-        // The settings are saved as the window closes, its place with them; a
-        // running game update (closing would cut its unpacking off, leaving
-        // the game half replaced) and an edited config are asked about first.
         let weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
-            let placement = placement(window);
-            let (updating, dirty, name) = weak
-                .update(cx, |app, _| {
+            if crate::tray::takes_close() {
+                let placement = placement(window);
+                weak.update(cx, |app, _| {
                     app.prefs.window = Some(placement);
                     app.prefs.save();
-                    // Copying Quake Live's data is safe to cut off: the next
-                    // start begins it again.
-                    let updating = app
-                        .update
-                        .as_ref()
-                        .is_some_and(|t| matches!(t.job, Job::Install { .. }) && !matches!(t.progress, Progress::Data { .. }));
-                    (updating, app.config_dirty, app.config_name())
                 })
-                .unwrap_or_default();
-            let close = move |weak: WeakEntity<QzApp>, window: &mut Window, cx: &mut App| {
-                if dirty {
-                    QzApp::ask_save_config(weak, name.clone(), window, cx, |window, _| {
-                        window.remove_window()
-                    });
-                } else {
-                    window.remove_window();
-                }
-            };
-            if updating {
-                let weak = weak.clone();
-                let close = Rc::new(close);
-                window.open_alert_dialog(cx, move |alert, _, _| {
-                    let (weak, close) = (weak.clone(), close.clone());
-                    alert
-                        .title(tr!("Quake Zero is being updated", "Идёт обновление Quake Zero"))
-                        .description(tr!(
-                            "Closing the launcher stops the update; cut off while it unpacks, it leaves the game half replaced until it is run again.",
-                            "Закрытие лаунчера прервёт обновление; прерванное во время распаковки, оно оставит игру наполовину обновлённой, пока его не запустят снова."
-                        ))
-                        .confirm()
-                        .show_cancel(true)
-                        .ok_text(tr!("Close anyway", "Всё равно закрыть"))
-                        .cancel_text(tr!("Cancel", "Отмена"))
-                        .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                        .on_ok(move |_, window, cx| {
-                            weak.update(cx, |app, _| {
-                                if let Some(task) = &app.update {
-                                    task.cancel
-                                        .store(true, std::sync::atomic::Ordering::Relaxed);
-                                }
-                            })
-                            .ok();
-                            // After this dialog has closed.
-                            let (weak, close) = (weak.clone(), close.clone());
-                            window.defer(cx, move |window, cx| close(weak, window, cx));
-                            true
-                        })
-                });
+                .ok();
+                crate::tray::hide();
                 return false;
             }
-            if dirty {
-                close(weak.clone(), window, cx);
-            }
-            !dirty
+            may_close(&weak, window, cx)
         });
+        let commands = crate::tray::attach(window);
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok(command) = commands.recv().await {
+                let done = this.update_in(cx, |app, window, cx| {
+                    app.tray_command(command, window, cx);
+                });
+                if done.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        crate::tray::set_mode(prefs.close_to_tray, prefs.tray_only);
 
         // The saved folder is checked at once; looking for one on every drive
         // is left to a thread.
@@ -1153,6 +1115,7 @@ impl QzApp {
         self.prefs.demo_args = defaults.demo_args;
         self.prefs.scan_at_start = defaults.scan_at_start;
         self.set_server_tabs(defaults.show_my_servers, defaults.show_recent_servers, cx);
+        self.set_tray(defaults.close_to_tray, defaults.tray_only, cx);
         self.prefs.watch_sound = defaults.watch_sound;
         self.prefs.watch_voice = defaults.watch_voice;
         self.prefs.watch_volume = defaults.watch_volume;
@@ -1205,6 +1168,43 @@ impl QzApp {
         if args != self.prefs.demo_args {
             self.prefs.demo_args = args;
             self.prefs.save();
+        }
+    }
+
+    /// `to_tray`: the close button leaves the launcher in the tray; `only`:
+    /// it has no button on the taskbar.
+    pub fn set_tray(&mut self, to_tray: bool, only: bool, cx: &mut Context<Self>) {
+        self.prefs.close_to_tray = to_tray;
+        self.prefs.tray_only = only;
+        self.prefs.save();
+        crate::tray::set_mode(to_tray, only);
+        cx.notify();
+    }
+
+    fn tray_command(
+        &mut self,
+        command: crate::tray::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            crate::tray::Command::Play => {
+                let told = self.notices.len();
+                self.play(None, cx);
+                // Why it does not start is told in the window.
+                if self.notices.len() > told {
+                    crate::tray::show();
+                }
+            }
+            crate::tray::Command::Exit => {
+                let weak = cx.entity().downgrade();
+                // `may_close` updates the app itself.
+                window.defer(cx, move |window, cx| {
+                    if may_close(&weak, window, cx) {
+                        window.remove_window();
+                    }
+                });
+            }
         }
     }
 
@@ -1985,6 +1985,75 @@ impl QzApp {
             })
             .child(play)
     }
+}
+
+/// Before the window closes: saves the settings, its place with them, and
+/// asks about a running game update (closing would cut its unpacking off,
+/// leaving the game half replaced) and an edited config. False when asked:
+/// the answer then closes it.
+fn may_close(weak: &WeakEntity<QzApp>, window: &mut Window, cx: &mut App) -> bool {
+    let placement = placement(window);
+    let (updating, dirty, name) = weak
+        .update(cx, |app, _| {
+            app.prefs.window = Some(placement);
+            app.prefs.save();
+            // Copying Quake Live's data is safe to cut off: the next
+            // start begins it again.
+            let updating = app.update.as_ref().is_some_and(|t| {
+                matches!(t.job, Job::Install { .. }) && !matches!(t.progress, Progress::Data { .. })
+            });
+            (updating, app.config_dirty, app.config_name())
+        })
+        .unwrap_or_default();
+    if updating || dirty {
+        // Where the question can be seen.
+        crate::tray::show();
+    }
+    let close = move |weak: WeakEntity<QzApp>, window: &mut Window, cx: &mut App| {
+        if dirty {
+            QzApp::ask_save_config(weak, name.clone(), window, cx, |window, _| {
+                window.remove_window()
+            });
+        } else {
+            window.remove_window();
+        }
+    };
+    if updating {
+        let weak = weak.clone();
+        let close = Rc::new(close);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (weak, close) = (weak.clone(), close.clone());
+            alert
+                .title(tr!("Quake Zero is being updated", "Идёт обновление Quake Zero"))
+                .description(tr!(
+                    "Closing the launcher stops the update; cut off while it unpacks, it leaves the game half replaced until it is run again.",
+                    "Закрытие лаунчера прервёт обновление; прерванное во время распаковки, оно оставит игру наполовину обновлённой, пока его не запустят снова."
+                ))
+                .confirm()
+                .show_cancel(true)
+                .ok_text(tr!("Close anyway", "Всё равно закрыть"))
+                .cancel_text(tr!("Cancel", "Отмена"))
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    weak.update(cx, |app, _| {
+                        if let Some(task) = &app.update {
+                            task.cancel
+                                .store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    })
+                    .ok();
+                    // After this dialog has closed.
+                    let (weak, close) = (weak.clone(), close.clone());
+                    window.defer(cx, move |window, cx| close(weak, window, cx));
+                    true
+                })
+        });
+        return false;
+    }
+    if dirty {
+        close(weak.clone(), window, cx);
+    }
+    !dirty
 }
 
 /// The window's place, for the next start.

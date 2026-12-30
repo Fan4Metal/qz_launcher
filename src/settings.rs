@@ -348,6 +348,10 @@ pub struct Prefs {
     pub demo_renderer: Option<Renderer>,
     /// Extra command line for demos, after the game's.
     pub demo_args: String,
+    /// The close button leaves the launcher in the tray (`tray.rs`).
+    pub close_to_tray: bool,
+    /// No button on the taskbar, only the icon in the tray.
+    pub tray_only: bool,
     pub page: Page,
     /// The category the Settings window shows.
     pub settings_page: SettingsPage,
@@ -442,6 +446,8 @@ impl Default for Prefs {
             demo_window: false,
             demo_renderer: None,
             demo_args: String::new(),
+            close_to_tray: false,
+            tray_only: false,
             page: Page::Servers,
             settings_page: SettingsPage::Interface,
             scan_at_start: true,
