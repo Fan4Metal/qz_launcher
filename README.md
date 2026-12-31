@@ -176,7 +176,7 @@ The reports are read from `%LOCALAPPDATA%\quakezero\matches` and never changed o
 
 Turn on **Settings** → **Rating** → **Show my rating** to see your Elo from [qlstats.net](https://qlstats.net) on a card above the game's. It is off by default, as your SteamID is sent to that site.
 
-- **Mode**: the one with the most games, or a mode you choose in the settings or on the card itself. A click on the rating opens all your modes with a chart.
+- **Mode**: the one with the most games, or a mode you choose in the settings or on the card itself. A click on the rating opens all your modes with a chart; point at it to see the rating, its change and the date of each dot.
 - **Rating list**: QLStats keeps two, A and B, each with its own games. Take the one with more of yours.
 - **SteamID**: found by itself, from the running Steam or from the folder of Quake Live. If it is not found, or you want another account, enter the SteamID64 or the address of a profile with it (`steamcommunity.com/profiles/…`).
 - **How often**: every 15 or 30 minutes, 1 or 3 hours, once a day or by hand only. Unless by hand only, the rating is also asked for after a game started from the launcher.

@@ -3,13 +3,15 @@
 //! that a click on it opens, and when the site is asked. All of it is there
 //! only with `Prefs::elo` on.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -27,6 +29,10 @@ use crate::theme::{Palette, sc};
 const SPARK_POINTS: usize = 30;
 /// A chart spans at least this much, or a change of 1 would look like a leap.
 const MIN_RANGE: i32 = 20;
+/// The radius of a chart's dot.
+const DOT: f32 = 2.5;
+/// The large chart marks each change while they are at least this far apart.
+const DOTS_APART: f32 = 9.;
 /// A game that quits sooner after the last request asks for nothing.
 const AFTER_GAME: u64 = 120;
 
@@ -263,6 +269,8 @@ impl QzApp {
         let view = cx.new(|cx| RatingView {
             app: weak,
             mode: None,
+            picked: None,
+            chart: Rc::default(),
             _observe: cx.observe(&app, |_, _, cx| cx.notify()),
         });
         window.open_dialog(cx, move |dialog, _, _| {
@@ -494,7 +502,110 @@ struct RatingView {
     app: WeakEntity<QzApp>,
     /// The mode picked here; the card's until then.
     mode: Option<RatedMode>,
+    /// The change under the mouse, by its place in the history.
+    picked: Option<usize>,
+    /// Where the large chart was drawn last.
+    chart: Rc<Cell<Bounds<Pixels>>>,
     _observe: Subscription,
+}
+
+impl RatingView {
+    fn pick(&mut self, picked: Option<usize>, cx: &mut Context<Self>) {
+        if self.picked != picked {
+            self.picked = picked;
+            cx.notify();
+        }
+    }
+
+    /// The large chart with its bounds, or why there is none yet.
+    fn render_history(
+        &self,
+        record: &Record,
+        mode: RatedMode,
+        palette: &Palette,
+        cx: &Context<Self>,
+    ) -> Div {
+        let points = record.points(mode);
+        let frame = v_flex()
+            .p_3()
+            .gap_2()
+            .rounded(px(8.))
+            .bg(palette.layer)
+            .border_1()
+            .border_color(palette.stroke);
+        let small = |text: String| div().text_xs().text_color(palette.ink3).child(text);
+        if points.len() < 2 {
+            return frame.child(small(tr!(
+                format!(
+                    "{}: the chart begins with the next change of the rating.",
+                    mode.mode().label()
+                ),
+                format!(
+                    "{}: график начнётся со следующего изменения рейтинга.",
+                    mode.mode().label()
+                )
+            )));
+        }
+        let extremes = spread(record, mode).map(|Extremes { low, high }| {
+            let (low, low_at, high, high_at) = (low.elo, date(low.at), high.elo, date(high.at));
+            small(tr!(
+                format!("lowest {low} ({low_at}) · highest {high} ({high_at})"),
+                format!("минимум {low} ({low_at}) · максимум {high} ({high_at})")
+            ))
+        });
+        frame
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.ink)
+                            .child(mode.mode().label()),
+                    )
+                    .children(extremes),
+            )
+            .child(self.render_chart(points, palette.mode(mode.mode()), palette, cx))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(small(date(points[0].at)))
+                    .child(small(date(points[points.len() - 1].at))),
+            )
+    }
+
+    /// The large chart: a dot at each change, and what the one nearest to
+    /// the mouse was.
+    fn render_chart(
+        &self,
+        points: &[Seen],
+        color: Hsla,
+        palette: &Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let line = change_line(points);
+        let picked = self.picked.filter(|&i| i < points.len());
+        let note = picked.map(|i| change_note(points, i, line[i], palette, cx));
+        let (count, area) = (points.len(), self.chart.clone());
+        div()
+            .id("rating-chart")
+            .relative()
+            .w_full()
+            .h(sc(120.))
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                let area = area.get();
+                let x = (event.position.x - area.left()) / area.size.width.max(px(1.));
+                this.pick(nearest(x, count), cx);
+            }))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !over {
+                    this.pick(None, cx);
+                }
+            }))
+            .child(dotted_chart(line, picked, color, palette.ink3, self.chart.clone()).size_full())
+            .children(note)
+    }
 }
 
 impl Render for RatingView {
@@ -591,6 +702,7 @@ impl Render for RatingView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.mode = Some(mode);
+                    this.picked = None;
                     cx.notify();
                 }))
         });
@@ -598,7 +710,7 @@ impl Render for RatingView {
 
         let big = shown
             .filter(|_| history)
-            .map(|mode| render_history(record, mode, &palette));
+            .map(|mode| self.render_history(record, mode, &palette, cx));
         let ask = self.app.clone();
         v_flex()
             .gap_3()
@@ -673,62 +785,6 @@ impl Render for RatingView {
                 )))
             })
     }
-}
-
-/// The large chart with its bounds, or why there is none yet.
-fn render_history(record: &Record, mode: RatedMode, palette: &Palette) -> Div {
-    let points = record.points(mode);
-    let frame = v_flex()
-        .p_3()
-        .gap_2()
-        .rounded(px(8.))
-        .bg(palette.layer)
-        .border_1()
-        .border_color(palette.stroke);
-    let small = |text: String| div().text_xs().text_color(palette.ink3).child(text);
-    if points.len() < 2 {
-        return frame.child(small(tr!(
-            format!(
-                "{}: the chart begins with the next change of the rating.",
-                mode.mode().label()
-            ),
-            format!(
-                "{}: график начнётся со следующего изменения рейтинга.",
-                mode.mode().label()
-            )
-        )));
-    }
-    let extremes = spread(record, mode).map(|Extremes { low, high }| {
-        let (low, low_at, high, high_at) = (low.elo, date(low.at), high.elo, date(high.at));
-        small(tr!(
-            format!("lowest {low} ({low_at}) · highest {high} ({high_at})"),
-            format!("минимум {low} ({low_at}) · максимум {high} ({high_at})")
-        ))
-    });
-    frame
-        .child(
-            h_flex()
-                .justify_between()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.ink)
-                        .child(mode.mode().label()),
-                )
-                .children(extremes),
-        )
-        .child(
-            chart(change_line(points), palette.mode(mode.mode()))
-                .w_full()
-                .h(sc(120.)),
-        )
-        .child(
-            h_flex()
-                .justify_between()
-                .child(small(date(points[0].at)))
-                .child(small(date(points[points.len() - 1].at))),
-        )
 }
 
 fn games(n: u32) -> String {
@@ -832,61 +888,162 @@ fn change_line(points: &[Seen]) -> Vec<(f32, f32)> {
     heights(points).into_iter().enumerate().map(place).collect()
 }
 
+/// The change nearest to `x`, 0 at the left edge of the chart and 1 at the right.
+fn nearest(x: f32, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some((x.clamp(0., 1.) * last as f32).round() as usize)
+}
+
+/// What the change `i` was, beside its dot at `place` and away from it, so
+/// that the dot stays in sight.
+fn change_note(points: &[Seen], i: usize, place: (f32, f32), palette: &Palette, cx: &App) -> Div {
+    const ASIDE: f32 = 12.;
+    let (x, y) = place;
+    let seen = points[i];
+    let change = i.checked_sub(1).map(|before| seen.elo - points[before].elo);
+    v_flex()
+        .absolute()
+        .map(|d| match x <= 0.5 {
+            true => d.left(relative(x)).ml(px(ASIDE)),
+            false => d.right(relative(1. - x)).mr(px(ASIDE)),
+        })
+        .map(|d| match y > 0.5 {
+            true => d.bottom_0(),
+            false => d.top_0(),
+        })
+        .px_2()
+        .py_1()
+        .rounded(px(6.))
+        .bg(cx.theme().popover)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .whitespace_nowrap()
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink)
+                        .child(seen.elo.to_string()),
+                )
+                .children(change_pill(change, palette)),
+        )
+        .child(div().text_xs().text_color(palette.ink2).child(format!(
+            "{} · {}",
+            moment(seen.at),
+            games(seen.games)
+        )))
+}
+
 /// A line through `points` (0–1 both ways, from the bottom left), a fading
 /// wash under it and a dot at its end.
 pub(crate) fn chart(points: Vec<(f32, f32)>, color: Hsla) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            const DOT: f32 = 2.5;
-            // Room for the line's width and the dot.
-            let inset = px(DOT + 0.5);
-            let (width, height) = (
-                bounds.size.width - inset * 2.,
-                bounds.size.height - inset * 2.,
-            );
-            let place = |&(x, y): &(f32, f32)| {
-                point(
-                    bounds.left() + inset + width * x,
-                    bounds.bottom() - inset - height * y,
-                )
-            };
-            let line: Vec<_> = points.iter().map(place).collect();
-            let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
-                return;
-            };
-            let mut wash = PathBuilder::fill();
-            wash.move_to(point(first.x, bounds.bottom()));
-            let mut stroke = PathBuilder::stroke(px(1.75));
-            stroke.move_to(first);
-            for (i, &p) in line.iter().enumerate() {
-                wash.line_to(p);
-                if i > 0 {
-                    stroke.line_to(p);
-                }
+            if let Some(&last) = paint_line(&points, bounds, color, window).last() {
+                paint_dot(last, DOT, color, window);
             }
-            wash.line_to(point(last.x, bounds.bottom()));
-            wash.close();
-            if let Ok(path) = wash.build() {
-                let fade = linear_gradient(
-                    180.,
-                    linear_color_stop(color.opacity(0.28), 0.),
-                    linear_color_stop(color.opacity(0.), 1.),
-                );
-                window.paint_path(path, fade);
-            }
-            if let Ok(path) = stroke.build() {
-                window.paint_path(path, color);
-            }
-            let dot = Bounds::centered_at(last, size(px(DOT * 2.), px(DOT * 2.)));
-            window.paint_quad(fill(dot, color).corner_radii(px(DOT)));
         },
     )
 }
 
+/// `chart` with a dot at each point, while there is room for them, and the
+/// `picked` one marked; `area` is told where it is drawn.
+fn dotted_chart(
+    points: Vec<(f32, f32)>,
+    picked: Option<usize>,
+    color: Hsla,
+    guide: Hsla,
+    area: Rc<Cell<Bounds<Pixels>>>,
+) -> Canvas<()> {
+    canvas(
+        move |bounds, _, _| area.set(bounds),
+        move |bounds, _, window, _| {
+            let picked = picked.and_then(|i| points.get(i));
+            if let Some(&at) = picked {
+                let x = place_in(bounds, at).x;
+                let line = Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height));
+                window.paint_quad(fill(line, guide.opacity(0.4)));
+            }
+            let line = paint_line(&points, bounds, color, window);
+            let gaps = line.len().saturating_sub(1).max(1) as f32;
+            let apart = bounds.size.width / gaps >= px(DOTS_APART);
+            let shown = if apart {
+                0
+            } else {
+                line.len().saturating_sub(1)
+            };
+            for &dot in &line[shown..] {
+                paint_dot(dot, DOT, color, window);
+            }
+            if let Some(&at) = picked {
+                let at = place_in(bounds, at);
+                paint_dot(at, DOT * 3., color.opacity(0.25), window);
+                paint_dot(at, DOT * 1.6, color, window);
+            }
+        },
+    )
+}
+
+/// Where a point of a chart (0–1 both ways) is in `bounds`, with room left
+/// for the line's width and the dots.
+fn place_in(bounds: Bounds<Pixels>, (x, y): (f32, f32)) -> Point<Pixels> {
+    let inset = px(DOT + 0.5);
+    point(
+        bounds.left() + inset + (bounds.size.width - inset * 2.) * x,
+        bounds.bottom() - inset - (bounds.size.height - inset * 2.) * y,
+    )
+}
+
+fn paint_dot(at: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
+    let dot = Bounds::centered_at(at, size(px(radius * 2.), px(radius * 2.)));
+    window.paint_quad(fill(dot, color).corner_radii(px(radius)));
+}
+
+/// The line and the wash under it; returns where the points are.
+fn paint_line(
+    points: &[(f32, f32)],
+    bounds: Bounds<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+) -> Vec<Point<Pixels>> {
+    let line: Vec<_> = points.iter().map(|&p| place_in(bounds, p)).collect();
+    let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
+        return line;
+    };
+    let mut wash = PathBuilder::fill();
+    wash.move_to(point(first.x, bounds.bottom()));
+    let mut stroke = PathBuilder::stroke(px(1.75));
+    stroke.move_to(first);
+    for (i, &p) in line.iter().enumerate() {
+        wash.line_to(p);
+        if i > 0 {
+            stroke.line_to(p);
+        }
+    }
+    wash.line_to(point(last.x, bounds.bottom()));
+    wash.close();
+    if let Ok(path) = wash.build() {
+        let fade = linear_gradient(
+            180.,
+            linear_color_stop(color.opacity(0.28), 0.),
+            linear_color_stop(color.opacity(0.), 1.),
+        );
+        window.paint_path(path, fade);
+    }
+    if let Ok(path) = stroke.build() {
+        window.paint_path(path, color);
+    }
+    line
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SPARK_POINTS, Seen, change_line, place_between, spark_line};
+    use super::{SPARK_POINTS, Seen, change_line, nearest, place_between, spark_line};
 
     fn seen(list: &[(u64, i32)]) -> Vec<Seen> {
         let point = |&(at, elo): &(u64, i32)| Seen { at, elo, games: 1 };
@@ -902,6 +1059,18 @@ mod tests {
         // A small change does not fill the height.
         let (_, y) = spark_line(&seen(&[(0, 1000), (1, 1002)]))[1];
         assert!(y > 0.5 && y < 0.6);
+    }
+
+    #[test]
+    fn the_mouse_picks_the_nearest_change() {
+        assert_eq!(nearest(0.1, 5), Some(0));
+        assert_eq!(nearest(0.2, 5), Some(1));
+        assert_eq!(nearest(1., 5), Some(4));
+        // Beside the chart, its ends.
+        assert_eq!(nearest(-0.3, 5), Some(0));
+        assert_eq!(nearest(1.2, 5), Some(4));
+        assert_eq!(nearest(0.7, 1), Some(0));
+        assert_eq!(nearest(0.7, 0), None);
     }
 
     #[test]
