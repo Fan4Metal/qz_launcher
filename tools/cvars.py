@@ -8,7 +8,9 @@ the defaults, flags and ranges of every Cvar_Get and of the cvar tables of
 cgame, game and ui, and the names of every command. Give it a checkout with
 --source, or it clones the repository into a temporary folder (git needed).
 
-The file is UTF-8 text, one entry a line, fields separated by tabs:
+The file is UTF-8 text: comments ("#"), among them "# Version: " with the
+game's version the source is of, then one entry a line, fields separated by
+tabs:
     kind  name  default  min  max  flags  help
 kind is "v" for a variable or "c" for a command; min and max are empty when
 the source sets no range; flags are letters: a archived (written to the
@@ -370,13 +372,20 @@ def main():
         source = args.source
         if source is None:
             source = Path(temp) / "quakezero"
-            subprocess.run(["git", "clone", "-q", "--depth", "1", REPO, str(source)], check=True)
+            subprocess.run(["git", "clone", "-q", "--filter=blob:none", REPO, str(source)], check=True)
         code = source / "code"
         if not (code / "qcommon" / "cvar_help.c").is_file():
             sys.exit(f"{source} is not a checkout of quakezero")
-        revision = subprocess.run(
-            ["git", "-C", str(source), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
+
+        def git(*command):
+            done = subprocess.run(["git", "-C", str(source), *command], capture_output=True, text=True)
+            return done.stdout.strip()
+
+        revision = git("rev-parse", "--short", "HEAD")
+        # The release the source is of, or the last one before it.
+        version = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*").removeprefix("v")
+        if not version:
+            sys.exit(f"{source} has no version tags: fetch them (git fetch --tags)")
 
         helps = help_table(code / "qcommon" / "cvar_help.c", "cvarHelp")
         cmd_helps = help_table(code / "qcommon" / "cmd_help.c", "cmdHelp")
@@ -417,6 +426,7 @@ def main():
     lines = [
         f"# Quake Zero's variables and commands, from {REPO} {revision} (GPL-2.0).",
         "# Made by tools/cvars.py; the layout is described there.",
+        f"# Version: {version}",
     ]
     lines += ["\t".join(field(x) for x in row) for row in rows]
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

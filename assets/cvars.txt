@@ -1,5 +1,6 @@
 # Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 4dd4622 (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
+# Version: 4.2.0-preview-1
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
 c	+back					holds backward while the bound key is down

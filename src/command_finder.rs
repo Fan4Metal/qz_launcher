@@ -3,6 +3,7 @@
 //! the lines of the config that have the one chosen, and a button that adds
 //! it there.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
@@ -17,6 +18,7 @@ use gpui_kit::*;
 use crate::app::QzApp;
 use crate::config_editor;
 use crate::cvars::{self, Entry, Kind};
+use crate::releases;
 use crate::theme::{Palette, sc};
 
 const WIDTH: f32 = 860.;
@@ -279,6 +281,41 @@ impl CommandFinder {
     }
 }
 
+/// What version of the game the list is of, and whether it lags behind the
+/// one `installed`.
+fn list_version(list: &str, installed: Option<&str>) -> (String, bool) {
+    let order = installed
+        .filter(|v| releases::parse_version(v).is_some())
+        .map(|v| (v, releases::compare(list, v)));
+    let text = match order {
+        None => tr!(
+            format!("The list is of version {list}"),
+            format!("Список из версии {list}")
+        ),
+        Some((_, Ordering::Equal)) => tr!(
+            format!("The list is of version {list}, the same as your game"),
+            format!("Список из версии {list}, как и ваша игра")
+        ),
+        Some((game, Ordering::Less)) => tr!(
+            format!(
+                "The list is of version {list} and lags behind your game ({game}): what is new in it may be missing here"
+            ),
+            format!(
+                "Список из версии {list} и отстаёт от вашей игры ({game}): нового в ней здесь может не быть"
+            )
+        ),
+        Some((game, Ordering::Greater)) => tr!(
+            format!(
+                "The list is of version {list}, newer than your game ({game}): it may lack some of these"
+            ),
+            format!(
+                "Список из версии {list}, новее вашей игры ({game}): чего-то из него в ней может не быть"
+            )
+        ),
+    };
+    (text, matches!(order, Some((_, Ordering::Less))))
+}
+
 impl Render for CommandFinder {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::get(cx);
@@ -286,6 +323,9 @@ impl Render for CommandFinder {
         let count = self.found.len();
         let details = self.entry().map(|entry| self.details(entry, &palette, cx));
         let nothing = details.is_none();
+        let app = self.app.upgrade();
+        let installed = app.and_then(|app| app.read(cx).installed_version.clone());
+        let (version, lags) = list_version(cvars::version(), installed.as_deref());
 
         v_flex()
             .h(height)
@@ -369,6 +409,13 @@ impl Render for CommandFinder {
                         .child(details)
                     }),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(if lags { palette.warn } else { palette.ink3 })
+                    .child(version),
+            )
     }
 }
 
@@ -427,5 +474,23 @@ impl QzApp {
             editor.focus(window, cx);
         });
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::list_version;
+
+    #[test]
+    fn tells_whether_the_list_lags() {
+        let list = "4.2.0-preview-1";
+        let lags = |installed| list_version(list, installed).1;
+        assert!(lags(Some("4.2.0-preview-2")) && lags(Some("4.2.0")));
+        assert!(!lags(Some(list)) && !lags(Some("4.1.0")));
+        // Nothing to compare with.
+        for installed in [None, Some("unknown")] {
+            let (text, lags) = list_version(list, installed);
+            assert!(text.ends_with(list) && !lags);
+        }
     }
 }

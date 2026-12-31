@@ -7,6 +7,15 @@ use std::sync::LazyLock;
 
 const TABLE: &str = include_str!("../assets/cvars.txt");
 
+/// The game's version the table was made from; empty if it does not say.
+pub fn version() -> &'static str {
+    TABLE
+        .lines()
+        .take_while(|l| l.starts_with('#'))
+        .find_map(|l| l.strip_prefix("# Version: "))
+        .map_or("", str::trim)
+}
+
 /// The game's colour marks inside help texts (see `tools/cvars.py`).
 const MARK_CVAR: char = '\x01';
 const MARK_CMD: char = '\x02';
@@ -375,6 +384,11 @@ fn capitalise(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_table_tells_its_version() {
+        assert!(crate::releases::installable(version()), "{}", version());
+    }
 
     #[test]
     fn finds_names_case_ignored_and_families() {
