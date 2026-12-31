@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::LangChoice;
-use crate::qlstats::{ChangeSpan, RatedMode, RatingInterval, RatingList};
+use crate::qlstats::{ChangeSpan, ChartSpan, RatedMode, RatingInterval, RatingList};
 use crate::scheme::Scheme;
 use crate::servers::SortKey;
 use crate::theme::{Look, ThemePref};
@@ -423,6 +423,8 @@ pub struct Prefs {
     /// Keep the changes of the rating and show them.
     pub elo_history: bool,
     pub elo_change: ChangeSpan,
+    /// Chosen over the chart itself.
+    pub elo_chart: ChartSpan,
 }
 
 impl Default for Prefs {
@@ -490,6 +492,7 @@ impl Default for Prefs {
             elo_interval: RatingInterval::default(),
             elo_history: true,
             elo_change: ChangeSpan::default(),
+            elo_chart: ChartSpan::default(),
         }
     }
 }

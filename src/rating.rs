@@ -11,14 +11,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Selectable, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Msg, QzApp, scans_servers_by_itself};
 use crate::i18n::count;
 use crate::qlstats::{
-    self, Extremes, Point as Seen, Problem, RatedMode, RatingInterval, RatingList,
+    self, ChartSpan, Extremes, Point as Seen, Problem, RatedMode, RatingInterval, RatingList,
 };
 use crate::qlstats::{Record, Store};
 use crate::self_update::now;
@@ -260,6 +260,7 @@ impl QzApp {
         self.prefs.elo_interval = defaults.elo_interval;
         self.prefs.elo_history = defaults.elo_history;
         self.prefs.elo_change = defaults.elo_change;
+        self.prefs.elo_chart = defaults.elo_chart;
         self.set_rating_shown(defaults.elo, cx);
     }
 
@@ -502,7 +503,7 @@ struct RatingView {
     app: WeakEntity<QzApp>,
     /// The mode picked here; the card's until then.
     mode: Option<RatedMode>,
-    /// The change under the mouse, by its place in the history.
+    /// The change under the mouse, by its place in the large chart.
     picked: Option<usize>,
     /// Where the large chart was drawn last.
     chart: Rc<Cell<Bounds<Pixels>>>,
@@ -517,11 +518,47 @@ impl RatingView {
         }
     }
 
+    fn set_span(&mut self, span: ChartSpan, cx: &mut Context<Self>) {
+        self.picked = None;
+        self.app
+            .update(cx, |app, cx| {
+                app.prefs.elo_chart = span;
+                app.prefs.save();
+                cx.notify();
+            })
+            .ok();
+        cx.notify();
+    }
+
+    /// How much of the history the chart shows.
+    fn render_spans(&self, shown: ChartSpan, palette: &Palette, cx: &Context<Self>) -> Div {
+        h_flex()
+            .flex_none()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(palette.ink3)
+                    .child(tr!("Changes:", "Изменения:")),
+            )
+            .children(ChartSpan::ALL.map(|span| {
+                let on = span == shown;
+                Button::new(SharedString::from(format!("rating-span-{span:?}")))
+                    .xsmall()
+                    .label(span.label())
+                    .tooltip(span.tip())
+                    .selected(on)
+                    .map(|b| if on { b.outline() } else { b.ghost() })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_span(span, cx)))
+            }))
+    }
+
     /// The large chart with its bounds, or why there is none yet.
     fn render_history(
         &self,
         record: &Record,
         mode: RatedMode,
+        span: ChartSpan,
         palette: &Palette,
         cx: &Context<Self>,
     ) -> Div {
@@ -546,7 +583,13 @@ impl RatingView {
                 )
             )));
         }
-        let extremes = spread(record, mode).map(|Extremes { low, high }| {
+        // Of what is shown; the row of the mode below tells those of all.
+        let from = span.start(points.len());
+        let extremes = match from {
+            0 => record.extremes(mode),
+            _ => Extremes::among(&points[from..]),
+        };
+        let extremes = extremes.filter(differ).map(|Extremes { low, high }| {
             let (low, low_at, high, high_at) = (low.elo, date(low.at), high.elo, date(high.at));
             small(tr!(
                 format!("lowest {low} ({low_at}) · highest {high} ({high_at})"),
@@ -564,30 +607,32 @@ impl RatingView {
                             .text_color(palette.ink)
                             .child(mode.mode().label()),
                     )
-                    .children(extremes),
+                    .child(self.render_spans(span, palette, cx)),
             )
-            .child(self.render_chart(points, palette.mode(mode.mode()), palette, cx))
+            .child(self.render_chart(points, from, palette.mode(mode.mode()), palette, cx))
             .child(
                 h_flex()
                     .justify_between()
-                    .child(small(date(points[0].at)))
+                    .child(small(date(points[from].at)))
+                    .children(extremes)
                     .child(small(date(points[points.len() - 1].at))),
             )
     }
 
-    /// The large chart: a dot at each change, and what the one nearest to
-    /// the mouse was.
+    /// The large chart: a dot at each change since the one at `from`, and
+    /// what the one nearest to the mouse was.
     fn render_chart(
         &self,
         points: &[Seen],
+        from: usize,
         color: Hsla,
         palette: &Palette,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let line = change_line(points);
-        let picked = self.picked.filter(|&i| i < points.len());
-        let note = picked.map(|i| change_note(points, i, line[i], palette, cx));
-        let (count, area) = (points.len(), self.chart.clone());
+        let line = change_line(&points[from..]);
+        let picked = self.picked.filter(|&i| i < line.len());
+        let note = picked.map(|i| change_note(points, from + i, line[i], palette, cx));
+        let (count, area) = (line.len(), self.chart.clone());
         div()
             .id("rating-chart")
             .relative()
@@ -710,7 +755,7 @@ impl Render for RatingView {
 
         let big = shown
             .filter(|_| history)
-            .map(|mode| self.render_history(record, mode, &palette, cx));
+            .map(|mode| self.render_history(record, mode, state.prefs.elo_chart, &palette, cx));
         let ask = self.app.clone();
         v_flex()
             .gap_3()
@@ -802,7 +847,11 @@ fn date(at: u64) -> String {
 
 /// The extremes of a mode, once they differ.
 fn spread(record: &Record, mode: RatedMode) -> Option<Extremes> {
-    record.extremes(mode).filter(|e| e.low.elo < e.high.elo)
+    record.extremes(mode).filter(differ)
+}
+
+fn differ(extremes: &Extremes) -> bool {
+    extremes.low.elo < extremes.high.elo
 }
 
 /// `min 1480 ──●── max 1620`: where `elo` stands between the extremes.
@@ -1043,7 +1092,9 @@ fn paint_line(
 
 #[cfg(test)]
 mod tests {
-    use super::{SPARK_POINTS, Seen, change_line, nearest, place_between, spark_line};
+    use super::{
+        ChartSpan, Extremes, SPARK_POINTS, Seen, change_line, nearest, place_between, spark_line,
+    };
 
     fn seen(list: &[(u64, i32)]) -> Vec<Seen> {
         let point = |&(at, elo): &(u64, i32)| Seen { at, elo, games: 1 };
@@ -1059,6 +1110,19 @@ mod tests {
         // A small change does not fill the height.
         let (_, y) = spark_line(&seen(&[(0, 1000), (1, 1002)]))[1];
         assert!(y > 0.5 && y < 0.6);
+    }
+
+    #[test]
+    fn the_large_chart_shows_the_span_chosen() {
+        let list: Vec<_> = (0..40).map(|i| (i, 1000 - i as i32)).collect();
+        let points = seen(&list);
+        let shown = |span: ChartSpan| &points[span.start(points.len())..];
+        assert_eq!(shown(ChartSpan::Last30).len(), 30);
+        assert_eq!(shown(ChartSpan::Last100).len(), 40);
+        assert_eq!(shown(ChartSpan::All).len(), 40);
+        let extremes = Extremes::among(shown(ChartSpan::Last30)).unwrap();
+        assert_eq!((extremes.low.elo, extremes.high.elo), (961, 990));
+        assert!(Extremes::among(&[]).is_none());
     }
 
     #[test]

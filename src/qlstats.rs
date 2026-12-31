@@ -192,6 +192,47 @@ impl ChangeSpan {
     }
 }
 
+/// How much of the history the large chart shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartSpan {
+    #[serde(rename = "30")]
+    Last30,
+    #[serde(rename = "100")]
+    Last100,
+    #[default]
+    #[serde(rename = "all")]
+    All,
+}
+
+impl ChartSpan {
+    pub const ALL: [Self; 3] = [Self::Last30, Self::Last100, Self::All];
+
+    /// The place in a history of `count` changes that the chart begins at.
+    pub fn start(self, count: usize) -> usize {
+        match self {
+            Self::Last30 => count.saturating_sub(30),
+            Self::Last100 => count.saturating_sub(100),
+            Self::All => 0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Last30 => "30",
+            Self::Last100 => "100",
+            Self::All => tr!("All", "Все"),
+        }
+    }
+
+    pub fn tip(self) -> &'static str {
+        match self {
+            Self::Last30 => tr!("The last 30 changes", "Последние 30 изменений"),
+            Self::Last100 => tr!("The last 100 changes", "Последние 100 изменений"),
+            Self::All => tr!("The whole history", "Вся история"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rating {
     pub elo: i32,
@@ -217,6 +258,11 @@ pub struct Extremes {
 }
 
 impl Extremes {
+    pub fn among(points: &[Point]) -> Option<Self> {
+        let (&first, rest) = points.split_first()?;
+        Some(rest.iter().fold(Self::of(first), |e, &p| e.with(p)))
+    }
+
     fn of(point: Point) -> Self {
         Self {
             low: point,
