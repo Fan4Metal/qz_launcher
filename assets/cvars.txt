@@ -1,6 +1,6 @@
-# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 4dd4622 (GPL-2.0).
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 173af0c (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
-# Version: 4.2.0-preview-1
+# Version: 4.2.0-preview-2
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
 c	+back					holds backward while the bound key is down
@@ -149,7 +149,7 @@ c	centerview					looks straight ahead again
 v	cg_allowTaunt	1	0	1	a	plays and shows other players' taunts
 v	cg_animateChatBalloon	1			a	animates the balloon over a player who is typing
 v	cg_animspeed	1			c	player animations; 0 freezes them
-v	cg_announcer	1	1	4	a	announcer voice\n    1 = Default\n    2 = Vadrigar\n    3 = Daemia\n    4 = Classic, the old Quake Live voice; lines it never had stay silent
+v	cg_announcer	1	1	5	a	announcer voice\n    1 = Default\n    2 = Vadrigar\n    3 = Daemia\n    4 = Classic, the old Quake Live voice; lines it never had stay silent\n    5 = Quake 3, downloaded from the Steam Workshop the first time
 v	cg_announcerLastStandingVO	1	0	1	a	the announcer calls out the last player standing
 v	cg_announcerLeadsVO	1	0	1	a	the announcer calls out changes of the lead
 v	cg_announcerRewardsVO	1	0	1	a	the announcer calls out medals
@@ -614,6 +614,7 @@ v	cl_downloadName					set by the game: the file being downloaded
 v	cl_downloadSize					
 v	cl_downloadTime					
 v	cl_extendedColors	1			r	colour codes in text: Quake Live's 0 to 7 plus CPMA's 8, 9 and a to z, always on\nThe list in their colours: colorlist
+v	cl_favoriteAlert	0			a	tells you when someone joins one of your favorite servers that was empty; never during a live match\nuses the favorites of Steam and of the launcher; joinfavorite joins the server
 v	cl_followRedirect	1			a	when a full server names another one with room, connect there by yourself
 v	cl_forceavidemo	0				plays demos at cl_videoFrameRate while capturing video
 v	cl_freelook	1			a	the mouse also looks up and down
@@ -636,6 +637,7 @@ v	cl_noprint	0				stops printing to the console
 v	cl_packetdelay	0			c	delays sent packets by this many milliseconds
 v	cl_packetdup	1			a	earlier commands each packet repeats, against packet loss
 v	cl_paused	0			r	set by the game: 1 while the game is paused
+v	cl_pauseMusic	0	0	1	a	pauses Spotify, YouTube and other players while you play a live match and resumes them when it ends, when you\nspectate or when you leave; in Clan Arena also while you are dead (Windows and Linux)
 v	cl_pitchspeed	140			c	looking up and down with the keys, in degrees per second
 v	cl_quitOnDemoCompleted	0				the game quits once the demo it plays ends
 v	cl_redirectButtons				r	the buttons the connect screen shows while a full server offers another one (wait|go); set by the game
@@ -671,7 +673,7 @@ v	cl_videoProgress	0			r
 v	cl_videoRecording	0			r	set by the game: 1 while video is recording
 v	cl_viewAccel	1.7			a	view acceleration of the joystick (no effect in this build)
 v	cl_webImageMaxKB	8192			a	the most a picture or a GIF from a link may weigh, in kilobytes
-v	cl_webImages	1			a	1 shows in the console, under the message, the pictures and GIFs linked from Imgur, Giphy, Tenor and Discord, and the chat says the player sent an image. 0 leaves the link as text and fetches nothing
+v	cl_webImages	1			a	1 shows in the console, under the message, the pictures and GIFs linked from Imgur, Giphy, Tenor and other image sites, and the chat says the player sent an image. 0 leaves the link as text and fetches nothing
 v	cl_yawspeed	140			c	turning speed with the keys, in degrees per second
 c	clear					clears the console
 c	clearcvar					sets a cvar to an empty string\nUsage: clearcvar <cvar>
@@ -1186,6 +1188,7 @@ v	j_up	0			a	how much the joystick moves you up and down
 v	j_up_axis	4			a	joystick axis that moves you up and down
 v	j_yaw	-0.022			a	how much the joystick turns you
 v	j_yaw_axis	2			a	joystick axis that turns you
+c	joinfavorite					joins the server named in the notice of cl_favoriteAlert
 v	journal	0			i	records or plays back a journal of input
 v	joy_threshold	0.15	0	0.95	a	dead zone of the joystick axes
 c	kick					removes a player by name\nusage: kick <player>
@@ -1438,7 +1441,7 @@ v	r_inGameVideo	0			a	plays videos inside maps
 v	r_intensity	1			al	brightness factor of textures
 v	r_latencyReport				r	
 v	r_latencyStats	0			a	Show the latency the driver measures (NVIDIA Reflex) at the top of the screen.
-v	r_lateTurn	0				Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged.
+v	r_lateTurn	0				Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged. Between us, it's still Reflex 1. We made a few improvements and thought the 2 looked good on it.
 v	r_lightmap	0				shows only the lightmaps
 v	r_lockpvs	0			c	freezes the visible set where you stand
 v	r_lodbias	-2				model detail: lower is more detailed
@@ -1572,10 +1575,9 @@ v	s_muteBackground	1			a	the game goes quiet at once while another window is in 
 v	s_muted	0			r	set by the game: 1 while the game is quiet
 v	s_playSoundVolume	1	0	2	a	volume of the sounds a server plays on its own, like a plugin's; 0 turns them off
 v	s_pvs	0	0	1	a	only plays the sounds of what you could see from where you stand
-v	s_sdlBits	16			a	sound sample bits
 v	s_sdlChannels	2			a	sound channels
-v	s_sdlDevSamps	0			a	size of the sound device's buffer, in samples; 0 for the default
-v	s_sdlSpeed	0			a	sound sample rate; 0 for the default
+v	s_sdlDevSamps	0			a	Set the size of the sound device's buffer, in samples. 0 uses the default.
+v	s_sdlSpeed	0			a	Set the sound mixing rate: 44100 or 48000. 0 uses 44100.
 v	s_show	0			c	prints the sounds that play
 c	s_stop					stops every sound that is playing
 v	s_testsound	0			c	plays a test tone
