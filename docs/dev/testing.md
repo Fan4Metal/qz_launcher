@@ -16,7 +16,7 @@ cargo test icon_sheet -- --ignored         # draws the icon's sizes into a PNG s
 target\debug\qz_launcher.exe --servers [favorites]   # Steam's list on the console (Steam running)
 python tools/geoip.py                                 # rebuilds assets/geoip.bin from DB-IP (now and then)
 python tools/flags.py                                 # rebuilds assets/flags.bin from flagcdn (after geoip.py adds a code)
-python tools/cvars.py [--source <quakezero checkout>] # rebuilds assets/cvars.txt from the game's source (after a release; then the commit in THIRD_PARTY_LICENSES.md)
+python tools/cvars.py [--source <quakezero checkout>] # rebuilds assets/cvars.txt from the source of the game's newest version, by its tag (after a release; then the commit in THIRD_PARTY_LICENSES.md)
 ```
 
 ## GUI checks

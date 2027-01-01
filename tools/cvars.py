@@ -5,8 +5,10 @@ Everything comes from the source code of Quake Zero
 code/qcommon/cvar_help.c and cmd_help.c (the ones the game's console shows),
 the help set elsewhere with Cvar_SetHelp, Cmd_SetHelp and Cvar_SetDescription,
 the defaults, flags and ranges of every Cvar_Get and of the cvar tables of
-cgame, game and ui, and the names of every command. Give it a checkout with
---source, or it clones the repository into a temporary folder (git needed).
+cgame, game and ui, and the names of every command. It takes the newest
+version, previews too, by its tag: what is written after it is in no game yet.
+The source is cloned into a temporary folder (git needed), or give it a
+checkout with --source, which is read as it stands.
 
 The file is UTF-8 text: comments ("#"), among them "# Version: " with the
 game's version the source is of, then one entry a line, fields separated by
@@ -363,6 +365,17 @@ def field(text):
     return (text or "").replace("\\", "\\\\").replace("\t", " ").replace("\r", "").replace("\n", "\\n")
 
 
+def newest_tag():
+    """The tag of the game's newest version; a preview comes before its release."""
+    listed = subprocess.run(
+        ["git", "-c", "versionsort.suffix=-", "ls-remote", "--tags", "--refs", "--sort=-v:refname", REPO, "v[0-9]*"],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout.split()
+    if not listed:
+        sys.exit(f"{REPO} has no version tags")
+    return listed[1].removeprefix("refs/tags/")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", type=Path, help="a checkout of the quakezero repository")
@@ -372,7 +385,8 @@ def main():
         source = args.source
         if source is None:
             source = Path(temp) / "quakezero"
-            subprocess.run(["git", "clone", "-q", "--filter=blob:none", REPO, str(source)], check=True)
+            subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1",
+                            "--branch", newest_tag(), REPO, str(source)], check=True)
         code = source / "code"
         if not (code / "qcommon" / "cvar_help.c").is_file():
             sys.exit(f"{source} is not a checkout of quakezero")
@@ -386,6 +400,9 @@ def main():
         version = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*").removeprefix("v")
         if not version:
             sys.exit(f"{source} has no version tags: fetch them (git fetch --tags)")
+        if not git("describe", "--tags", "--exact-match", "--match", "v[0-9]*"):
+            print(f"warning: {revision} is newer than {version}, the list may hold what that version has not",
+                  file=sys.stderr)
 
         helps = help_table(code / "qcommon" / "cvar_help.c", "cvarHelp")
         cmd_helps = help_table(code / "qcommon" / "cmd_help.c", "cmdHelp")
