@@ -1,6 +1,6 @@
-# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 173af0c (GPL-2.0).
+# Quake Zero's variables and commands, from https://github.com/foressssst/quakezero.git 7a16ba0 (GPL-2.0).
 # Made by tools/cvars.py; the layout is described there.
-# Version: 4.2.0-preview-2
+# Version: 4.2.0
 c	+acc					holds the accuracy sheet up while the bound key is down
 c	+attack					holds fire while the bound key is down
 c	+back					holds backward while the bound key is down
@@ -178,6 +178,8 @@ v	cg_cgazHeight	8	1	64	a	height of the CGaz bar in virtual 480p coordinates
 v	cg_cgazY	250	0	480	a	vertical position of the CGaz bar in virtual 480p coordinates
 v	cg_chatbeep	0	0	1	a	beeps on chat messages
 v	cg_chatHistoryLength	6	0	24	a	lines kept in the chat history
+v	cg_chatMaxRepeats	0	0	10	a	copies of the same message shown when someone repeats it within 10 seconds; 0 shows them all
+v	cg_chatWidth	0	0	640	a	widest a chat line gets before it continues below, out of 640; 0 for no limit
 v	cg_complaintWarning	1	0	1	a	after a teammate kills you, asks whether to file a complaint
 v	cg_crosshairAutoScale	0	0	1	a	shrink the crosshair from 100% to 60% between 200 and 2200 units from the aimed surface
 v	cg_crosshairBrightness	1.0	0	1	a	crosshair brightness
@@ -208,6 +210,8 @@ v	cg_crosshairOutlineRGB	0x000000FF				colour of the outline, as 0xRRGGBBFF
 v	cg_crosshairOutlineThickness	1	0	8		how far the outline sticks out of the crosshair
 v	cg_crosshairPreset					loads a ready made custom crosshair, from the Crosshair settings tab
 v	cg_crosshairPulse	1	0	1	a	the crosshair pulses when you pick up an item
+v	cg_crosshairReload	0	0	1	a	changes the crosshair colour while your railgun or shotgun reloads; 0 leaves it as it is
+v	cg_crosshairReloadColor	1	1	26	a	crosshair colour while reloading, from the cg_crosshairColor palette
 v	cg_crosshairRGB	0xFFFFFFFF				colour of the crosshair when cg_crosshairUseRGB is 1, as 0xRRGGBBFF
 v	cg_crosshairScale	1	0.25	4		scales the whole custom crosshair
 v	cg_crosshairShape	1	0	10		shape of the custom crosshair\n    0 = None\n    1 = Cross\n    2 = Dot\n    3 = X\n    4 = Circle\n    5 = Square\n    6 = Diamond\n    7 = Triangle\n    8 = Chevron\n    9 = Asterisk\n    10 = Brackets
@@ -323,6 +327,7 @@ v	cg_forceBlueTeamModel				a	model the blue team is drawn with, for spectators
 v	cg_forceDrawCrosshair	0	0	1	a	draws the crosshair and the name under it even with cg_draw2D at 0
 v	cg_forceEnemyModel				a	model every enemy is drawn with; empty for their own
 v	cg_forceEnemySkin				a	Sets the skin for all enemies, with or without cg_forceEnemyModel.\n    red = Red team skin\n    blue = Blue team skin\n    bright = Flat skin in your chosen enemy colours\n    sport = Sport skin\n    sport_red = Red sport skin\n    sport_blue = Blue sport skin\n    fb = Single unlit colour (fullbright), as with cg_fullbright 1\nLeave empty to keep each enemy's own skin.
+v	cg_forceEnemySounds				a	model whose voice every enemy uses for jumps, pain, falls, deaths and taunts, such as doom; empty for their own
 v	cg_forceEnemyWeaponColor	0	0	1	a	enemies' weapons take the enemy model's colours
 v	cg_forceRedTeamModel				a	model the red team is drawn with, for spectators
 v	cg_forceTeamModel				a	model every teammate is drawn with; empty for their own
@@ -410,11 +415,14 @@ v	cg_nopredict	0	0	1		turns off movement prediction; the view waits for the serv
 v	cg_obituaryDirectHit	0	0	1	a	1 marks direct rocket, grenade and BFG hits with an arrow in the kill feed
 v	cg_obituaryHighlight	0	0	2	a	border around your own kills and deaths in the kill feed\n    1 = Red\n    2 = Green when you kill an enemy, red when you die or kill a teammate, gray for suicides
 v	cg_obituaryRowSize	5	0	5	a	frag messages shown at once
+v	cg_overheadNamesScale	1	0.5	2	a	size of the names, boxes and bars over players, from 0.5 to 2; 1 is the standard size
 v	cg_overheadNamesWidth	75	50	100	a	most width of the names over players
+v	cg_ownWeaponSounds	0	0	1	a	uses your own files for the sounds of your weapons, from baseqz/sound/own: rl.wav for the rocket launcher, lg.wav and lg_loop.wav for the lightning gun, and so on with g, mg, sg, gl, rg, pg, bfg, gh, ng, pl, cg and hmg; .ogg works too, a missing file keeps the original sound and other players sound the same
 v	cg_plasmaStyle	1	1	3	a	plasma bolts\n    1 = No trail\n    2 = Particle trails\n    3 = Square
 v	cg_playerLean	1	0	1	a	players lean into their strafes
 v	cg_playerTeam				r	set by the game: the team your view was last on
 v	cg_playVoiceChats	0			c	plays the sound of voice chats
+v	cg_poiMaxSize	0	0	480	a	largest size on screen of the icons over players and items, out of 480; 0 for no limit, as in Quake Live
 v	cg_poiMaxWidth	32.0	16	32	a	largest size of the flag and powerup markers
 v	cg_poiMinWidth	16.0	2	16	a	smallest size of the flag and powerup markers
 v	cg_powerupPOIs	2	0	2	a	markers over the powerups; 0 turns them off
@@ -424,6 +432,9 @@ v	cg_predictLocalRailshots	1			a	draws your own rail shots at once, before the s
 v	cg_preferredStartingWeapons				a	weapons to hold when you spawn, in order: the first one you have is selected, by short name (rl rg lg...) or number
 v	cg_projectileNudge	0			c	milliseconds projectiles are drawn ahead to make up for your ping
 v	cg_raceBeep	7	0	15	a	race: sound at each checkpoint, one of the cg_killBeep sounds
+v	cg_ragdoll	0	0	3	a	dead bodies fall with physics\n0 = original\n1 = they come apart, with blood\n2 = they come apart, no blood\n3 = they stay whole, no blood
+v	cg_ragdollGibLifetime	5000	1000	30000	a	milliseconds the pieces of a body stay, with cg_ragdoll
+v	cg_ragdollMax	16	1	64	a	bodies with physics at once; past this the oldest goes back to the original body, with cg_ragdoll
 v	cg_railCenter	0	0	1	a	With cg_drawGun 0, choose where your Railgun beam starts.\n    0 = Right side\n    1 = Center of the screen
 v	cg_railImpactScale	1	0	2	a	size of the ripple and mark where a rail hits a wall, 0 to 2; 1 = normal, 0 = hidden (the sound stays)
 v	cg_railStyle	1	1	2	a	rail trail\n    1 = Beam\n    2 = Spiral
@@ -448,6 +459,7 @@ v	cg_simpleItems	0	0	1	a	draws items as flat icons
 v	cg_simpleItemsBob	2	0	2	a	how simple items bob
 v	cg_simpleItemsBrightness	1	0.25	2	a	Set the brightness of 2D item icons from 0.25 to 2. Use 1 for the original brightness.
 v	cg_simpleItemsHeightOffset	8	0	18	a	height of simple items over the floor
+v	cg_simpleItemsOpacity	1	0.1	1	a	Set the opacity of 2D item icons from 0.1 to 1. Use 1 for solid icons.
 v	cg_simpleItemsRadius	15	8	24	a	size of simple items
 v	cg_skipItems	0	0	1	a	hides the items lying on the map; their timers stay
 v	cg_smoke_SG	1	0	1	a	shotgun smoke
@@ -556,6 +568,8 @@ v	cg_weaponConfig_rl				a	commands run when you switch to the rocket launcher
 v	cg_weaponConfig_sg				a	commands run when you switch to the shotgun
 v	cg_weaponPrimary				r	set by the game: the starting weapon the server gave you
 v	cg_weaponPrimaryQueued					starting weapon you chose for your next spawn, by its short name: mg, sg, gl, rl, lg, rg, pg, hmg...
+v	cg_workshopGibsBrightness	1	0.25	2	a	Set the brightness of the body parts from the Workshop gibs pack, from 0.25 to 2. Use 1 for the original brightness.
+v	cg_workshopGibsColor				a	colour of the body parts from the Workshop gibs pack, as 0xRRGGBB; empty for the original
 v	cg_zoomAnimationTime	150			a	milliseconds the zoom takes to go in or out, up to 500
 v	cg_zoomfov	30	10	130	a	field of view while zoomed, in degrees
 v	cg_zoomOutOnDeath	1	0	1	a	zooms back out when you die or freeze
@@ -646,6 +660,7 @@ v	cl_rendererDefault	opengl2			a	the renderer that was the default when your con
 v	cl_replaySeconds	20			a	seconds of gameplay kept for replay
 v	cl_run	1			a	runs by default; +speed walks
 v	cl_running	0			r	set by the game: 1 while the client runs
+v	cl_saveMutes	0			a	keeps the players you mute muted the next time you play; 0 forgets them when you close the game
 v	cl_serverStatusResendTime	750				milliseconds before asking a server for its status again
 v	cl_shownet	0				prints network messages
 v	cl_showSend	0				prints sent packets
@@ -1312,6 +1327,7 @@ v	r_arb_vertex_array_object
 v	r_aspectRatio	0			al	shape of the screen the video mode gives, for the menus\n    0 = 4:3\n    1 = 16:9\n    2 = 16:10\n    3 = 5:4
 v	r_autoExposure					adjusts the exposure to the scene
 v	r_availableModes				r	set by the game: the screen modes the card and the screen take
+v	r_availableRefresh				r	set by the game: the refresh rates the screen takes, in hertz
 v	r_aviMotionJpegQuality	90				quality of motion JPEG video capture
 v	r_baseGloss					
 v	r_baseNormalX					
@@ -1573,6 +1589,8 @@ c	s_list					prints the loaded sounds
 v	s_musicvolume	0.5	0	2	a	volume of the music
 v	s_muteBackground	1			a	the game goes quiet at once while another window is in front or it is minimized
 v	s_muted	0			r	set by the game: 1 while the game is quiet
+v	s_ownJumpVolume	1	0	1	a	volume of your own jump sound, from 0 to 1; other players sound the same
+v	s_ownPainVolume	1	0	1	a	volume of your own pain and fall sounds, from 0 to 1; other players sound the same
 v	s_playSoundVolume	1	0	2	a	volume of the sounds a server plays on its own, like a plugin's; 0 turns them off
 v	s_pvs	0	0	1	a	only plays the sounds of what you could see from where you stand
 v	s_sdlChannels	2			a	sound channels
