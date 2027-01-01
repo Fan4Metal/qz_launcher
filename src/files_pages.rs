@@ -16,10 +16,43 @@ use gpui_kit::*;
 
 use crate::app::{Msg, QzApp};
 use crate::files::{self, ConfigRole, Entry, Locked};
+use crate::matches::Match;
+use crate::matches_page::{clock, outcome_color, own_numbers, result};
+use crate::servers::strip_colors;
 use crate::theme::{Palette, sc};
 
 /// The largest config edited here; a larger one is shown in part.
 const EDIT_LIMIT: usize = 1024 * 1024;
+
+/// What the second line of a demo tells of the matches in it: the map, the
+/// score, the length and the server of the first one.
+fn match_facts(played: &[&Match]) -> String {
+    let Some(m) = played.first() else {
+        return String::new();
+    };
+    let score = m.teams.map(|(red, blue)| format!("{red}:{blue}"));
+    let more = (played.len() > 1).then(|| {
+        let more = crate::i18n::count(
+            played.len() as u64 - 1,
+            ["match", "matches"],
+            ["матч", "матча", "матчей"],
+        );
+        tr!(format!("and {more} more"), format!("и ещё {more}"))
+    });
+    let server = strip_colors(&m.server).trim().to_owned();
+    [
+        Some(m.map.clone()),
+        score,
+        Some(clock(m.length)),
+        more,
+        Some(server),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|fact| !fact.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
 
 impl QzApp {
     fn demo_search_text(&self, cx: &App) -> String {
@@ -28,12 +61,19 @@ impl QzApp {
 
     fn shown_demos(&self, cx: &App) -> Vec<Entry> {
         let search = self.demo_search_text(cx);
+        let words: Vec<&str> = search.split_whitespace().collect();
         self.demos
             .iter()
             .filter(|d| {
-                search
-                    .split_whitespace()
-                    .all(|w| d.name.to_lowercase().contains(w))
+                if words.is_empty() {
+                    return true;
+                }
+                let mut text = d.name.to_lowercase();
+                for m in self.matches.demos.matches(&d.name) {
+                    text.push(' ');
+                    text.push_str(&m.search_text());
+                }
+                words.iter().all(|w| text.contains(w))
             })
             .cloned()
             .collect()
@@ -439,7 +479,7 @@ impl QzApp {
                     .icon(IconName::RefreshCw)
                     .tooltip(tr!("Refresh (F5)", "Обновить (F5)"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.scan_files();
+                        this.scan_page();
                         cx.notify();
                     })),
             );
@@ -482,13 +522,14 @@ impl QzApp {
                     uniform_list(
                         "demos",
                         rows.len(),
-                        cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                             let palette = Palette::get(cx);
+                            let wide = window.viewport_size().width >= sc(1080.);
                             range
                                 .filter_map(|i| {
                                     rows.get(i)
                                         .cloned()
-                                        .map(|d| this.render_demo_row(i, d, &palette, cx))
+                                        .map(|d| this.render_demo_row(i, d, wide, &palette, cx))
                                 })
                                 .collect::<Vec<_>>()
                         }),
@@ -524,6 +565,17 @@ impl QzApp {
                 let play = entry.clone();
                 let show = entry.path.clone();
                 let delete = entry.clone();
+                let played = self.matches.demos.matches(&entry.name).next();
+                let report = played.map(|m| m.guid.clone()).map(|guid| {
+                    Button::new("demo-match")
+                        .small()
+                        .ghost()
+                        .icon(IconName::Swords)
+                        .label(tr!("Match report", "Отчёт о матче"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_match(guid.clone(), window, cx)
+                        }))
+                });
                 d.child(
                     Button::new("demo-delete")
                         .small()
@@ -542,6 +594,7 @@ impl QzApp {
                         .tooltip(tr!("Show in Explorer", "Показать в Проводнике"))
                         .on_click(move |_, _, _| crate::win::show_in_folder(&show)),
                 )
+                .children(report)
                 .child(
                     Button::new("demo-play")
                         .small()
@@ -567,17 +620,21 @@ impl QzApp {
         &mut self,
         row: usize,
         entry: Entry,
+        wide: bool,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let selected = self.selected_demo.as_ref() == Some(&entry.path);
         let path = entry.path.clone();
         let play = entry.clone();
+        let links = &self.matches.demos;
+        let played: Vec<&Match> = links.matches(&entry.name).collect();
         h_flex()
             .id(("demo", row))
             .relative()
             .w_full()
-            .h(sc(40.))
+            // All the rows of a list are of one height.
+            .h(sc(if links.is_empty() { 40. } else { 52. }))
             .px_3()
             .gap_3()
             .rounded(px(7.))
@@ -587,14 +644,12 @@ impl QzApp {
             .when(!selected, |d| d.hover(|d| d.bg(palette.hover)))
             .when(selected, |d| {
                 d.child(
-                    div()
+                    h_flex()
                         .absolute()
                         .left_0()
-                        .top(px(11.))
-                        .w(px(3.))
-                        .h(px(18.))
-                        .rounded_full()
-                        .bg(palette.accent),
+                        .top_0()
+                        .bottom_0()
+                        .child(div().w(px(3.)).h(px(18.)).rounded_full().bg(palette.accent)),
                 )
             })
             .child(
@@ -603,21 +658,55 @@ impl QzApp {
                     .text_color(palette.ink3),
             )
             .child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(entry.stem()),
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(entry.stem()),
+                    )
+                    .children(played.first().map(|m| {
+                        h_flex()
+                            .gap_1p5()
+                            .text_xs()
+                            .text_color(palette.ink3)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(palette.mode(m.mode))
+                                    .child(m.mode.short()),
+                            )
+                            .child(div().min_w_0().truncate().child(match_facts(&played)))
+                    })),
             )
-            .child(
-                div()
-                    .w(sc(56.))
+            .children(played.first().map(|m| {
+                v_flex()
                     .flex_none()
-                    .text_xs()
-                    .text_color(palette.ink3)
-                    .child(entry.extension()),
-            )
+                    .mr_2()
+                    .items_end()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(outcome_color(m, palette))
+                            .child(result(m)),
+                    )
+                    .children(
+                        own_numbers(m).map(|n| div().text_xs().text_color(palette.ink3).child(n)),
+                    )
+            }))
+            // A narrow window leaves the room to the name and the match.
+            .when(wide || links.is_empty(), |d| {
+                d.child(
+                    div()
+                        .w(sc(56.))
+                        .flex_none()
+                        .text_xs()
+                        .text_color(palette.ink3)
+                        .child(entry.extension()),
+                )
+            })
             .child(
                 div()
                     .w(sc(130.))

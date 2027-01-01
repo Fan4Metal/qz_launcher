@@ -32,6 +32,7 @@ mod icon;
 mod import;
 mod instance;
 mod licenses;
+mod match_demos;
 mod match_stats;
 mod match_stats_page;
 mod matches;

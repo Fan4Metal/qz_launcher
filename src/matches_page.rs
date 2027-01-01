@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar};
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
@@ -17,6 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::{Msg, QzApp};
+use crate::match_demos::{self, Links, Media};
 use crate::matches::{
     self, ASSISTS, CAPTURES, DEFENDS, Details, Encounter, Item, ItemStats, Match, Outcome, Player,
     Rival, Weapon, WeaponStats,
@@ -37,6 +38,10 @@ const COLUMN_GAP: f32 = 8.;
 pub struct Matches {
     /// The last one first.
     pub list: Arc<Vec<Match>>,
+    /// The demos the game noted of the matches.
+    media: Media,
+    /// Which demo of the Demos page holds which match.
+    pub demos: Links,
     search: Entity<InputState>,
     scroll: UniformListScrollHandle,
     /// The GUID of the match shown.
@@ -87,6 +92,8 @@ impl Matches {
         });
         let matches = Self {
             list: Default::default(),
+            media: Media::new(),
+            demos: Links::default(),
             search,
             scroll: UniformListScrollHandle::new(),
             selected: None,
@@ -112,11 +119,12 @@ impl QzApp {
             return;
         };
         self.work(move |tx| {
-            let _ = tx.send_blocking(Msg::Matches(matches::list(&dir)));
+            let list = matches::list(&dir);
+            let _ = tx.send_blocking(Msg::Matches(list, match_demos::media(&dir)));
         });
     }
 
-    pub fn take_matches(&mut self, list: Vec<Match>, cx: &mut Context<Self>) {
+    pub fn take_matches(&mut self, list: Vec<Match>, media: Media, cx: &mut Context<Self>) {
         let last = |list: &[Match]| list.first().map(|m| m.guid.clone());
         let newest = last(&list);
         // A match just played is shown, else the one chosen stays.
@@ -126,8 +134,29 @@ impl QzApp {
             self.matches.summary = false;
         }
         self.matches.list = Arc::new(list);
+        self.matches.media = media;
+        self.link_demos();
         self.load_encounters();
         self.load_match(cx);
+    }
+
+    /// Finds the matches of the demos anew, after either list is read.
+    pub fn link_demos(&mut self) {
+        let of = &self.matches;
+        self.matches.demos = Links::new(of.list.clone(), &self.demos, &of.media);
+    }
+
+    /// Opens the report of the match `guid` from another page.
+    pub fn open_match(&mut self, guid: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_page(Page::Matches, cx);
+        // A search left there could hide it in the list.
+        self.search_matches("", window, cx);
+        if let Some(row) = self.matches.list.iter().position(|m| m.guid == guid) {
+            self.matches
+                .scroll
+                .scroll_to_item(row, ScrollStrategy::Center);
+        }
+        self.select_match(guid, cx);
     }
 
     pub fn select_match(&mut self, guid: String, cx: &mut Context<Self>) {
@@ -448,13 +477,7 @@ impl QzApp {
                                     )
                                     .child(div().truncate().child(when)),
                             )
-                            .children(m.me.as_ref().map(|me| {
-                                div().flex_none().child(if m.mode == Mode::Race {
-                                    race_clock(me.race_time())
-                                } else {
-                                    format!("{} / {}", me.kills, me.deaths)
-                                })
-                            })),
+                            .children(own_numbers(m).map(|n| div().flex_none().child(n))),
                     ),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.select_match(guid.clone(), cx)))
@@ -533,14 +556,14 @@ impl QzApp {
             .id(SharedString::from(format!("report-{}", m.guid)))
             .size_full()
             .overflow_y_scrollbar()
-            .child(self.render_banner(m))
+            .child(self.render_banner(m, cx))
             .child(body)
             .into_any_element()
     }
 
     /// The map's picture with the result over it; the text is white in the
     /// light theme too, as it lies on a shade.
-    fn render_banner(&self, m: &Match) -> Div {
+    fn render_banner(&self, m: &Match, cx: &mut Context<Self>) -> Div {
         let picture = self.map_picture.of(&m.map).flatten();
         let white = gpui_kit::white();
         let when = crate::files::local_time(
@@ -553,6 +576,16 @@ impl QzApp {
             linear_color_stop(gpui_kit::black().opacity(0.88), 0.),
             linear_color_stop(gpui_kit::black().opacity(0.12), 1.),
         );
+        let demo = self.matches.demos.demo(&m.guid).map(|name| {
+            let name = name.to_owned();
+            Button::new("match-demo")
+                .small()
+                .primary()
+                .icon(IconName::Play)
+                .label(tr!("Watch the demo", "Смотреть демку"))
+                .tooltip(name.clone())
+                .on_click(cx.listener(move |this, _, _, cx| this.play_demo_file(name.clone(), cx)))
+        });
         let score = |points: i32, color: u32| {
             div()
                 .px_3()
@@ -578,6 +611,7 @@ impl QzApp {
                     .rounded_t(px(9.))
             }))
             .child(div().absolute().inset_0().rounded_t(px(9.)).bg(shade))
+            .children(demo.map(|button| div().absolute().top_3().right_3().child(button)))
             .child(
                 h_flex()
                     .absolute()
@@ -1064,7 +1098,7 @@ fn team_head(m: &Match, team: u8, palette: &Palette) -> Div {
 
 /// Among many who play for themselves a lower place is not a defeat: the
 /// second and the third are marked, the rest left plain.
-fn outcome_color(m: &Match, palette: &Palette) -> Hsla {
+pub(crate) fn outcome_color(m: &Match, palette: &Palette) -> Hsla {
     match (m.outcome, m.me.as_ref().and_then(|me| me.rank)) {
         (Outcome::Win, _) => palette.good,
         (Outcome::Loss, _) if m.has_sides() => palette.bad,
@@ -1085,7 +1119,7 @@ fn banner_color(m: &Match) -> Hsla {
 }
 
 /// `Win`, or the place where many play for themselves.
-fn result(m: &Match) -> String {
+pub(crate) fn result(m: &Match) -> String {
     let place = m.me.as_ref().and_then(|me| me.rank);
     match (m.outcome, place) {
         (Outcome::Quit, _) => tr!("Left", "Выход").into(),
@@ -1096,6 +1130,16 @@ fn result(m: &Match) -> String {
         (Outcome::Win, _) => tr!("Win", "Победа").into(),
         (Outcome::Loss, _) => tr!("Loss", "Поражение").into(),
     }
+}
+
+/// The player's kills and deaths, or the time of a race; none for a match left.
+pub(crate) fn own_numbers(m: &Match) -> Option<String> {
+    let me = m.me.as_ref()?;
+    Some(if m.mode == Mode::Race {
+        race_clock(me.race_time())
+    } else {
+        format!("{} / {}", me.kills, me.deaths)
+    })
 }
 
 /// `1st`, `22nd`, `13th`.
@@ -1111,7 +1155,7 @@ fn ordinal(n: u32) -> String {
 }
 
 /// `6:58`, `1:02:03`.
-fn clock(seconds: u32) -> String {
+pub(crate) fn clock(seconds: u32) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")

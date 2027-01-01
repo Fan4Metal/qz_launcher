@@ -13,6 +13,8 @@ pub struct Entry {
     pub name: String,
     pub size: u64,
     pub modified: SystemTime,
+    /// Of a demo the beginning of its recording; of a copy that of the copying.
+    pub created: Option<SystemTime>,
 }
 
 impl Entry {
@@ -54,6 +56,7 @@ fn list(dir: &Path, accept: impl Fn(&str) -> bool) -> Vec<Entry> {
                 name,
                 size: meta.len(),
                 modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                created: meta.created().ok(),
             })
         })
         .collect();
@@ -557,6 +560,7 @@ mod tests {
             name: name.to_owned(),
             size: 1,
             modified: SystemTime::UNIX_EPOCH,
+            created: None,
         };
         let list: Vec<Entry> = [
             "autoexec.cfg",
@@ -594,6 +598,7 @@ mod tests {
             name: name.to_owned(),
             size: 1,
             modified: SystemTime::UNIX_EPOCH,
+            created: None,
         };
         let list: Vec<Entry> = [
             "qzconfig.cfg",

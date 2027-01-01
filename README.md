@@ -28,7 +28,7 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 - **My servers**: the player's own servers, added with their RCON password, with an RCON console in the server's card and a large one in place of the list. See [My servers](#my-servers).
 - **Server card** with the picture of the map (from the game's files), the players' names, scores and time on the server (`2 h 57 min`), the tags, and **Connect** (double-click a row does the same). Separate buttons copy the server name without colour codes and the `connect` command with the address. Choosing a server, or the refresh button beside its players, also updates its row in the list: the players, the map, the ping.
 - **Client updates** with the release notes in English or Russian, stable releases or also previews ("experimental"), installing any 4.x version. See [Updates](#updates).
-- **Demos**: watch, search, show in Explorer, move to the Recycle Bin. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
+- **Demos**: watch, search, show in Explorer, move to the Recycle Bin. A demo of a match you have played shows its mode, map, length, server and your result, can be found by them, and leads to the match's report. Demos can start with options of their own (Settings → Game → Demos): in a window, with another renderer, with an extra command line such as `+exec demo.cfg`. The game would save those settings as the player's, so the launcher puts `qzconfig.cfg` and `repconfig.cfg` back when such a demo ends.
 - **Configs**: an editor with the game's syntax, completion of its commands, variables, key names and values, and the help of each name under the pointer; a search through all the game's commands and variables; the history of each config with its changes and restoring an earlier version; copy, start the game with a config (`+exec`). See [Configs](#configs).
 - **Choose a client** by clicking the game name above **Play**. Choose **Quake Zero** (Vulkan or OpenGL) or **Quake Live (Steam)**. The launcher remembers your choice for **Play**, **Connect** and double-clicking a server. When Quake Zero is already running, **Connect** takes it to the server without a restart, and **Play** shows its window. With Quake Zero selected, the icon beside a server's address lets you join through Steam once without changing the selection. Game updates, demos and configs belong to Quake Zero.
 - **Matches**: the reports of the matches you have played in Quake Zero, with the players, the weapons and the course of each match. See [Matches](#matches).
@@ -159,7 +159,8 @@ The report of a match has:
 - the items: how many of the Mega Healths, armors and power-ups of the match you took, and how long after an item returned you took it, on average;
 - the frags of you and of the three best others over the match;
 - the table of the players; click one to see their numbers and weapons in place of yours;
-- the weapons with their accuracy, kills and damage.
+- the weapons with their accuracy, kills and damage;
+- **Watch the demo**, when the match was recorded.
 
 What is shown depends on the mode:
 
@@ -170,7 +171,7 @@ What is shown depends on the mode:
 
 **Summary**, above the list, puts all the matches together: wins, K/D and damage a minute, how they and the accuracy with the Lightning Gun, the Railgun and the Rocket Launcher go from week to week, your records (a click opens the match), the players you killed the most and those who killed you the most, and the numbers by modes and maps. With a search, only the matches found are counted; a click on a map or a mode searches for it.
 
-The reports are read from `%LOCALAPPDATA%\quakezero\matches` and never changed or sent anywhere. Matches played in Quake Live (Steam) are not there.
+The reports, and the game's list of which demo belongs to which match, are read from `%LOCALAPPDATA%\quakezero\matches` and never changed or sent anywhere. To have every match recorded, set `cl_autoRecordDemo 1` in the game. Matches played in Quake Live (Steam) are not there.
 
 ## Rating
 

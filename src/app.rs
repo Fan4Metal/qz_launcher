@@ -85,8 +85,9 @@ pub enum Msg {
     NotShown(Shown),
     /// What became of a server handed to the running game.
     Joined(SocketAddrV4, std::io::Result<Joined>),
-    /// The reports of matches (`matches.rs`), and what the chosen one holds.
-    Matches(Vec<crate::matches::Match>),
+    /// The reports of matches (`matches.rs`) with the demos the game noted
+    /// of them, and what the chosen one holds.
+    Matches(Vec<crate::matches::Match>, crate::match_demos::Media),
     MatchDetails(String, Result<crate::matches::Details, String>),
     MapPicture(String, Option<Vec<u8>>),
     /// Whom the player met in the matches, by their GUIDs.
@@ -300,10 +301,8 @@ impl QzApp {
         // Back from another program, such as the editor a config was opened
         // in: the files may have changed.
         subscriptions.push(cx.observe_window_activation(window, |this, window, _| {
-            if window.is_window_active() && matches!(this.prefs.page, Page::Demos | Page::Configs) {
-                this.scan_files();
-            } else if window.is_window_active() && this.prefs.page == Page::Matches {
-                this.scan_matches();
+            if window.is_window_active() {
+                this.scan_page();
             }
         }));
 
@@ -604,6 +603,7 @@ impl QzApp {
                     {
                         self.selected_demo = None;
                     }
+                    self.link_demos();
                 }
                 Msg::Editors(list) => self.editors = list,
                 Msg::Configs(mut list, startup) => {
@@ -656,7 +656,7 @@ impl QzApp {
                     self.rating_after_game(cx);
                     self.scan_matches();
                 }
-                Msg::Matches(list) => self.take_matches(list, cx),
+                Msg::Matches(list, media) => self.take_matches(list, media, cx),
                 Msg::MatchDetails(guid, details) => self.take_match_details(guid, details),
                 Msg::MapPicture(map, data) => self.take_map_picture(map, data, cx),
                 Msg::Encounters(met) => self.take_encounters(met),
@@ -739,6 +739,32 @@ impl QzApp {
             self.connect_data(false, cx);
         }
         cx.notify();
+    }
+
+    /// Reads anew what the page shown lists from the disk. The demos and the
+    /// matches go together, as each page tells of the other's.
+    pub fn scan_page(&self) {
+        match self.prefs.page {
+            Page::Demos => {
+                self.scan_files();
+                self.scan_matches();
+            }
+            Page::Configs => self.scan_files(),
+            Page::Matches => {
+                self.scan_matches();
+                self.scan_demos();
+            }
+            Page::Servers | Page::Updates => {}
+        }
+    }
+
+    fn scan_demos(&self) {
+        let Some(install) = self.install.clone() else {
+            return;
+        };
+        self.work(move |tx| {
+            let _ = tx.send_blocking(Msg::Demos(crate::files::demos(&install.demos_dir())));
+        });
     }
 
     pub fn scan_files(&self) {
@@ -1021,15 +1047,10 @@ impl QzApp {
             self.close_console(cx);
             return;
         }
-        if page == Page::Demos || page == Page::Configs {
-            self.scan_files();
-        }
         if page == Page::Updates {
             self.need_releases(cx);
         }
-        if page == Page::Matches {
-            self.scan_matches();
-        }
+        self.scan_page();
         cx.notify();
     }
 
@@ -1042,8 +1063,7 @@ impl QzApp {
         match self.prefs.page {
             Page::Servers => self.refresh_tab(cx),
             Page::Updates => self.refresh_releases(cx),
-            Page::Demos | Page::Configs => self.scan_files(),
-            Page::Matches => self.scan_matches(),
+            Page::Demos | Page::Configs | Page::Matches => self.scan_page(),
         }
         cx.notify();
     }

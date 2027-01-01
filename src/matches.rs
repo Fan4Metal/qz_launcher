@@ -394,15 +394,20 @@ impl Match {
 
     /// Whether all the words of `search` (lower case) are in its map, mode or server.
     pub fn matches(&self, search: &str) -> bool {
-        let text = format!(
+        let text = self.search_text();
+        search.split_whitespace().all(|word| text.contains(word))
+    }
+
+    /// What a search looks in, in lower case.
+    pub fn search_text(&self) -> String {
+        format!(
             "{} {} {} {}",
             self.map,
             self.mode.short(),
             self.mode.label(),
             crate::servers::strip_colors(&self.server)
         )
-        .to_lowercase();
-        search.split_whitespace().all(|word| text.contains(word))
+        .to_lowercase()
     }
 }
 
