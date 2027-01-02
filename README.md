@@ -21,6 +21,10 @@ QZ Launcher starts [Quake Zero](https://github.com/foressssst/quakezero) and kee
 
 *Screenshot of version 0.5.0.*
 
+![The launcher in use: filtering the servers, the release notes, the demos, editing a config, a match report, the dark theme](images/demo.webp)
+
+*The pages in half a minute, recorded in version 0.6.2. The players' names in the match reports are made up.*
+
 ## Features
 
 - **Server list** from the Steam client: name with Quake colours, mode, country with its flag, map, players with bots apart, ping. Search, filters by mode and by country, hiding empty, full and passworded servers, sorting by any column. See [Servers](#servers).
